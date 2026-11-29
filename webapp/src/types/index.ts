@@ -5,6 +5,7 @@ export type GenerationStyle = 'sequential_storyboard' | 'single_pass_take';
 export type ModelEngine = TaskMode | 'minimax' | 'wan22' | 'wan21'; // Backward compatibility
 export type ImagePrecisionMode = 'auto' | 'bf16_80gb' | 'int8_fast';
 export type NsfwImageEngine = 'qwen21_uncensored' | 'minimax_4k_nsfw';
+export type QwenReferenceMode = 'vision_ref' | 'pixel_edit';
 
 export interface PromptConfig {
   taskMode: TaskMode;
@@ -13,6 +14,8 @@ export interface PromptConfig {
   generationStyle?: GenerationStyle;
   imagePrecision?: ImagePrecisionMode;
   nsfwImageEngine?: NsfwImageEngine;
+  qwenRefMode?: QwenReferenceMode;
+  qwenClipName?: string;
   positivePrompt: string;
   audioPrompt: string;
   negativePrompt: string;
@@ -28,6 +31,8 @@ export interface PromptConfig {
   uncensoredLoraStrength: number;
   inputImageBase64?: string;
   inputImageFilename?: string;
+  inputImageWidth?: number;
+  inputImageHeight?: number;
   referenceVideoBase64?: string;
   referenceVideoFilename?: string;
   originalThaiPrompt?: string;
@@ -83,5 +88,6 @@ export interface ConnectionConfig {
   isConnected: boolean;
   isSidecarConnected: boolean;
   gpuStats?: GpuStats;
+  availableTextEncoders?: string[];
   lastChecked?: number;
 }

@@ -568,6 +568,20 @@ function buildImageGenWorkflow(config: PromptConfig, enableUncensoredLora: boole
   const useNsfwLora = enableUncensoredLora || config.taskMode === 'nsfw_image';
   const activeModelNode = useNsfwLora ? '12_lora' : '12';
 
+  const hasInputImage =
+    (config.mode === 'i2i' || config.mode === 'i2v') &&
+    Boolean(
+      config.inputImageFilename &&
+        config.inputImageFilename.trim() !== '' &&
+        config.inputImageFilename !== 'input.png'
+    );
+
+  const rawPrompt = (config.positivePrompt || '').trim();
+  const effectivePrompt =
+    hasInputImage && rawPrompt && !/<Picture\s+\d+>/i.test(rawPrompt)
+      ? `Edit <Picture 1>. ${rawPrompt}`
+      : rawPrompt;
+
   const graph: Record<string, any> = {
     // 24-Channel Image VAE
     "10": {
@@ -597,7 +611,7 @@ function buildImageGenWorkflow(config: PromptConfig, enableUncensoredLora: boole
     "13": {
       "class_type": "MiniMaxH3ImageConditioning",
       "inputs": {
-        "prompt": config.positivePrompt,
+        "prompt": effectivePrompt,
         "width": safeWidth,
         "height": safeHeight,
         "clip": ["11", 0],
@@ -677,14 +691,15 @@ function buildImageGenWorkflow(config: PromptConfig, enableUncensoredLora: boole
   }
 
   // Image Editing / Reference Mode (if user attached an image)
-  if ((config.mode === 'i2i' || config.mode === 'i2v') && config.inputImageFilename && config.inputImageFilename.trim() !== '' && config.inputImageFilename !== 'input.png') {
+  // MiniMaxH3ImageConditioning uses V3 Autogrow input "images" (images.image_1, images.image_2, ...)
+  if (hasInputImage && config.inputImageFilename) {
     graph["21"] = {
       "class_type": "LoadImage",
       "inputs": {
         "image": config.inputImageFilename
       }
     };
-    graph["13"]["inputs"]["image_1"] = ["21", 0];
+    graph["13"]["inputs"]["images.image_1"] = ["21", 0];
   }
 
   return graph;
@@ -699,8 +714,8 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
     : (config.seed || 42);
 
   // Qwen-Image 2.1 supports multiples of 32 from 512 up to native 2048
-  let safeWidth = Math.max(512, Math.min(2048, Math.floor((config.width || 1024) / 32) * 32));
-  let safeHeight = Math.max(512, Math.min(2048, Math.floor((config.height || 1536) / 32) * 32));
+  const safeWidth = Math.max(512, Math.min(2048, Math.floor((config.width || 1024) / 32) * 32));
+  const safeHeight = Math.max(512, Math.min(2048, Math.floor((config.height || 1536) / 32) * 32));
 
   const steps = config.steps && config.steps >= 4 ? config.steps : 8;
   const cfg = config.cfg && config.cfg >= 1.0 ? config.cfg : 1.0;
@@ -716,17 +731,31 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
         config.inputImageFilename !== 'input.png'
     );
 
+  const refMode = config.qwenRefMode || 'vision_ref';
+  const usePixelLockEdit = hasInputImage && refMode === 'pixel_edit';
+  const turboStrength = config.turboLoraStrength ?? 1.0;
+  const useTurboLora = turboStrength > 0;
+  const clipName = config.qwenClipName || 'qwen3vl_8b_int8_convrot.safetensors';
+
   const editResolution = Math.min(
     2048,
     Math.max(1024, Math.round(Math.sqrt(safeWidth * safeHeight) / 32) * 32)
   );
 
+  let fluxWidth = safeWidth;
+  let fluxHeight = safeHeight;
+  if (usePixelLockEdit && config.inputImageWidth && config.inputImageHeight) {
+    const ratio = config.inputImageWidth / config.inputImageHeight;
+    fluxWidth = Math.max(32, Math.round(Math.sqrt(editResolution * editResolution * ratio) / 32) * 32);
+    fluxHeight = Math.max(32, Math.round(Math.sqrt((editResolution * editResolution) / ratio) / 32) * 32);
+  }
+
   const graph: Record<string, any> = {
-    // Text Encoder (Qwen3-VL 8B INT8 ConvRot)
+    // Text Encoder (Abliterated or Standard Qwen3-VL 8B INT8 ConvRot)
     "3": {
       "class_type": "CLIPLoader",
       "inputs": {
-        "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+        "clip_name": clipName,
         "type": "qwen_image",
         "device": "default"
       }
@@ -738,7 +767,7 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
         "vae_name": "qwen_image_2.1_vae_bf16.safetensors"
       }
     },
-    // Native Qwen-Image 2.1 Conditioning (supports both T2I and I2I reference)
+    // Native Qwen-Image 2.1 Conditioning (supports T2I, VLM Reference, and Pixel-Lock Edit)
     "5": {
       "class_type": "TextEncodeQwenImage21",
       "inputs": {
@@ -756,20 +785,11 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
         "weight_dtype": "default"
       }
     },
-    // 8-Step Turbo Acceleration LoRA
-    "11": {
-      "class_type": "LoraLoaderModelOnly",
-      "inputs": {
-        "model": ["10", 0],
-        "lora_name": "chatrlabs-omni-turbo-8step-fp32.safetensors",
-        "strength_model": config.turboLoraStrength || 1.0
-      }
-    },
     // KV Cache
     "12": {
       "class_type": "QwenImage21Cache",
       "inputs": {
-        "model": ["11", 0],
+        "model": [useTurboLora ? "11" : "10", 0],
         "device": "auto",
         "dtype": "default"
       }
@@ -781,8 +801,8 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
         "model": ["12", 0],
         "max_shift": 0.6935483870967742,
         "base_shift": 0.5,
-        "width": safeWidth,
-        "height": safeHeight
+        "width": fluxWidth,
+        "height": fluxHeight
       }
     },
     // Sampler
@@ -792,7 +812,7 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
         "model": ["13", 0],
         "positive": ["5", 0],
         "negative": ["5", 1],
-        "latent_image": hasInputImage ? ["5", 2] : ["9", 0],
+        "latent_image": usePixelLockEdit ? ["5", 2] : ["9", 0],
         "seed": seed,
         "steps": steps,
         "cfg": cfg,
@@ -819,6 +839,18 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
     }
   };
 
+  if (useTurboLora) {
+    // 8-Step Turbo Acceleration LoRA
+    graph["11"] = {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": ["10", 0],
+        "lora_name": "chatrlabs-omni-turbo-8step-fp32.safetensors",
+        "strength_model": turboStrength
+      }
+    };
+  }
+
   if (hasInputImage) {
     graph["1"] = {
       "class_type": "LoadImage",
@@ -834,8 +866,13 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
       }
     };
     graph["5"]["inputs"]["images.image_1"] = ["2", 0];
-    graph["5"]["inputs"]["vae"] = ["4", 0];
-  } else {
+    if (usePixelLockEdit) {
+      // Connect VAE only for pixel-locked editing; omitting VAE keeps VLM vision tokens for unrestricted NSFW reference generation
+      graph["5"]["inputs"]["vae"] = ["4", 0];
+    }
+  }
+
+  if (!usePixelLockEdit) {
     graph["9"] = {
       "class_type": "EmptyLatentImage",
       "inputs": {

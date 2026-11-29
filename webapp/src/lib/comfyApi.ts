@@ -42,6 +42,17 @@ export class ComfyApiClient {
     }
   }
 
+  static async getAvailableTextEncoders(baseUrl: string): Promise<string[]> {
+    try {
+      const cleanUrl = baseUrl.replace(/\/+$/, '');
+      const data = await this.proxyRequest(`${cleanUrl}/object_info/CLIPLoader`, 'GET');
+      const list = data?.CLIPLoader?.input?.required?.clip_name?.[0];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
   static async testSidecar(sidecarUrl: string): Promise<SidecarHealth | null> {
     try {
       const cleanUrl = sidecarUrl.replace(/\/+$/, '');

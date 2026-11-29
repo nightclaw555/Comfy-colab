@@ -11,6 +11,21 @@ import { ComfyApiClient } from '../lib/comfyApi';
 import { buildComfyPrompt } from '../lib/workflowBuilder';
 import { ConnectionConfig, PromptConfig, QueueItem } from '../types';
 
+const QWEN_CLIP_CANDIDATES = [
+  'qwen3vl_8b_abliterated_int8_convrot.safetensors',
+  'qwen3-vl-8b-heretic-1.3.0-int8convrot.safetensors',
+  'qwen3vl_8b_int8_convrot.safetensors',
+];
+
+function resolveQwenClipName(encoders?: string[]): string {
+  if (encoders && encoders.length > 0) {
+    for (const candidate of QWEN_CLIP_CANDIDATES) {
+      if (encoders.includes(candidate)) return candidate;
+    }
+  }
+  return 'qwen3vl_8b_int8_convrot.safetensors';
+}
+
 export default function StudioDashboard() {
   const [connection, setConnection] = useState<ConnectionConfig>({
     comfyUrl: '',
@@ -64,9 +79,13 @@ export default function StudioDashboard() {
     let isComfyOk = false;
     let isSidecarOk = false;
     let gpuStats = undefined;
+    let availableTextEncoders: string[] = [];
 
     if (comfyUrl) {
       isComfyOk = await ComfyApiClient.testComfy(comfyUrl);
+      if (isComfyOk) {
+        availableTextEncoders = await ComfyApiClient.getAvailableTextEncoders(comfyUrl);
+      }
     }
 
     if (sidecarUrl) {
@@ -83,6 +102,7 @@ export default function StudioDashboard() {
       isConnected: isComfyOk,
       isSidecarConnected: isSidecarOk,
       gpuStats,
+      availableTextEncoders,
       lastChecked: Date.now(),
     });
 
@@ -203,8 +223,22 @@ export default function StudioDashboard() {
           uploadedVideoFilename = await ComfyApiClient.uploadMedia(connection.comfyUrl, file);
         }
 
+        let qwenClipName = item.config.qwenClipName;
+        if (
+          !qwenClipName &&
+          item.config.taskMode === 'nsfw_image' &&
+          item.config.nsfwImageEngine !== 'minimax_4k_nsfw'
+        ) {
+          let encoders = connection.availableTextEncoders;
+          if (!encoders || encoders.length === 0) {
+            encoders = await ComfyApiClient.getAvailableTextEncoders(connection.comfyUrl);
+          }
+          qwenClipName = resolveQwenClipName(encoders);
+        }
+
         const finalConfig = {
           ...item.config,
+          qwenClipName,
           inputImageFilename: uploadedImageFilename,
           referenceVideoFilename: uploadedVideoFilename,
         };

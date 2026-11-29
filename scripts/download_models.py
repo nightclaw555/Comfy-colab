@@ -99,11 +99,11 @@ MODELS_CONFIG = [
     },
     {
         "category": "text_encoders",
-        "filename": "qwen3vl_8b_int8_convrot.safetensors",
-        "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+        "filename": "qwen3vl_8b_abliterated_int8_convrot.safetensors",
+        "url": "https://huggingface.co/NidAll/Qwen3VL-8B-Abliterated-INT8-ConvRot/resolve/main/qwen3vl_8b_abliterated_int8_convrot.safetensors",
         "expected_gb": 8.71,
         "required": False,
-        "description": "[NSFW Image Studio] Qwen3-VL 8B Text Encoder INT8 ConvRot (~8.71GB)"
+        "description": "[NSFW Image Studio] Qwen3-VL 8B Abliterated Text Encoder INT8 ConvRot (~8.71 GiB / 9.35 GB)"
     },
     {
         "category": "vae",

@@ -34,6 +34,7 @@ import {
   GenerationStyle,
   ImagePrecisionMode,
   NsfwImageEngine,
+  QwenReferenceMode,
 } from '../types';
 
 interface PromptStudioProps {
@@ -238,6 +239,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [mode, setMode] = useState<GenerationMode>('t2i');
   const [imagePrecision, setImagePrecision] = useState<ImagePrecisionMode>('auto');
   const [nsfwImageEngine, setNsfwImageEngine] = useState<NsfwImageEngine>('qwen21_uncensored');
+  const [qwenRefMode, setQwenRefMode] = useState<QwenReferenceMode>('vision_ref');
 
   const [positivePrompt, setPositivePrompt] = useState(IMAGE_4K_PRESETS[0].prompt);
   const [audioPrompt, setAudioPrompt] = useState(TIKTOK_PRESETS[0].audio);
@@ -265,6 +267,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   // File uploads & URL states
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [inputImageFilename, setInputImageFilename] = useState<string>('');
+  const [inputImageSize, setInputImageSize] = useState<{ width: number; height: number } | null>(null);
   const [imageSourceMode, setImageSourceMode] = useState<'file' | 'url'>('file');
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [isFetchingImage, setIsFetchingImage] = useState(false);
@@ -410,13 +413,25 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     }
   };
 
+  const detectImageSize = (src: string) => {
+    const img = new window.Image();
+    img.onload = () => {
+      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+        setInputImageSize({ width: img.naturalWidth, height: img.naturalHeight });
+      }
+    };
+    img.src = src;
+  };
+
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     setInputImageFilename(file.name);
     const reader = new FileReader();
     reader.onload = (ev) => {
-      setImagePreview(ev.target?.result as string);
+      const dataUrl = ev.target?.result as string;
+      setImagePreview(dataUrl);
+      detectImageSize(dataUrl);
       if (taskMode === 'image_gen' || taskMode === 'nsfw_image') {
         setMode('i2i');
       } else {
@@ -436,10 +451,12 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
         body: JSON.stringify({ url: imageUrlInput.trim(), expectedType: 'image' }),
       });
       const data = await res.json();
-      if (!res.ok || !data.base64) {
+      const fetchedDataUrl = data.dataUrl || data.base64;
+      if (!res.ok || !fetchedDataUrl) {
         throw new Error(data.error || 'ไม่สามารถดึงรูปภาพจากลิงก์นี้ได้');
       }
-      setImagePreview(data.base64);
+      setImagePreview(fetchedDataUrl);
+      detectImageSize(fetchedDataUrl);
       setInputImageFilename(data.filename || 'remote_image.png');
       setMode(taskMode === 'image_gen' || taskMode === 'nsfw_image' ? 'i2i' : 'i2v');
     } catch (err: any) {
@@ -510,6 +527,10 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       mode,
       imagePrecision,
       nsfwImageEngine: taskMode === 'nsfw_image' ? nsfwImageEngine : undefined,
+      qwenRefMode:
+        taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored'
+          ? qwenRefMode
+          : undefined,
       generationStyle,
       positivePrompt: finalVisualPrompt,
       audioPrompt: isImageTask ? '' : finalAudioPrompt,
@@ -535,6 +556,8 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       uncensoredLoraStrength,
       inputImageBase64: imagePreview || undefined,
       inputImageFilename: inputImageFilename || undefined,
+      inputImageWidth: inputImageSize?.width,
+      inputImageHeight: inputImageSize?.height,
       referenceVideoBase64: referenceVideoPreview || undefined,
       referenceVideoFilename: referenceVideoFilename || undefined,
       originalThaiPrompt,
@@ -1005,6 +1028,24 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       </button>
                     )}
 
+                  {taskMode === 'nsfw_image' &&
+                    nsfwImageEngine === 'qwen21_uncensored' &&
+                    mode === 'i2i' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPositivePrompt((prev) =>
+                            prev.includes('<image1>')
+                              ? prev
+                              : `Using <image1> as the character reference, ${prev}`
+                          )
+                        }
+                        className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-semibold"
+                      >
+                        + แทรก &lt;image1&gt;
+                      </button>
+                    )}
+
                   <button
                     type="button"
                     onClick={handleManualTranslate}
@@ -1036,8 +1077,10 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 <span className="text-xs font-bold text-gray-200 flex items-center space-x-1.5">
                   <Upload className="w-3.5 h-3.5 text-amber-400" />
                   <span>
-                    {isImageTask
-                      ? 'รูปอ้างอิงสำหรับแก้ไขภาพ (Image-to-Image / <Picture 1>)'
+                    {taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored'
+                      ? 'รูปอ้างอิงตัวละคร / ต้นแบบ (Qwen 2.1 Reference / <image1>)'
+                      : isImageTask
+                      ? 'รูปอ้างอิงสำหรับแก้ไขภาพ (MiniMax I2I / <Picture 1>)'
                       : 'รูปภาพต้นแบบสำหรับขยับเป็นวิดีโอ (First Frame)'}
                   </span>
                 </span>
@@ -1065,35 +1108,76 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               </div>
 
               {imagePreview ? (
-                <div className="flex items-center justify-between bg-studio-950 p-2.5 rounded-xl border border-emerald-500/40">
-                  <div className="flex items-center space-x-3 min-w-0">
-                    <img
-                      src={imagePreview}
-                      alt="Reference"
-                      className="w-12 h-12 rounded-lg object-cover border border-studio-700"
-                    />
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold text-emerald-300 truncate">
-                        ✓ แนบรูปแล้ว: {inputImageFilename}
-                      </div>
-                      <div className="text-[11px] text-gray-400">
-                        {isImageTask
-                          ? 'พร้อมใช้เป็นรูปต้นแบบสำหรับแก้ไขภาพ (Image-to-Image)'
-                          : 'พร้อมใช้เป็นเฟรมแรกของวิดีโอ (Image-to-Video)'}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between bg-studio-950 p-2.5 rounded-xl border border-emerald-500/40">
+                    <div className="flex items-center space-x-3 min-w-0">
+                      <img
+                        src={imagePreview}
+                        alt="Reference"
+                        className="w-12 h-12 rounded-lg object-cover border border-studio-700"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-emerald-300 truncate">
+                          ✓ แนบรูปแล้ว: {inputImageFilename}
+                        </div>
+                        <div className="text-[11px] text-gray-400">
+                          {isImageTask
+                            ? 'พร้อมใช้เป็นรูปอ้างอิง / แก้ไขภาพ (Image-to-Image)'
+                            : 'พร้อมใช้เป็นเฟรมแรกของวิดีโอ (Image-to-Video)'}
+                        </div>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImagePreview(null);
+                        setInputImageFilename('');
+                        setInputImageSize(null);
+                        setMode(isImageTask ? 't2i' : 't2v');
+                      }}
+                      className="p-1.5 rounded-lg bg-studio-900 hover:bg-rose-600/20 text-gray-400 hover:text-rose-400"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setImagePreview(null);
-                      setInputImageFilename('');
-                      setMode(isImageTask ? 't2i' : 't2v');
-                    }}
-                    className="p-1.5 rounded-lg bg-studio-900 hover:bg-rose-600/20 text-gray-400 hover:text-rose-400"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+
+                  {taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored' && (
+                    <div className="bg-studio-950/90 border border-rose-500/30 rounded-xl p-2.5 space-y-1.5">
+                      <div className="text-[11px] font-semibold text-rose-300">
+                        โหมดการใช้รูปอ้างอิง (Qwen 2.1 NSFW Reference Mode):
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setQwenRefMode('vision_ref')}
+                          className={`p-2 rounded-lg border text-left text-[11px] transition ${
+                            qwenRefMode === 'vision_ref'
+                              ? 'bg-rose-500/20 border-rose-400 text-white'
+                              : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                          }`}
+                        >
+                          <div className="font-bold">🎭 อ้างอิงตัวละคร/สไตล์ (แนะนำ NSFW)</div>
+                          <div className="text-[10px] opacity-80 mt-0.5">
+                            ไม่ล็อกพิกเซลชุดเดิม ถอดชุด/เปลี่ยนท่าทางได้อิสระ
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setQwenRefMode('pixel_edit')}
+                          className={`p-2 rounded-lg border text-left text-[11px] transition ${
+                            qwenRefMode === 'pixel_edit'
+                              ? 'bg-amber-500/20 border-amber-400 text-white'
+                              : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                          }`}
+                        >
+                          <div className="font-bold">🪄 แก้ไขทับภาพเดิมตรงๆ (Pixel-Lock)</div>
+                          <div className="text-[10px] opacity-80 mt-0.5">
+                            ล็อกฉาก/ท่าทางเดิมไว้ แก้เฉพาะจุดตามคำสั่ง
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : imageSourceMode === 'file' ? (
                 <label className="flex flex-col items-center justify-center border border-dashed border-studio-700 hover:border-indigo-500 rounded-xl p-3.5 cursor-pointer bg-studio-950/60 transition">
@@ -1485,12 +1569,40 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                     <input
                       type="number"
                       min={4}
-                      max={20}
+                      max={50}
                       value={steps}
                       onChange={(e) => setSteps(Number(e.target.value))}
                       className="w-16 bg-studio-950 border border-studio-700 rounded px-2 py-1 text-right text-white"
                     />
                   </div>
+                  {taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored' && (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <span className="text-gray-400">CFG Scale (1.0 = Turbo):</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={10}
+                          step={0.5}
+                          value={cfg}
+                          onChange={(e) => setCfg(Number(e.target.value))}
+                          className="w-16 bg-studio-950 border border-studio-700 rounded px-2 py-1 text-right text-white"
+                        />
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-gray-400">Turbo LoRA (0 = ปิดเพื่อใช้ 35 Steps):</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={1.2}
+                          step={0.1}
+                          value={turboLoraStrength}
+                          onChange={(e) => setTurboLoraStrength(Number(e.target.value))}
+                          className="w-16 bg-studio-950 border border-studio-700 rounded px-2 py-1 text-right text-white"
+                        />
+                      </div>
+                    </>
+                  )}
                   <div className="flex items-center justify-between">
                     <span className="text-gray-400">สุ่ม Seed ใหม่ทุกครั้ง:</span>
                     <input
