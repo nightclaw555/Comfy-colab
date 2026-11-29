@@ -597,6 +597,7 @@ export default function StudioDashboard() {
           isConnected={connection.isConnected}
           gpuName={connection.gpuStats?.name || ''}
           vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
+          availableTextEncoders={connection.availableTextEncoders}
           incomingImageForVideo={incomingImageForVideo}
         />
 

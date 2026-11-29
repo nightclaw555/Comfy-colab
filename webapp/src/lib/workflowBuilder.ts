@@ -721,7 +721,9 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
   const cfg = config.cfg && config.cfg >= 1.0 ? config.cfg : 1.0;
 
   const positiveText = (config.positivePrompt || '').trim();
-  const negativeText = cfg > 1.0 ? ((config.negativePrompt || '').trim() || ' ') : '';
+  const rawNegative = (config.negativePrompt || '').trim();
+  const isDefaultVideoNegative = /distorted audio|static noise|jitter/i.test(rawNegative);
+  const negativeText = cfg > 1.0 ? (!rawNegative || isDefaultVideoNegative ? ' ' : rawNegative) : '';
 
   const hasInputImage =
     (config.mode === 'i2i' || config.mode === 'i2v') &&
@@ -737,17 +739,34 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
   const useTurboLora = turboStrength > 0;
   const clipName = config.qwenClipName || 'qwen3vl_8b_int8_convrot.safetensors';
 
-  const editResolution = Math.min(
-    2048,
-    Math.max(1024, Math.round(Math.sqrt(safeWidth * safeHeight) / 32) * 32)
-  );
+  const editResolution = hasInputImage ? (usePixelLockEdit ? 1024 : 768) : 1024;
 
   let fluxWidth = safeWidth;
   let fluxHeight = safeHeight;
-  if (usePixelLockEdit && config.inputImageWidth && config.inputImageHeight) {
-    const ratio = config.inputImageWidth / config.inputImageHeight;
-    fluxWidth = Math.max(32, Math.round(Math.sqrt(editResolution * editResolution * ratio) / 32) * 32);
-    fluxHeight = Math.max(32, Math.round(Math.sqrt((editResolution * editResolution) / ratio) / 32) * 32);
+  if (usePixelLockEdit) {
+    if (config.inputImageWidth && config.inputImageHeight) {
+      const ratio = config.inputImageWidth / config.inputImageHeight;
+      fluxWidth = Math.max(32, Math.round(Math.sqrt(editResolution * editResolution * ratio) / 32) * 32);
+      fluxHeight = Math.max(32, Math.round(Math.sqrt((editResolution * editResolution) / ratio) / 32) * 32);
+    } else {
+      fluxWidth = editResolution;
+      fluxHeight = editResolution;
+    }
+  }
+
+  let effectivePrompt = positiveText;
+  if (hasInputImage && positiveText) {
+    const alreadyReferencesImage =
+      /<image\s*\d+>|reference|same\s+(woman|person|girl|man|model|character|subject)|\bedit\b/i.test(
+        positiveText
+      );
+    if (alreadyReferencesImage) {
+      effectivePrompt = ` ${positiveText}`;
+    } else if (usePixelLockEdit) {
+      effectivePrompt = ` Edit <image1>: ${positiveText}`;
+    } else {
+      effectivePrompt = ` Show the same adult person from <image1>, retaining their face, hair, and identity while completely replacing their original clothing, pose, and scene as follows: ${positiveText}`;
+    }
   }
 
   const graph: Record<string, any> = {
@@ -772,7 +791,7 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
       "class_type": "TextEncodeQwenImage21",
       "inputs": {
         "clip": ["3", 0],
-        "prompt": positiveText,
+        "prompt": effectivePrompt,
         "negative_prompt": negativeText,
         "resolution": editResolution
       }
@@ -866,10 +885,10 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
       }
     };
     graph["5"]["inputs"]["images.image_1"] = ["2", 0];
-    if (usePixelLockEdit) {
-      // Connect VAE only for pixel-locked editing; omitting VAE keeps VLM vision tokens for unrestricted NSFW reference generation
-      graph["5"]["inputs"]["vae"] = ["4", 0];
-    }
+    // Always connect VAE so Qwen-Image 2.1 uses its trained reference_latents pathway (keep_vision=False).
+    // Character-ref mode uses resolution=768 + EmptyLatentImage for free pose/outfit/NSFW generation;
+    // Direct-edit mode uses resolution=1024 + node 5 latent output to preserve original framing.
+    graph["5"]["inputs"]["vae"] = ["4", 0];
   }
 
   if (!usePixelLockEdit) {

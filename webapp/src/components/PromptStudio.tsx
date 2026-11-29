@@ -42,6 +42,7 @@ interface PromptStudioProps {
   isConnected: boolean;
   gpuName?: string;
   vramTotalMb?: number;
+  availableTextEncoders?: string[];
   incomingImageForVideo?: {
     url: string;
     filename: string;
@@ -228,6 +229,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   isConnected,
   gpuName = '',
   vramTotalMb = 0,
+  availableTextEncoders = [],
   incomingImageForVideo,
 }) => {
   // Wizard Layout Mode: 'columns' (Canva/CapCut 1-2-3 side-by-side) or 'step' (focused single step)
@@ -299,6 +301,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       setAspectRatio('9:16');
       setSteps(8);
       setCfg(2.0);
+      setTurboLoraStrength(1.0);
       setImagePreview(incomingImageForVideo.url);
       setInputImageFilename(incomingImageForVideo.filename);
       if (incomingImageForVideo.promptText) {
@@ -367,6 +370,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
         setAspectRatio('9:16');
         setSteps(8);
         setCfg(1.0);
+        setTurboLoraStrength(1.0);
       }
       setPositivePrompt(NSFW_IMAGE_PRESETS[0].prompt);
     } else if (newTask === 'tiktok') {
@@ -376,6 +380,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       setAspectRatio('9:16');
       setSteps(8);
       setCfg(2.0);
+      setTurboLoraStrength(1.0);
       setPositivePrompt(TIKTOK_PRESETS[0].prompt);
       setAudioPrompt(TIKTOK_PRESETS[0].audio);
     } else if (newTask === 'nsfw_motion') {
@@ -385,6 +390,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       setAspectRatio('9:16');
       setSteps(8);
       setCfg(2.0);
+      setTurboLoraStrength(1.0);
       setPositivePrompt(NSFW_MOTION_PRESETS[0].prompt);
       setAudioPrompt(NSFW_MOTION_PRESETS[0].audio);
     } else if (newTask === 'music_video') {
@@ -394,6 +400,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       setAspectRatio('16:9');
       setSteps(8);
       setCfg(2.0);
+      setTurboLoraStrength(1.0);
       setPositivePrompt(MUSIC_VIDEO_PRESETS[0].prompt);
       setAudioPrompt(MUSIC_VIDEO_PRESETS[0].audio);
     }
@@ -1156,9 +1163,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                               : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
                           }`}
                         >
-                          <div className="font-bold">🎭 อ้างอิงตัวละคร/สไตล์ (แนะนำ NSFW)</div>
+                          <div className="font-bold">🎭 อ้างอิงใบหน้า/ตัวละคร สร้างฉากใหม่ (แนะนำ NSFW)</div>
                           <div className="text-[10px] opacity-80 mt-0.5">
-                            ไม่ล็อกพิกเซลชุดเดิม ถอดชุด/เปลี่ยนท่าทางได้อิสระ
+                            VAE Ref 768px + ผืนผ้าใบใหม่ รักษาหน้าเดิมแต่เปลี่ยนชุด/ท่าทาง/ฉากได้อิสระ
                           </div>
                         </button>
                         <button
@@ -1170,9 +1177,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                               : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
                           }`}
                         >
-                          <div className="font-bold">🪄 แก้ไขทับภาพเดิมตรงๆ (Pixel-Lock)</div>
+                          <div className="font-bold">🪄 แก้ไขภาพเดิมตามสัดส่วนต้นฉบับ (Direct Edit)</div>
                           <div className="text-[10px] opacity-80 mt-0.5">
-                            ล็อกฉาก/ท่าทางเดิมไว้ แก้เฉพาะจุดตามคำสั่ง
+                            VAE Ref 1024px คงโครงสร้างและสัดส่วนภาพต้นฉบับ แก้ตามคำสั่ง
                           </div>
                         </button>
                       </div>
@@ -1363,6 +1370,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                             setAspectRatio('9:16');
                             setSteps(eng.steps);
                             setCfg(eng.cfg);
+                            setTurboLoraStrength(1.0);
                           }}
                           className={`w-full p-2.5 rounded-xl border text-left transition ${
                             active
@@ -1384,6 +1392,74 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                     })}
                   </div>
                 </div>
+
+                {/* Qwen 2.1 Sampling Profile + VLM Status */}
+                {nsfwImageEngine === 'qwen21_uncensored' && (() => {
+                  const hasAbliteratedQwen = availableTextEncoders.some((n) =>
+                    /qwen3.*vl.*(abliterated|heretic)/i.test(n)
+                  );
+                  const hasStandardQwen = availableTextEncoders.includes(
+                    'qwen3vl_8b_int8_convrot.safetensors'
+                  );
+                  return (
+                    <div className="space-y-2">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-bold text-rose-200">
+                          ⚡ โหมดความเร็ว vs ความแม่นยำ NSFW (Sampling Profile):
+                        </label>
+                        <div className="grid grid-cols-1 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSteps(8);
+                              setCfg(1.0);
+                              setTurboLoraStrength(1.0);
+                            }}
+                            className={`p-2 rounded-xl border text-left text-[11px] transition ${
+                              turboLoraStrength > 0
+                                ? 'bg-rose-500/20 border-rose-400 text-white'
+                                : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                            }`}
+                          >
+                            <div className="font-bold">⚡ Turbo 8 Steps (เร็ว ~8 วิ • CFG 1.0)</div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSteps(35);
+                              setCfg(5.0);
+                              setTurboLoraStrength(0);
+                            }}
+                            className={`p-2 rounded-xl border text-left text-[11px] transition ${
+                              turboLoraStrength === 0
+                                ? 'bg-amber-500/20 border-amber-400 text-white'
+                                : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                            }`}
+                          >
+                            <div className="font-bold">
+                              🔥 Uncensored 35 Steps (ตามคำสั่ง NSFW แรงสุด • CFG 5.0)
+                            </div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">
+                              แนะนำเมื่อใช้รูปอ้างอิงมีชุดแล้ว Turbo ยังติดชุดเดิม
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+
+                      {isConnected && availableTextEncoders.length > 0 && (
+                        hasAbliteratedQwen ? (
+                          <div className="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300">
+                            ✅ VLM Text Encoder: Abliterated (ปลดล็อกเซ็นเซอร์ภาพอ้างอิงแล้ว)
+                          </div>
+                        ) : hasStandardQwen ? (
+                          <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300">
+                            ⚠️ VLM: Standard (ยังเป็นตัวเดิม — แนะนำรัน Colab ใหม่เพื่อโหลดตัว Abliterated)
+                          </div>
+                        ) : null
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Resolution List for Selected NSFW Engine */}
                 <div className="space-y-1.5">
@@ -1658,7 +1734,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 <span className="text-gray-400">เวลาเรนเดอร์บน {activeGpuLabel}:</span>
                 <span className="text-emerald-400 font-semibold">
                   {taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored'
-                    ? '~6 – 8 วินาที / ภาพ'
+                    ? turboLoraStrength > 0
+                      ? '~6 – 8 วินาที / ภาพ'
+                      : '~30 – 45 วินาที / ภาพ (CFG 5.0)'
                     : isImageTask
                     ? '~5 – 8 วินาที / ภาพ'
                     : '~45 – 60 วินาที / คลิป'}

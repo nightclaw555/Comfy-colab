@@ -2,7 +2,7 @@
   "3": {
     "class_type": "CLIPLoader",
     "inputs": {
-      "clip_name": "qwen3vl_8b_int8_convrot.safetensors",
+      "clip_name": "qwen3vl_8b_abliterated_int8_convrot.safetensors",
       "type": "qwen_image",
       "device": "default"
     }
@@ -19,7 +19,7 @@
       "clip": ["3", 0],
       "prompt": "Intimate sensual boudoir photography of a gorgeous young woman on silk sheets, alluring eye contact, hyper-detailed realistic skin pores and texture, natural anatomical proportions, warm golden bedroom rim lighting, shallow depth of field, 85mm f/1.4 lens.",
       "negative_prompt": "",
-      "resolution": 1248
+      "resolution": 1024
     }
   },
   "9": {
