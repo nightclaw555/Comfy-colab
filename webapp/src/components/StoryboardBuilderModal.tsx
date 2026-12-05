@@ -16,6 +16,7 @@ import {
   Check,
 } from 'lucide-react';
 import {
+  LlmProviderMode,
   MangaSubStyle,
   NsfwImageEngine,
   PromptConfig,
@@ -31,6 +32,8 @@ import {
   buildSinglePanelRegenMessages,
   buildStoryboardMessages,
   callPromptPlusLlm,
+  modelSupportsVision,
+  OPENROUTER_PRESET_MODELS,
   parseStoryboardResponse,
   resizeImageDataUrl,
   stripThinkingAndExtractJson,
@@ -40,8 +43,13 @@ interface StoryboardBuilderModalProps {
   isOpen: boolean;
   onClose: () => void;
   llmUrl: string;
+  llmProviderMode: LlmProviderMode;
+  llmApiKey?: string;
+  llmModel?: string;
   isLlmConnected: boolean;
   llmVisionEnabled?: boolean;
+  onSwitchLlmMode: (mode: LlmProviderMode) => void;
+  onChangeLlmModel: (model: string) => void;
   initialEntry?: SavedPromptEntry | null;
   onSaveToVault: (entry: SavedPromptEntry) => void;
   onEnqueueItems: (items: QueueItem[]) => void;
@@ -59,8 +67,13 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
   isOpen,
   onClose,
   llmUrl,
+  llmProviderMode,
+  llmApiKey,
+  llmModel,
   isLlmConnected,
   llmVisionEnabled = true,
+  onSwitchLlmMode,
+  onChangeLlmModel,
   initialEntry,
   onSaveToVault,
   onEnqueueItems,
@@ -129,6 +142,8 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const canUseVision = modelSupportsVision(llmProviderMode, llmModel, llmVisionEnabled);
+
   const handleGenerateStoryboard = async () => {
     if (!thaiPlot.trim()) {
       setErrorMsg('กรุณาพิมพ์พล็อตเรื่องหรือเหตุการณ์คร่าวๆ ภาษาไทยก่อนครับ');
@@ -141,7 +156,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
 
     try {
       let visionImg: string | undefined = undefined;
-      if (useVision && refImagePreview && llmVisionEnabled !== false) {
+      if (useVision && refImagePreview && canUseVision) {
         visionImg = await resizeImageDataUrl(refImagePreview, 768, 0.82);
       }
 
@@ -164,6 +179,8 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
         llmUrl,
         {
           messages,
+          model: llmModel,
+          apiKey: llmApiKey,
           temperature: 0.72,
           top_p: 0.9,
           max_tokens: Math.min(6000, 750 + panelCount * 350),
@@ -209,6 +226,8 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
 
       const rawOutput = await callPromptPlusLlm(llmUrl, {
         messages,
+        model: llmModel,
+        apiKey: llmApiKey,
         temperature: 0.78,
         max_tokens: 1200,
         reasoning_effort: 'off',
@@ -338,16 +357,24 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
               <BookOpen className="w-4 h-4 text-white" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white flex items-center space-x-2">
-                <span>AI Storyboard &amp; Manga Director (Qwen4-35B Uncensored)</span>
+              <h3 className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
+                <span>AI Storyboard &amp; Manga Director</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] border ${
                     isLlmConnected
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                      ? llmProviderMode === 'colab_local'
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                        : 'bg-cyan-500/15 text-cyan-200 border-cyan-500/30'
                       : 'bg-studio-850 text-gray-400 border-studio-700'
                   }`}
                 >
-                  {isLlmConnected ? 'Qwen4 Online' : 'Qwen4 Offline'}
+                  {llmProviderMode === 'openrouter'
+                    ? isLlmConnected
+                      ? '⚡ OpenRouter API'
+                      : '⚡ ใส่ Key ใน Settings'
+                    : isLlmConnected
+                    ? '🖥️ Qwen4 Colab Online'
+                    : '🖥️ Colab Offline'}
                 </span>
               </h3>
               <p className="text-[11px] text-gray-400">
@@ -356,12 +383,53 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-studio-800"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center space-x-1 bg-studio-900 p-1 rounded-lg border border-studio-800 text-[11px]">
+              <button
+                type="button"
+                onClick={() => onSwitchLlmMode('colab_local')}
+                className={`px-2 py-1 rounded font-semibold transition ${
+                  llmProviderMode === 'colab_local' ? 'bg-fuchsia-600 text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                🖥️ ไม่ใช้ API
+              </button>
+              <button
+                type="button"
+                onClick={() => onSwitchLlmMode('openrouter')}
+                className={`px-2 py-1 rounded font-semibold transition ${
+                  llmProviderMode === 'openrouter' ? 'bg-cyan-600 text-white' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                ⚡ OpenRouter API
+              </button>
+            </div>
+
+            {llmProviderMode === 'openrouter' && (
+              <select
+                value={
+                  OPENROUTER_PRESET_MODELS.some((m) => m.id === llmModel)
+                    ? llmModel
+                    : OPENROUTER_PRESET_MODELS[0].id
+                }
+                onChange={(e) => onChangeLlmModel(e.target.value)}
+                className="bg-studio-900 border border-studio-700 rounded-lg px-2 py-1 text-[11px] text-cyan-100 max-w-[200px]"
+              >
+                {OPENROUTER_PRESET_MODELS.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-studio-800"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Body */}
@@ -549,15 +617,24 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                       <div className="text-xs font-semibold text-emerald-300 truncate">
                         {refImageFilename}
                       </div>
-                      <label className="flex items-center space-x-1 text-[10px] text-amber-300 cursor-pointer mt-1">
+                      <label
+                        className={`flex items-center space-x-1 text-[10px] mt-1 ${
+                          canUseVision ? 'text-amber-300 cursor-pointer' : 'text-gray-500 cursor-not-allowed'
+                        }`}
+                      >
                         <input
                           type="checkbox"
-                          checked={useVision}
+                          checked={canUseVision && useVision}
+                          disabled={!canUseVision}
                           onChange={(e) => setUseVision(e.target.checked)}
                           className="accent-amber-400"
                         />
                         <Eye className="w-3 h-3" />
-                        <span>ให้ Qwen4 วิเคราะห์หน้าตา/ชุดจากรูปนี้</span>
+                        <span>
+                          {canUseVision
+                            ? 'ให้ AI วิเคราะห์หน้าตา/ชุดจากรูปนี้'
+                            : 'โมเดลนี้ไม่รองรับ Vision (เลือก Qwen4 Vision หรือ Colab เพื่ออ่านรูป)'}
+                        </span>
                       </label>
                     </div>
                   </div>

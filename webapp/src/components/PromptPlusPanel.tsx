@@ -14,6 +14,7 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import {
+  LlmProviderMode,
   MangaSubStyle,
   NsfwImageEngine,
   PromptDetailLevel,
@@ -27,12 +28,17 @@ import {
   buildExpandMessages,
   buildRefineMessages,
   callPromptPlusLlm,
+  modelSupportsVision,
+  OPENROUTER_PRESET_MODELS,
   parseExpandResponse,
   resizeImageDataUrl,
 } from '../lib/promptPlus';
 
 interface PromptPlusPanelProps {
   llmUrl: string;
+  llmProviderMode: LlmProviderMode;
+  llmApiKey?: string;
+  llmModel?: string;
   isLlmConnected: boolean;
   llmProfile?: string;
   llmVisionEnabled?: boolean;
@@ -43,6 +49,8 @@ interface PromptPlusPanelProps {
   negativePrompt: string;
   imagePreview: string | null;
   inputImageFilename: string;
+  onSwitchLlmMode: (mode: LlmProviderMode) => void;
+  onChangeLlmModel: (model: string) => void;
   onApplyExpanded: (res: {
     expandedPrompt: string;
     audioPrompt?: string;
@@ -55,6 +63,9 @@ interface PromptPlusPanelProps {
 
 export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
   llmUrl,
+  llmProviderMode,
+  llmApiKey,
+  llmModel,
   isLlmConnected,
   llmProfile,
   llmVisionEnabled = true,
@@ -65,6 +76,8 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
   negativePrompt,
   imagePreview,
   inputImageFilename,
+  onSwitchLlmMode,
+  onChangeLlmModel,
   onApplyExpanded,
   onSaveToVault,
 }) => {
@@ -101,6 +114,8 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
     }
   }, [taskMode]);
 
+  const canUseVision = modelSupportsVision(llmProviderMode, llmModel, llmVisionEnabled);
+
   const handleExpand = async () => {
     const rawIdea = positivePrompt.trim();
     if (!rawIdea) {
@@ -114,7 +129,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
 
     try {
       let visionImage: string | undefined = undefined;
-      if (useVision && imagePreview && llmVisionEnabled !== false) {
+      if (useVision && imagePreview && canUseVision) {
         visionImage = await resizeImageDataUrl(imagePreview, 768, 0.82);
       }
 
@@ -136,6 +151,8 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
         llmUrl,
         {
           messages,
+          model: llmModel,
+          apiKey: llmApiKey,
           temperature: 0.72,
           top_p: 0.85,
           max_tokens: 1400,
@@ -185,6 +202,8 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
         llmUrl,
         {
           messages,
+          model: llmModel,
+          apiKey: llmApiKey,
           temperature: action === 'reroll' ? 0.85 : 0.65,
           max_tokens: 1400,
           reasoning_effort: 'off',
@@ -246,15 +265,27 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
           </div>
           <div>
             <div className="text-xs font-bold text-white flex items-center space-x-1.5">
-              <span>AI Prompt Plus (Qwen4-35B Uncensored)</span>
+              <span>AI Prompt Plus</span>
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${
                   isLlmConnected
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                    ? llmProviderMode === 'colab_local'
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                      : 'bg-cyan-500/15 text-cyan-200 border-cyan-500/30'
                     : 'bg-studio-850 text-gray-400 border-studio-700'
                 }`}
               >
-                {isLlmConnected ? `Online${llmProfile ? ` • ${llmProfile}` : ''}` : 'Offline'}
+                {llmProviderMode === 'openrouter'
+                  ? isLlmConnected
+                    ? '⚡ OpenRouter Ready'
+                    : '⚡ ใส่ Key ใน Settings'
+                  : llmProviderMode === 'custom_api'
+                  ? isLlmConnected
+                    ? '🔌 Custom API Ready'
+                    : '🔌 Offline'
+                  : isLlmConnected
+                  ? `🖥️ Colab Online${llmProfile ? ` • ${llmProfile}` : ''}`
+                  : '🖥️ Colab Offline'}
               </span>
             </div>
             <p className="text-[10px] text-gray-400">
@@ -282,6 +313,52 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
             </>
           )}
         </button>
+      </div>
+
+      {/* Dual-Mode Bar: Non-API (Colab) vs API (OpenRouter) + Inline Model Picker */}
+      <div className="flex flex-wrap items-center gap-2 bg-studio-950/80 border border-studio-800 rounded-xl p-1.5">
+        <div className="flex items-center space-x-1">
+          <button
+            type="button"
+            onClick={() => onSwitchLlmMode('colab_local')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+              llmProviderMode === 'colab_local'
+                ? 'bg-fuchsia-600 text-white shadow'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            🖥️ ไม่ใช้ API (Colab)
+          </button>
+          <button
+            type="button"
+            onClick={() => onSwitchLlmMode('openrouter')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+              llmProviderMode === 'openrouter'
+                ? 'bg-cyan-600 text-white shadow'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            ⚡ ใช้ API (OpenRouter)
+          </button>
+        </div>
+
+        {llmProviderMode === 'openrouter' && (
+          <select
+            value={
+              OPENROUTER_PRESET_MODELS.some((m) => m.id === llmModel)
+                ? llmModel
+                : OPENROUTER_PRESET_MODELS[0].id
+            }
+            onChange={(e) => onChangeLlmModel(e.target.value)}
+            className="flex-1 min-w-[180px] bg-studio-900 border border-studio-700 rounded-lg px-2 py-1 text-[11px] text-cyan-100 focus:outline-none focus:border-cyan-500"
+          >
+            {OPENROUTER_PRESET_MODELS.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label} • {m.priceNote}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Style Presets */}
@@ -385,15 +462,29 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
           )}
 
           {imagePreview && (
-            <label className="flex items-center space-x-1.5 text-[11px] text-amber-300 cursor-pointer ml-auto">
+            <label
+              className={`flex items-center space-x-1.5 text-[11px] ml-auto ${
+                canUseVision ? 'text-amber-300 cursor-pointer' : 'text-gray-500 cursor-not-allowed'
+              }`}
+              title={
+                canUseVision
+                  ? 'ส่งรูปอ้างอิงให้ AI วิเคราะห์หน้าตาและชุด'
+                  : 'โมเดลนี้ไม่รองรับ Vision ให้สลับไปใช้ Qwen4 35B A3B (Vision) หรือโหมด Colab'
+              }
+            >
               <input
                 type="checkbox"
-                checked={useVision}
+                checked={canUseVision && useVision}
+                disabled={!canUseVision}
                 onChange={(e) => setUseVision(e.target.checked)}
                 className="rounded accent-amber-400"
               />
               <Eye className="w-3.5 h-3.5" />
-              <span>ให้ Qwen4 ดูรูปอ้างอิงด้วย</span>
+              <span>
+                {canUseVision
+                  ? 'ให้ AI ดูรูปอ้างอิงด้วย'
+                  : 'โมเดลนี้ไม่รองรับ Vision (ยังแทรก tag รูปให้)'}
+              </span>
             </label>
           )}
         </div>
@@ -415,7 +506,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
           ) : (
             <>
               <Wand2 className="w-3.5 h-3.5" />
-              <span>✨ ขยายพรอมต์ด้วย Qwen4 (AI Prompt Plus)</span>
+              <span>✨ ขยายพรอมต์ ({llmProviderMode === 'openrouter' ? 'OpenRouter API' : llmProviderMode === 'custom_api' ? 'Custom API' : 'Qwen4 Colab'})</span>
             </>
           )}
         </button>
@@ -465,7 +556,9 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
             <div>{errorMsg}</div>
             {!isLlmConnected && (
               <div className="text-[10px] text-rose-300/80 mt-0.5">
-                💡 กรุณาเปิด Colab Notebook: <code className="text-white">Colab_Qwen4_Prompt_Plus_Server.ipynb</code> แล้วกด Reconnect ด้านบนครับ
+                {llmProviderMode === 'openrouter'
+                  ? '💡 กดปุ่ม "Settings" มุมขวาบน เพื่อวาง OpenRouter API Key (sk-or-...) ของคุณได้เลยครับ'
+                  : '💡 เปิด Colab Notebook: Colab_Qwen4_Prompt_Plus_Server.ipynb หรือสลับไปใช้โหมด "⚡ ใช้ API (OpenRouter)" ด้านบนครับ'}
               </div>
             )}
           </div>

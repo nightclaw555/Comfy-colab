@@ -3,10 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, Zap, AlertTriangle, ShieldCheck, Sparkles, Cpu, Power } from 'lucide-react';
 
+import { LlmProviderMode } from '../types';
+
 interface CreditMonitorProps {
   isConnected: boolean;
   isSidecarConnected: boolean;
   isLlmConnected?: boolean;
+  llmProviderMode?: LlmProviderMode;
   llmProfile?: string;
   onEmergencyShutdown: () => void;
   activeJobCount: number;
@@ -19,6 +22,7 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
   isConnected,
   isSidecarConnected,
   isLlmConnected = false,
+  llmProviderMode = 'colab_local',
   llmProfile = '',
   onEmergencyShutdown,
   activeJobCount,
@@ -34,7 +38,8 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
   const isG4 = lowerGpu.includes('g4') || lowerGpu.includes('rtx pro 6000');
   const is80GB = vramTotalMb >= 70000 || lowerGpu.includes('80gb');
   const RATE_PER_HOUR = isT4 ? 1.2 : isTpu ? 1.5 : isL4 ? 1.8 : isG4 ? 18.0 : 12.5;
-  const anyRemoteActive = isConnected || isLlmConnected;
+  const isColabLlmActive = isLlmConnected && llmProviderMode === 'colab_local';
+  const anyRemoteActive = isConnected || isColabLlmActive;
 
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [totalConsumedCredits, setTotalConsumedCredits] = useState(0);
@@ -89,7 +94,11 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
         {/* Auto-Selected Image Precision / Prompt Mode Badge */}
         <div className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-xs">
           <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-          {isLlmConnected && !isConnected ? (
+          {!isConnected && isLlmConnected && llmProviderMode !== 'colab_local' ? (
+            <span className="font-bold text-cyan-300">
+              ⚡ AI Prompt Plus กำลังใช้ API (ไม่เสียเครดิต Colab — เตรียมคิวเสร็จค่อยเปิด A100)
+            </span>
+          ) : isColabLlmActive && !isConnected ? (
             <span className="font-bold text-fuchsia-300">
               🧠 โหมดเขียนพรอมต์ Qwen4 ({llmProfile || 'Prompt Server'}) — ขยายพรอมต์เสร็จแล้วกดตัด Colab เพื่อสลับไป A100
             </span>

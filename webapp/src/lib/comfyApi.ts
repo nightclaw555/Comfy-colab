@@ -66,15 +66,46 @@ export class ComfyApiClient {
     }
   }
 
-  static async testLlm(llmUrl: string): Promise<{ online: boolean; model?: string }> {
+  static async testLlm(llmUrl: string, apiKey?: string): Promise<{ online: boolean; model?: string; error?: string }> {
     const cleanUrl = llmUrl.replace(/\/+$/, '');
     if (!cleanUrl) return { online: false };
+
+    const isOpenRouter = cleanUrl.includes('openrouter.ai');
+    const trimmedKey = (apiKey || '').trim();
+
+    if (isOpenRouter) {
+      if (!trimmedKey) {
+        return { online: false, error: 'กรุณาใส่ OpenRouter API Key' };
+      }
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const res = await fetch('https://openrouter.ai/api/v1/auth/key', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${trimmedKey}` },
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        clearTimeout(timer);
+        if (res.ok) {
+          return { online: true };
+        }
+        return { online: false, error: 'OpenRouter API Key ไม่ถูกต้อง' };
+      } catch {
+        return { online: false, error: 'ไม่สามารถติดต่อ OpenRouter ได้' };
+      }
+    }
+
+    const authHeaders: Record<string, string> = {};
+    if (trimmedKey) authHeaders['Authorization'] = `Bearer ${trimmedKey}`;
+    const modelsUrl = cleanUrl.endsWith('/v1') ? `${cleanUrl}/models` : `${cleanUrl}/v1/models`;
 
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
-      const directRes = await fetch(`${cleanUrl}/v1/models`, {
+      const directRes = await fetch(modelsUrl, {
         method: 'GET',
+        headers: authHeaders,
         signal: controller.signal,
         cache: 'no-store',
       });
@@ -89,7 +120,7 @@ export class ComfyApiClient {
     }
 
     try {
-      const data = await this.proxyRequest(`${cleanUrl}/v1/models`, 'GET');
+      const data = await this.proxyRequest(modelsUrl, 'GET');
       if (data && Array.isArray(data.data)) {
         return { online: true, model: data.data[0]?.id };
       }

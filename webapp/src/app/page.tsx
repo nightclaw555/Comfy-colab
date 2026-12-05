@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Header } from '../components/Header';
+import { ConnectionUpdatePayload, Header } from '../components/Header';
 import { CreditMonitor } from '../components/CreditMonitor';
 import { PromptStudio } from '../components/PromptStudio';
 import { BatchQueuePanel } from '../components/BatchQueuePanel';
@@ -23,7 +23,7 @@ import {
   saveVaultToLocal,
   syncVaultToDrive,
 } from '../lib/promptVault';
-import { ConnectionConfig, PromptConfig, QueueItem, SavedPromptEntry } from '../types';
+import { ConnectionConfig, LlmProviderMode, PromptConfig, QueueItem, SavedPromptEntry } from '../types';
 
 const QWEN_CLIP_CANDIDATES = [
   'qwen3vl_8b_abliterated_int8_convrot.safetensors',
@@ -45,6 +45,9 @@ export default function StudioDashboard() {
     comfyUrl: '',
     sidecarUrl: '',
     llmUrl: '',
+    llmProviderMode: 'colab_local',
+    llmApiKey: '',
+    llmModel: 'qwen4-35b-a3b-uncensored',
     isConnected: false,
     isSidecarConnected: false,
     isLlmConnected: false,
@@ -87,16 +90,29 @@ export default function StudioDashboard() {
 
     const savedComfy = localStorage.getItem('comfy_url') || 'https://comfy-api.ayaigaldie.site';
     const savedSidecar = localStorage.getItem('sidecar_url') || 'https://sidecar.ayaigaldie.site';
-    const savedLlm = localStorage.getItem('llm_url') || `${savedSidecar.replace(/\/+$/, '')}/llm`;
-    if (savedComfy || savedSidecar || savedLlm) {
-      setConnection((prev) => ({
-        ...prev,
-        comfyUrl: savedComfy,
-        sidecarUrl: savedSidecar,
-        llmUrl: savedLlm,
-      }));
-      checkConnections(savedComfy, savedSidecar, savedLlm);
-    }
+    const savedApiKey = localStorage.getItem('llm_api_key') || '';
+    const savedModeRaw = localStorage.getItem('llm_provider_mode') as LlmProviderMode | null;
+    const savedMode: LlmProviderMode =
+      savedModeRaw || (savedApiKey ? 'openrouter' : 'colab_local');
+    const savedLlm =
+      localStorage.getItem('llm_url') ||
+      (savedMode === 'openrouter'
+        ? 'https://openrouter.ai/api/v1'
+        : `${savedSidecar.replace(/\/+$/, '')}/llm`);
+    const savedModel =
+      localStorage.getItem('llm_model') ||
+      (savedMode === 'openrouter' ? 'thedrummer/cydonia-24b-v4.1' : 'qwen4-35b-a3b-uncensored');
+
+    setConnection((prev) => ({
+      ...prev,
+      comfyUrl: savedComfy,
+      sidecarUrl: savedSidecar,
+      llmUrl: savedLlm,
+      llmProviderMode: savedMode,
+      llmApiKey: savedApiKey,
+      llmModel: savedModel,
+    }));
+    checkConnections(savedComfy, savedSidecar, savedLlm, savedMode, savedApiKey, savedModel);
   }, []);
 
   useEffect(() => {
@@ -119,7 +135,14 @@ export default function StudioDashboard() {
     }
   };
 
-  const checkConnections = async (comfyUrl: string, sidecarUrl: string, llmUrl: string = connection.llmUrl) => {
+  const checkConnections = async (
+    comfyUrl: string,
+    sidecarUrl: string,
+    llmUrl: string = connection.llmUrl,
+    llmProviderMode: LlmProviderMode = connection.llmProviderMode,
+    llmApiKey: string = connection.llmApiKey || '',
+    llmModelOverride: string = connection.llmModel || ''
+  ) => {
     if (!comfyUrl && !sidecarUrl && !llmUrl) return;
     setIsConnecting(true);
     let isComfyOk = false;
@@ -127,12 +150,18 @@ export default function StudioDashboard() {
     let isLlmOk = false;
     let gpuStats = undefined;
     let availableTextEncoders: string[] = [];
-    let llmModel: string | undefined = undefined;
+    let llmModel: string | undefined = llmModelOverride || undefined;
     let llmProfile: string | undefined = undefined;
     let llmVisionEnabled: boolean | undefined = undefined;
     let serverMode: string | undefined = undefined;
 
-    const effectiveLlmUrl = llmUrl || (sidecarUrl ? `${sidecarUrl.replace(/\/+$/, '')}/llm` : '');
+    const effectiveLlmUrl =
+      llmUrl ||
+      (llmProviderMode === 'openrouter'
+        ? 'https://openrouter.ai/api/v1'
+        : sidecarUrl
+        ? `${sidecarUrl.replace(/\/+$/, '')}/llm`
+        : '');
 
     if (comfyUrl) {
       isComfyOk = await ComfyApiClient.testComfy(comfyUrl);
@@ -147,9 +176,9 @@ export default function StudioDashboard() {
         isSidecarOk = true;
         gpuStats = sidecarData.gpu;
         serverMode = sidecarData.server_mode;
-        if (sidecarData.llm_running) {
+        if (llmProviderMode === 'colab_local' && sidecarData.llm_running) {
           isLlmOk = true;
-          llmModel = sidecarData.llm_model || undefined;
+          llmModel = sidecarData.llm_model || llmModel;
           llmProfile = sidecarData.llm_profile || undefined;
           llmVisionEnabled = sidecarData.llm_vision_enabled;
         }
@@ -157,10 +186,10 @@ export default function StudioDashboard() {
     }
 
     if (!isLlmOk && effectiveLlmUrl) {
-      const llmCheck = await ComfyApiClient.testLlm(effectiveLlmUrl);
+      const llmCheck = await ComfyApiClient.testLlm(effectiveLlmUrl, llmApiKey);
       if (llmCheck.online) {
         isLlmOk = true;
-        llmModel = llmCheck.model || llmModel;
+        llmModel = llmModel || llmCheck.model;
       }
     }
 
@@ -168,6 +197,8 @@ export default function StudioDashboard() {
       comfyUrl,
       sidecarUrl,
       llmUrl: effectiveLlmUrl,
+      llmProviderMode,
+      llmApiKey,
       isConnected: isComfyOk,
       isSidecarConnected: isSidecarOk,
       isLlmConnected: isLlmOk,
@@ -185,6 +216,9 @@ export default function StudioDashboard() {
     if (comfyUrl) localStorage.setItem('comfy_url', comfyUrl);
     if (sidecarUrl) localStorage.setItem('sidecar_url', sidecarUrl);
     if (effectiveLlmUrl) localStorage.setItem('llm_url', effectiveLlmUrl);
+    localStorage.setItem('llm_provider_mode', llmProviderMode);
+    localStorage.setItem('llm_api_key', llmApiKey);
+    if (llmModel) localStorage.setItem('llm_model', llmModel);
 
     if (isSidecarOk && !hasAutoPulledDriveRef.current) {
       hasAutoPulledDriveRef.current = true;
@@ -201,8 +235,42 @@ export default function StudioDashboard() {
     }
   };
 
-  const handleUpdateConnection = (comfyUrl: string, sidecarUrl: string, llmUrl: string) => {
-    checkConnections(comfyUrl, sidecarUrl, llmUrl);
+  const handleUpdateConnection = (payload: ConnectionUpdatePayload) => {
+    checkConnections(
+      payload.comfyUrl,
+      payload.sidecarUrl,
+      payload.llmUrl,
+      payload.llmProviderMode,
+      payload.llmApiKey,
+      payload.llmModel
+    );
+  };
+
+  const handleSwitchLlmMode = (mode: LlmProviderMode) => {
+    const nextUrl =
+      mode === 'openrouter'
+        ? 'https://openrouter.ai/api/v1'
+        : `${(connection.sidecarUrl || 'https://sidecar.ayaigaldie.site').replace(/\/+$/, '')}/llm`;
+    const nextModel =
+      mode === 'openrouter'
+        ? connection.llmModel && connection.llmModel.includes('/')
+          ? connection.llmModel
+          : 'thedrummer/cydonia-24b-v4.1'
+        : 'qwen4-35b-a3b-uncensored';
+
+    checkConnections(
+      connection.comfyUrl,
+      connection.sidecarUrl,
+      nextUrl,
+      mode,
+      connection.llmApiKey || '',
+      nextModel
+    );
+  };
+
+  const handleChangeLlmModel = (model: string) => {
+    localStorage.setItem('llm_model', model);
+    setConnection((prev) => ({ ...prev, llmModel: model }));
   };
 
   const handleTriggerKillSwitch = async () => {
@@ -765,7 +833,16 @@ export default function StudioDashboard() {
       <Header
         connection={connection}
         onUpdateConnection={handleUpdateConnection}
-        onRefreshStats={() => checkConnections(connection.comfyUrl, connection.sidecarUrl, connection.llmUrl)}
+        onRefreshStats={() =>
+          checkConnections(
+            connection.comfyUrl,
+            connection.sidecarUrl,
+            connection.llmUrl,
+            connection.llmProviderMode,
+            connection.llmApiKey || '',
+            connection.llmModel || ''
+          )
+        }
         onTriggerKillSwitch={handleTriggerKillSwitch}
         isConnecting={isConnecting}
       />
@@ -819,6 +896,7 @@ export default function StudioDashboard() {
           isConnected={connection.isConnected}
           isSidecarConnected={connection.isSidecarConnected}
           isLlmConnected={connection.isLlmConnected}
+          llmProviderMode={connection.llmProviderMode}
           llmProfile={connection.llmProfile}
           onEmergencyShutdown={handleTriggerKillSwitch}
           activeJobCount={isProcessing ? 1 : 0}
@@ -835,9 +913,14 @@ export default function StudioDashboard() {
           vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
           availableTextEncoders={connection.availableTextEncoders}
           llmUrl={connection.llmUrl}
+          llmProviderMode={connection.llmProviderMode}
+          llmApiKey={connection.llmApiKey}
+          llmModel={connection.llmModel}
           isLlmConnected={connection.isLlmConnected}
           llmProfile={connection.llmProfile}
           llmVisionEnabled={connection.llmVisionEnabled}
+          onSwitchLlmMode={handleSwitchLlmMode}
+          onChangeLlmModel={handleChangeLlmModel}
           vaultCount={savedPrompts.length}
           onOpenStoryboard={() => {
             setEditingStoryboard(null);
@@ -921,8 +1004,13 @@ export default function StudioDashboard() {
         isOpen={isStoryboardOpen}
         onClose={() => setIsStoryboardOpen(false)}
         llmUrl={connection.llmUrl}
+        llmProviderMode={connection.llmProviderMode}
+        llmApiKey={connection.llmApiKey}
+        llmModel={connection.llmModel}
         isLlmConnected={connection.isLlmConnected}
         llmVisionEnabled={connection.llmVisionEnabled}
+        onSwitchLlmMode={handleSwitchLlmMode}
+        onChangeLlmModel={handleChangeLlmModel}
         initialEntry={editingStoryboard}
         onSaveToVault={handleSavePromptToVault}
         onEnqueueItems={handleAddManyToQueue}

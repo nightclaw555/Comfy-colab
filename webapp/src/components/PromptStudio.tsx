@@ -38,6 +38,7 @@ import {
   NsfwImageEngine,
   QwenReferenceMode,
   SavedPromptEntry,
+  LlmProviderMode,
 } from '../types';
 import { PromptPlusPanel } from './PromptPlusPanel';
 
@@ -48,9 +49,14 @@ interface PromptStudioProps {
   vramTotalMb?: number;
   availableTextEncoders?: string[];
   llmUrl: string;
+  llmProviderMode: LlmProviderMode;
+  llmApiKey?: string;
+  llmModel?: string;
   isLlmConnected: boolean;
   llmProfile?: string;
   llmVisionEnabled?: boolean;
+  onSwitchLlmMode: (mode: LlmProviderMode) => void;
+  onChangeLlmModel: (model: string) => void;
   vaultCount: number;
   onOpenStoryboard: () => void;
   onOpenVault: () => void;
@@ -247,9 +253,14 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   vramTotalMb = 0,
   availableTextEncoders = [],
   llmUrl,
+  llmProviderMode,
+  llmApiKey,
+  llmModel,
   isLlmConnected,
   llmProfile,
   llmVisionEnabled,
+  onSwitchLlmMode,
+  onChangeLlmModel,
   vaultCount,
   onOpenStoryboard,
   onOpenVault,
@@ -1070,12 +1081,17 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               </label>
             </div>
 
-            {/* AI Prompt Plus (Qwen4-35B Uncensored) */}
+            {/* AI Prompt Plus (Qwen4 Colab / OpenRouter API) */}
             <PromptPlusPanel
               llmUrl={llmUrl}
+              llmProviderMode={llmProviderMode}
+              llmApiKey={llmApiKey}
+              llmModel={llmModel}
               isLlmConnected={isLlmConnected}
               llmProfile={llmProfile}
               llmVisionEnabled={llmVisionEnabled}
+              onSwitchLlmMode={onSwitchLlmMode}
+              onChangeLlmModel={onChangeLlmModel}
               taskMode={taskMode}
               nsfwImageEngine={nsfwImageEngine}
               positivePrompt={positivePrompt}

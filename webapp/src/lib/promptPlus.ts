@@ -1,4 +1,5 @@
 import {
+  LlmProviderMode,
   MangaSubStyle,
   NsfwImageEngine,
   PromptDetailLevel,
@@ -8,6 +9,76 @@ import {
   StoryboardPanel,
   TaskMode,
 } from '../types';
+
+export interface LlmModelPreset {
+  id: string;
+  label: string;
+  badge: string;
+  supportsVision: boolean;
+  priceNote: string;
+}
+
+export const OPENROUTER_PRESET_MODELS: LlmModelPreset[] = [
+  {
+    id: 'thedrummer/cydonia-24b-v4.1',
+    label: 'Cydonia 24B v4.1 (NSFW + Storyboard)',
+    badge: 'แนะนำ',
+    supportsVision: false,
+    priceNote: '$0.30/$0.50 per 1M',
+  },
+  {
+    id: 'cognitivecomputations/dolphin-mistral-24b-venice-edition',
+    label: 'Venice Uncensored (Dolphin 24B)',
+    badge: 'Uncensored',
+    supportsVision: false,
+    priceNote: '$0.20/$0.90 per 1M',
+  },
+  {
+    id: 'thedrummer/skyfall-36b-v2',
+    label: 'Skyfall 36B v2 (บรรยายละเอียดมาก)',
+    badge: '36B Pro',
+    supportsVision: false,
+    priceNote: '$0.55/$0.80 per 1M',
+  },
+  {
+    id: 'qwen/qwen4-35b-a3b',
+    label: 'Qwen4 35B A3B (อ่านรูป Vision ได้)',
+    badge: '👁️ Vision',
+    supportsVision: true,
+    priceNote: '$0.06/$0.36 per 1M',
+  },
+  {
+    id: 'nousresearch/hermes-4-405b',
+    label: 'Hermes 4 405B (ฉลาดสุด/Storyboard ซับซ้อน)',
+    badge: '405B',
+    supportsVision: false,
+    priceNote: '$1.00/$3.00 per 1M',
+  },
+  {
+    id: 'gryphe/mythomax-l2-13b',
+    label: 'MythoMax L2 13B (ประหยัดสุด)',
+    badge: 'Budget',
+    supportsVision: false,
+    priceNote: '$0.08/$0.11 per 1M',
+  },
+];
+
+export function modelSupportsVision(
+  providerMode: LlmProviderMode,
+  modelId?: string,
+  sidecarVisionEnabled?: boolean
+): boolean {
+  if (providerMode === 'colab_local') {
+    return sidecarVisionEnabled !== false;
+  }
+  if (providerMode === 'custom_api') {
+    return true;
+  }
+  const m = (modelId || '').toLowerCase();
+  const preset = OPENROUTER_PRESET_MODELS.find((p) => p.id.toLowerCase() === m);
+  if (preset) return preset.supportsVision;
+  return /qwen4|vl|vision|gpt-4o|gemini|claude-3|mistral-small-3|mistral-small-2603/.test(m);
+}
 
 export interface LlmMessageContentPart {
   type: 'text' | 'image_url';
@@ -412,6 +483,7 @@ export async function callPromptPlusLlm(
     max_tokens?: number;
     reasoning_effort?: 'off' | 'low' | 'medium' | 'high';
     model?: string;
+    apiKey?: string;
   },
   onStreamText?: (partialText: string) => void
 ): Promise<string> {
@@ -420,8 +492,16 @@ export async function callPromptPlusLlm(
     throw new Error('กรุณาตั้งค่า AI Prompt Plus Endpoint URL ในหน้า Settings ก่อนครับ');
   }
 
+  const isOpenRouter = baseUrl.includes('openrouter.ai');
+  const trimmedKey = (options.apiKey || '').trim();
+  if (isOpenRouter && !trimmedKey) {
+    throw new Error('กรุณาใส่ OpenRouter API Key (sk-or-...) ในหน้า Settings ก่อนใช้งานโหมด API ครับ');
+  }
+
+  const activeModel = options.model || (isOpenRouter ? 'thedrummer/cydonia-24b-v4.1' : 'qwen4-35b-a3b-uncensored');
+
   const requestBody: Record<string, any> = {
-    model: options.model || 'qwen4-35b-a3b-uncensored',
+    model: activeModel,
     messages: options.messages,
     temperature: options.temperature ?? 0.7,
     top_p: options.top_p ?? 0.85,
@@ -429,18 +509,28 @@ export async function callPromptPlusLlm(
     stream: true,
   };
 
-  if (options.reasoning_effort) {
+  if (options.reasoning_effort && (!isOpenRouter || activeModel.includes('thinking'))) {
     requestBody.reasoning_effort = options.reasoning_effort;
   }
 
-  // 1. Primary path: Direct CORS streaming to Colab Sidecar / Local LLM (no Vercel 60s timeout)
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'text/event-stream',
+  };
+  if (trimmedKey) {
+    headers['Authorization'] = `Bearer ${trimmedKey}`;
+  }
+  if (isOpenRouter) {
+    headers['HTTP-Referer'] =
+      typeof window !== 'undefined' ? window.location.origin : 'https://comfy.ayaigaldie.site';
+    headers['X-Title'] = 'ComfyUI Studio Prompt Plus';
+  }
+
+  // 1. Primary path: Direct CORS streaming to OpenRouter / Colab Sidecar / Local LLM
   try {
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-      },
+      headers,
       body: JSON.stringify(requestBody),
     });
 
@@ -490,13 +580,26 @@ export async function callPromptPlusLlm(
     } else {
       const errJson = await res.json().catch(() => ({}));
       const errDetail = errJson?.detail || errJson?.error?.message || errJson?.error;
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(errDetail || 'API Key ไม่ถูกต้องหรือหมดสิทธิ์ใช้งาน กรุณาตรวจสอบ Key ใน Settings');
+      }
+      if (res.status === 402) {
+        throw new Error(errDetail || 'เครดิตบน OpenRouter ไม่เพียงพอ กรุณาเติมเครดิตหรือสลับไปใช้โหมดไม่ใช้ API (Colab)');
+      }
+      if (res.status === 400 || res.status === 429) {
+        throw new Error(errDetail || `คำขอไม่สำเร็จ (HTTP ${res.status})`);
+      }
       if (res.status === 503 || res.status === 502) {
         throw new Error(errDetail || 'Qwen4 Prompt Server ยังไม่ได้เปิดทำงานบน Colab หรือ Local');
       }
     }
   } catch (directErr: any) {
-    // Only swallow network/CORS errors to try Next.js API fallback; rethrow explicit 502/503 status errors
-    if (directErr?.message?.includes('Qwen4 Prompt Server')) {
+    if (
+      directErr?.message?.includes('Qwen4 Prompt Server') ||
+      directErr?.message?.includes('API Key') ||
+      directErr?.message?.includes('OpenRouter') ||
+      directErr?.message?.includes('HTTP 4')
+    ) {
       throw directErr;
     }
   }
@@ -508,6 +611,7 @@ export async function callPromptPlusLlm(
     body: JSON.stringify({
       llmEndpoint: baseUrl,
       ...requestBody,
+      apiKey: trimmedKey || undefined,
       stream: false,
     }),
   });

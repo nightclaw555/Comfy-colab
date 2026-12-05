@@ -29,12 +29,17 @@ export async function POST(req: NextRequest) {
       .replace(/\/v1\/chat\/completions$/i, '')
       .replace(/\/v1$/i, '');
 
+    const isOpenRouter = cleanBase.includes('openrouter.ai');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
     };
     if (apiKey) {
-      headers['Authorization'] = `Bearer ${apiKey}`;
+      headers['Authorization'] = `Bearer ${String(apiKey).trim()}`;
+    }
+    if (isOpenRouter) {
+      headers['HTTP-Referer'] = 'https://comfy.ayaigaldie.site';
+      headers['X-Title'] = 'ComfyUI Studio Prompt Plus';
     }
 
     const payload: Record<string, any> = {
@@ -45,7 +50,7 @@ export async function POST(req: NextRequest) {
       max_tokens,
       stream: false,
     };
-    if (reasoning_effort) {
+    if (reasoning_effort && (!isOpenRouter || String(model).includes('thinking'))) {
       payload.reasoning_effort = reasoning_effort;
     }
 

@@ -1,12 +1,22 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Activity, ShieldCheck, Power, RefreshCw, Cpu, CheckCircle2, AlertCircle, ExternalLink, Lock } from 'lucide-react';
-import { ConnectionConfig, GpuStats } from '../types';
+import { Sparkles, Activity, ShieldCheck, Power, RefreshCw, Cpu, CheckCircle2, AlertCircle, ExternalLink, Lock, Eye, EyeOff } from 'lucide-react';
+import { ConnectionConfig, GpuStats, LlmProviderMode } from '../types';
+import { OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
+
+export interface ConnectionUpdatePayload {
+  comfyUrl: string;
+  sidecarUrl: string;
+  llmUrl: string;
+  llmProviderMode: LlmProviderMode;
+  llmApiKey: string;
+  llmModel: string;
+}
 
 interface HeaderProps {
   connection: ConnectionConfig;
-  onUpdateConnection: (comfyUrl: string, sidecarUrl: string, llmUrl: string) => void;
+  onUpdateConnection: (payload: ConnectionUpdatePayload) => void;
   onRefreshStats: () => void;
   onTriggerKillSwitch: () => void;
   isConnecting: boolean;
@@ -24,18 +34,48 @@ export const Header: React.FC<HeaderProps> = ({
   const [comfyInput, setComfyInput] = useState(connection.comfyUrl || 'https://comfy-api.ayaigaldie.site');
   const [sidecarInput, setSidecarInput] = useState(connection.sidecarUrl || 'https://sidecar.ayaigaldie.site');
   const [llmInput, setLlmInput] = useState(connection.llmUrl || 'https://sidecar.ayaigaldie.site/llm');
+  const [providerModeInput, setProviderModeInput] = useState<LlmProviderMode>(
+    connection.llmProviderMode || 'colab_local'
+  );
+  const [apiKeyInput, setApiKeyInput] = useState(connection.llmApiKey || '');
+  const [modelInput, setModelInput] = useState(
+    connection.llmModel || 'thedrummer/cydonia-24b-v4.1'
+  );
+  const [showApiKey, setShowApiKey] = useState(false);
 
   useEffect(() => {
     if (connection.comfyUrl) setComfyInput(connection.comfyUrl);
     if (connection.sidecarUrl) setSidecarInput(connection.sidecarUrl);
     if (connection.llmUrl) setLlmInput(connection.llmUrl);
-  }, [connection.comfyUrl, connection.sidecarUrl, connection.llmUrl]);
+    if (connection.llmProviderMode) setProviderModeInput(connection.llmProviderMode);
+    if (connection.llmApiKey !== undefined) setApiKeyInput(connection.llmApiKey);
+    if (connection.llmModel) setModelInput(connection.llmModel);
+  }, [
+    connection.comfyUrl,
+    connection.sidecarUrl,
+    connection.llmUrl,
+    connection.llmProviderMode,
+    connection.llmApiKey,
+    connection.llmModel,
+  ]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateConnection(comfyInput.trim(), sidecarInput.trim(), llmInput.trim());
+    onUpdateConnection({
+      comfyUrl: comfyInput.trim(),
+      sidecarUrl: sidecarInput.trim(),
+      llmUrl: llmInput.trim(),
+      llmProviderMode: providerModeInput,
+      llmApiKey: apiKeyInput.trim(),
+      llmModel: modelInput.trim(),
+    });
     setShowSettings(false);
   };
+
+  const shortModelName = (connection.llmModel || '').split('/').pop() || 'Qwen4';
+  const showKillSwitch =
+    (connection.isConnected || (connection.isLlmConnected && connection.llmProviderMode === 'colab_local')) &&
+    !isLocal;
 
   return (
     <header className="border-b border-studio-800 bg-studio-900/90 backdrop-blur sticky top-0 z-50">
@@ -61,29 +101,41 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Live GPU & Connection Status */}
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {/* AI Prompt Plus LLM Badge */}
-          <div
-            className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs ${
+          <button
+            type="button"
+            onClick={() => setShowSettings((s) => !s)}
+            className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition ${
               connection.isLlmConnected
-                ? 'bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-500/40'
-                : 'bg-studio-850 text-gray-400 border-studio-700'
+                ? connection.llmProviderMode === 'openrouter' || connection.llmProviderMode === 'custom_api'
+                  ? 'bg-cyan-500/15 text-cyan-200 border-cyan-500/40'
+                  : 'bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-500/40'
+                : 'bg-studio-850 text-gray-400 border-studio-700 hover:text-gray-200'
             }`}
-            title={
-              connection.isLlmConnected
-                ? `AI Prompt Plus Online (${connection.llmProfile || connection.llmModel || 'Qwen4-35B'})`
-                : 'AI Prompt Plus (Qwen4-35B) Offline'
-            }
+            title="คลิกเพื่อตั้งค่าโหมด AI Prompt Plus (ใช้ API หรือ Colab)"
           >
             <span
               className={`h-2 w-2 rounded-full ${
-                connection.isLlmConnected ? 'bg-fuchsia-400 animate-pulse' : 'bg-gray-500'
+                connection.isLlmConnected
+                  ? connection.llmProviderMode === 'colab_local'
+                    ? 'bg-fuchsia-400 animate-pulse'
+                    : 'bg-cyan-400 animate-pulse'
+                  : 'bg-gray-500'
               }`}
             />
             <span className="font-medium">
-              {connection.isLlmConnected
+              {connection.llmProviderMode === 'openrouter'
+                ? connection.isLlmConnected
+                  ? `⚡ API: ${shortModelName}`
+                  : '⚡ API: ยังไม่ใส่ Key'
+                : connection.llmProviderMode === 'custom_api'
+                ? connection.isLlmConnected
+                  ? `🔌 API: ${shortModelName}`
+                  : '🔌 Custom API Offline'
+                : connection.isLlmConnected
                 ? `🧠 Qwen4 Plus${connection.llmProfile ? ` (${connection.llmProfile.split('(')[0].trim()})` : ''}`
                 : '🧠 Prompt AI Offline'}
             </span>
-          </div>
+          </button>
 
           {connection.isConnected ? (
             <div className="flex items-center space-x-3 bg-studio-850 px-3 py-1.5 rounded-lg border border-studio-700">
@@ -161,7 +213,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {/* Emergency Kill Switch Button (Colab mode only) */}
-          {(connection.isConnected || connection.isLlmConnected) && !isLocal && (
+          {showKillSwitch && (
             <button
               onClick={() => {
                 if (!connection.isSidecarConnected) {
@@ -207,7 +259,9 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => {
                   setComfyInput('http://127.0.0.1:8188');
                   setSidecarInput('http://127.0.0.1:8189');
-                  setLlmInput('http://127.0.0.1:8189/llm');
+                  if (providerModeInput === 'colab_local') {
+                    setLlmInput('http://127.0.0.1:8189/llm');
+                  }
                 }}
                 className="px-2.5 py-1 text-xs font-medium rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition flex items-center space-x-1"
               >
@@ -218,7 +272,9 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => {
                   setComfyInput('https://comfy-api.ayaigaldie.site');
                   setSidecarInput('https://sidecar.ayaigaldie.site');
-                  setLlmInput('https://sidecar.ayaigaldie.site/llm');
+                  if (providerModeInput === 'colab_local') {
+                    setLlmInput('https://sidecar.ayaigaldie.site/llm');
+                  }
                 }}
                 className="px-2.5 py-1 text-xs font-medium rounded bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 transition flex items-center space-x-1"
               >
@@ -226,7 +282,7 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-gray-300 mb-1">
                   1. ComfyUI Endpoint URL (Port 8188)
@@ -259,22 +315,174 @@ export const Header: React.FC<HeaderProps> = ({
                   Local: <code className="text-emerald-400">http://127.0.0.1:8189</code> | Colab: <code className="text-emerald-400">https://sidecar.ayaigaldie.site</code>
                 </span>
               </div>
+            </div>
 
-              <div>
-                <label className="block text-xs font-medium text-gray-300 mb-1">
-                  3. AI Prompt Plus URL (Qwen4 LLM)
-                </label>
-                <input
-                  type="text"
-                  placeholder="https://sidecar.ayaigaldie.site/llm"
-                  value={llmInput}
-                  onChange={(e) => setLlmInput(e.target.value)}
-                  className="w-full px-3 py-2 bg-studio-950 border border-studio-700 rounded-lg text-sm text-white focus:outline-none focus:border-fuchsia-500 font-mono text-xs"
-                />
-                <span className="text-[11px] text-gray-400 mt-1 block">
-                  ค่าเริ่มต้น: <code className="text-fuchsia-300">https://sidecar.ayaigaldie.site/llm</code>
+            {/* AI Prompt Plus Mode Section (API vs Non-API) */}
+            <div className="rounded-xl border border-studio-800 bg-studio-950/70 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-white">
+                  3. โหมด AI Prompt Plus (เลือกใช้ API หรือ รันเองไม่ใช้ API)
+                </span>
+                <span className="text-[11px] text-gray-400">
+                  🔒 API Key เก็บไว้เฉพาะใน Browser ของคุณ (localStorage)
                 </span>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProviderModeInput('colab_local');
+                    const cleanSc = (sidecarInput || 'https://sidecar.ayaigaldie.site').replace(/\/+$/, '');
+                    setLlmInput(`${cleanSc}/llm`);
+                    setModelInput('qwen4-35b-a3b-uncensored');
+                  }}
+                  className={`p-2.5 rounded-xl border text-left transition ${
+                    providerModeInput === 'colab_local'
+                      ? 'bg-fuchsia-600/20 border-fuchsia-400 text-white'
+                      : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  <div className="text-xs font-bold">🖥️ ไม่ใช้ API (Colab / Local)</div>
+                  <div className="text-[10px] opacity-80 mt-0.5">
+                    รัน Qwen4-35B GGUF ฟรีบน Colab L4/T4 หรือเครื่องตัวเอง
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProviderModeInput('openrouter');
+                    setLlmInput('https://openrouter.ai/api/v1');
+                    if (!modelInput || modelInput === 'qwen4-35b-a3b-uncensored') {
+                      setModelInput('thedrummer/cydonia-24b-v4.1');
+                    }
+                  }}
+                  className={`p-2.5 rounded-xl border text-left transition ${
+                    providerModeInput === 'openrouter'
+                      ? 'bg-cyan-600/20 border-cyan-400 text-white'
+                      : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  <div className="text-xs font-bold">⚡ ใช้ API: OpenRouter</div>
+                  <div className="text-[10px] opacity-80 mt-0.5">
+                    พร้อมใช้ทันที 24 ชม. ไม่ต้องเปิด Colab ไม่ต้องโหลดโมเดล
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProviderModeInput('custom_api');
+                    if (llmInput.includes('/llm') || llmInput.includes('openrouter.ai')) {
+                      setLlmInput('https://api.openuncensored.com/v1');
+                      setModelInput('qwen4-35b-a3b-uncensored');
+                    }
+                  }}
+                  className={`p-2.5 rounded-xl border text-left transition ${
+                    providerModeInput === 'custom_api'
+                      ? 'bg-indigo-600/20 border-indigo-400 text-white'
+                      : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  <div className="text-xs font-bold">🔌 Custom OpenAI API</div>
+                  <div className="text-[10px] opacity-80 mt-0.5">
+                    เชื่อมต่อ OpenUncensored / Endpoint อื่นๆ ได้เอง
+                  </div>
+                </button>
+              </div>
+
+              {providerModeInput === 'colab_local' ? (
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">
+                    Sidecar LLM Endpoint URL
+                  </label>
+                  <input
+                    type="text"
+                    value={llmInput}
+                    onChange={(e) => setLlmInput(e.target.value)}
+                    className="w-full px-3 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs"
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-gray-300 mb-1">
+                      {providerModeInput === 'openrouter' ? 'OpenRouter API Key (sk-or-...)' : 'API Key (Bearer Token)'}
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showApiKey ? 'text' : 'password'}
+                        placeholder={providerModeInput === 'openrouter' ? 'sk-or-v1-...' : 'Bearer key...'}
+                        value={apiKeyInput}
+                        onChange={(e) => setApiKeyInput(e.target.value)}
+                        className="w-full pl-3 pr-9 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs focus:outline-none focus:border-cyan-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowApiKey((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-white"
+                      >
+                        {showApiKey ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-gray-300 mb-1">
+                      เลือกโมเดล (Model ID)
+                    </label>
+                    {providerModeInput === 'openrouter' ? (
+                      <select
+                        value={
+                          OPENROUTER_PRESET_MODELS.some((m) => m.id === modelInput) ? modelInput : '__custom__'
+                        }
+                        onChange={(e) => {
+                          if (e.target.value !== '__custom__') setModelInput(e.target.value);
+                        }}
+                        className="w-full px-2.5 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white text-xs focus:outline-none focus:border-cyan-500"
+                      >
+                        {OPENROUTER_PRESET_MODELS.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label} ({m.priceNote})
+                          </option>
+                        ))}
+                        <option value="__custom__">กำหนด Model ID เอง...</option>
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        placeholder="qwen4-35b-a3b-uncensored"
+                        value={modelInput}
+                        onChange={(e) => setModelInput(e.target.value)}
+                        className="w-full px-3 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs"
+                      />
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] text-gray-300 mb-1">
+                      {providerModeInput === 'openrouter' ? 'Model ID ที่ใช้งานอยู่ (แก้เองได้)' : 'API Base URL'}
+                    </label>
+                    {providerModeInput === 'openrouter' ? (
+                      <input
+                        type="text"
+                        value={modelInput}
+                        onChange={(e) => setModelInput(e.target.value)}
+                        className="w-full px-3 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs"
+                      />
+                    ) : (
+                      <input
+                        type="text"
+                        value={llmInput}
+                        onChange={(e) => setLlmInput(e.target.value)}
+                        placeholder="https://api.openuncensored.com/v1"
+                        className="w-full px-3 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs"
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="flex justify-end space-x-3 pt-2">

@@ -88,10 +88,14 @@ export interface SidecarHealth {
   server_mode?: 'comfy_and_llm' | 'llm_only' | 'comfy_only' | 'standby';
 }
 
+export type LlmProviderMode = 'colab_local' | 'openrouter' | 'custom_api';
+
 export interface ConnectionConfig {
   comfyUrl: string;
   sidecarUrl: string;
   llmUrl: string;
+  llmProviderMode: LlmProviderMode;
+  llmApiKey?: string;
   isConnected: boolean;
   isSidecarConnected: boolean;
   isLlmConnected: boolean;
