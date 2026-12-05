@@ -6,6 +6,8 @@ import { Clock, Zap, AlertTriangle, ShieldCheck, Sparkles, Cpu, Power } from 'lu
 interface CreditMonitorProps {
   isConnected: boolean;
   isSidecarConnected: boolean;
+  isLlmConnected?: boolean;
+  llmProfile?: string;
   onEmergencyShutdown: () => void;
   activeJobCount: number;
   isLocal?: boolean;
@@ -16,6 +18,8 @@ interface CreditMonitorProps {
 export const CreditMonitor: React.FC<CreditMonitorProps> = ({
   isConnected,
   isSidecarConnected,
+  isLlmConnected = false,
+  llmProfile = '',
   onEmergencyShutdown,
   activeJobCount,
   isLocal = false,
@@ -23,16 +27,21 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
   vramTotalMb = 0,
 }) => {
   const TOTAL_MONTHLY_CREDITS = 200;
-  const isL4 = gpuName.toLowerCase().includes('l4');
-  const is80GB = vramTotalMb >= 70000 || gpuName.toLowerCase().includes('80gb');
-  const RATE_PER_HOUR = isL4 ? 1.8 : 12.5;
+  const lowerGpu = (gpuName + ' ' + llmProfile).toLowerCase();
+  const isL4 = lowerGpu.includes('l4');
+  const isT4 = lowerGpu.includes('t4');
+  const isTpu = lowerGpu.includes('tpu');
+  const isG4 = lowerGpu.includes('g4') || lowerGpu.includes('rtx pro 6000');
+  const is80GB = vramTotalMb >= 70000 || lowerGpu.includes('80gb');
+  const RATE_PER_HOUR = isT4 ? 1.2 : isTpu ? 1.5 : isL4 ? 1.8 : isG4 ? 18.0 : 12.5;
+  const anyRemoteActive = isConnected || isLlmConnected;
 
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [totalConsumedCredits, setTotalConsumedCredits] = useState(0);
 
   useEffect(() => {
     let timer: NodeJS.Timeout;
-    if (isConnected) {
+    if (anyRemoteActive) {
       timer = setInterval(() => {
         setSessionSeconds((prev) => {
           const next = prev + 1;
@@ -46,7 +55,7 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
       setTotalConsumedCredits(0);
     }
     return () => clearInterval(timer);
-  }, [isConnected, RATE_PER_HOUR]);
+  }, [anyRemoteActive, RATE_PER_HOUR]);
 
   const formatTime = (secs: number) => {
     const h = Math.floor(secs / 3600);
@@ -77,17 +86,25 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
           </span>
         </div>
 
-        {/* Auto-Selected Image Precision Badge */}
+        {/* Auto-Selected Image Precision / Prompt Mode Badge */}
         <div className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-xs">
           <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-          <span className="text-gray-300">ระบบเลือกโมเดลภาพอัตโนมัติ:</span>
-          <span className="font-bold text-indigo-300">
-            {is80GB
-              ? '💎 Master BF16 (40.2GB สำหรับ A100 80GB)'
-              : isConnected
-              ? '⚡ High-Speed INT8 (21GB)'
-              : '🤖 Auto-Detect ตาม VRAM การ์ดจอ'}
-          </span>
+          {isLlmConnected && !isConnected ? (
+            <span className="font-bold text-fuchsia-300">
+              🧠 โหมดเขียนพรอมต์ Qwen4 ({llmProfile || 'Prompt Server'}) — ขยายพรอมต์เสร็จแล้วกดตัด Colab เพื่อสลับไป A100
+            </span>
+          ) : (
+            <>
+              <span className="text-gray-300">ระบบเลือกโมเดลภาพอัตโนมัติ:</span>
+              <span className="font-bold text-indigo-300">
+                {is80GB
+                  ? '💎 Master BF16 (40.2GB สำหรับ A100 80GB)'
+                  : isConnected
+                  ? '⚡ High-Speed INT8 (21GB)'
+                  : '🤖 Auto-Detect ตาม VRAM การ์ดจอ'}
+              </span>
+            </>
+          )}
         </div>
 
         {isIdle && (
@@ -104,7 +121,7 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
           <Clock className="w-3.5 h-3.5 text-indigo-400" />
           <span className="text-gray-400">เวลาออนไลน์:</span>
           <span className="font-mono font-bold text-white">
-            {isConnected ? formatTime(sessionSeconds) : '0m 00s'}
+            {anyRemoteActive ? formatTime(sessionSeconds) : '0m 00s'}
           </span>
         </div>
 
@@ -128,7 +145,7 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
           </span>
         </div>
 
-        {isConnected && isSidecarConnected && !isLocal && (
+        {anyRemoteActive && isSidecarConnected && !isLocal && (
           <button
             onClick={onEmergencyShutdown}
             className="flex items-center space-x-1.5 py-1.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-semibold transition shadow-sm"

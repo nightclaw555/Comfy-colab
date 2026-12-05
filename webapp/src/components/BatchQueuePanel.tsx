@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ListOrdered,
   Play,
@@ -14,6 +14,11 @@ import {
   FileText,
   X,
   Copy,
+  CloudUpload,
+  CloudDownload,
+  Download,
+  Upload,
+  RotateCcw,
 } from 'lucide-react';
 import { QueueItem } from '../types';
 
@@ -25,6 +30,12 @@ interface BatchQueuePanelProps {
   onStartQueue: () => void;
   onClearQueue: () => void;
   onRemoveItem: (id: string) => void;
+  onRetryItem?: (id: string) => void;
+  onSyncVaultToDrive?: () => void;
+  onLoadVaultFromDrive?: () => void;
+  onExportVault?: () => void;
+  onImportVaultFile?: (file: File) => void;
+  isSyncingVault?: boolean;
   isConnected: boolean;
 }
 
@@ -36,8 +47,15 @@ export const BatchQueuePanel: React.FC<BatchQueuePanelProps> = ({
   onStartQueue,
   onClearQueue,
   onRemoveItem,
+  onRetryItem,
+  onSyncVaultToDrive,
+  onLoadVaultFromDrive,
+  onExportVault,
+  onImportVaultFile,
+  isSyncingVault = false,
   isConnected,
 }) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const pendingItems = queue.filter((i) => i.status === 'pending');
   const pendingCount = pendingItems.length;
 
@@ -81,7 +99,60 @@ export const BatchQueuePanel: React.FC<BatchQueuePanelProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {onSyncVaultToDrive && (
+            <button
+              onClick={onSyncVaultToDrive}
+              disabled={isSyncingVault}
+              className="text-[11px] px-2 py-1 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 flex items-center space-x-1 transition"
+              title="บันทึกคิวและ Prompt ขึ้น Google Drive"
+            >
+              <CloudUpload className="w-3 h-3" />
+              <span>Sync Drive</span>
+            </button>
+          )}
+          {onLoadVaultFromDrive && (
+            <button
+              onClick={onLoadVaultFromDrive}
+              disabled={isSyncingVault}
+              className="text-[11px] px-2 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 flex items-center space-x-1 transition"
+              title="ดึงคิวที่เตรียมไว้จาก Google Drive"
+            >
+              <CloudDownload className="w-3 h-3" />
+              <span>โหลด Drive</span>
+            </button>
+          )}
+          {onExportVault && (
+            <button
+              onClick={onExportVault}
+              className="text-[11px] px-2 py-1 rounded-lg bg-studio-950 hover:bg-studio-800 text-gray-300 border border-studio-800 flex items-center space-x-1 transition"
+              title="ส่งออกคิวและ Prompt เป็นไฟล์ .json"
+            >
+              <Download className="w-3 h-3 text-amber-400" />
+            </button>
+          )}
+          {onImportVaultFile && (
+            <>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="text-[11px] px-2 py-1 rounded-lg bg-studio-950 hover:bg-studio-800 text-gray-300 border border-studio-800 flex items-center space-x-1 transition"
+                title="นำเข้าคิวและ Prompt จากไฟล์ .json"
+              >
+                <Upload className="w-3 h-3 text-fuchsia-400" />
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json,application/json"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onImportVaultFile(file);
+                  e.target.value = '';
+                }}
+                className="hidden"
+              />
+            </>
+          )}
           <button
             onClick={fetchErrorLogs}
             className="text-xs px-2.5 py-1 rounded-lg bg-studio-950 hover:bg-studio-800 text-gray-400 hover:text-amber-300 transition flex items-center space-x-1 border border-studio-800"
@@ -290,10 +361,21 @@ export const BatchQueuePanel: React.FC<BatchQueuePanelProps> = ({
                     </span>
                   )}
                   {item.status === 'failed' && (
-                    <span className="flex items-center space-x-1 px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px]">
-                      <AlertCircle className="w-3 h-3" />
-                      <span>ผิดพลาด</span>
-                    </span>
+                    <>
+                      <span className="flex items-center space-x-1 px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px]">
+                        <AlertCircle className="w-3 h-3" />
+                        <span>ผิดพลาด</span>
+                      </span>
+                      {onRetryItem && !isProcessing && (
+                        <button
+                          onClick={() => onRetryItem(item.id)}
+                          className="p-1 text-amber-400 hover:text-amber-300"
+                          title="ส่งกลับเข้าคิวเพื่อลองรันใหม่"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </>
                   )}
 
                   {!isRendering && item.status !== 'completed' && (

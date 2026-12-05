@@ -6,7 +6,7 @@ import { ConnectionConfig, GpuStats } from '../types';
 
 interface HeaderProps {
   connection: ConnectionConfig;
-  onUpdateConnection: (comfyUrl: string, sidecarUrl: string) => void;
+  onUpdateConnection: (comfyUrl: string, sidecarUrl: string, llmUrl: string) => void;
   onRefreshStats: () => void;
   onTriggerKillSwitch: () => void;
   isConnecting: boolean;
@@ -23,15 +23,17 @@ export const Header: React.FC<HeaderProps> = ({
   const [showSettings, setShowSettings] = useState(false);
   const [comfyInput, setComfyInput] = useState(connection.comfyUrl || 'https://comfy-api.ayaigaldie.site');
   const [sidecarInput, setSidecarInput] = useState(connection.sidecarUrl || 'https://sidecar.ayaigaldie.site');
+  const [llmInput, setLlmInput] = useState(connection.llmUrl || 'https://sidecar.ayaigaldie.site/llm');
 
   useEffect(() => {
     if (connection.comfyUrl) setComfyInput(connection.comfyUrl);
     if (connection.sidecarUrl) setSidecarInput(connection.sidecarUrl);
-  }, [connection.comfyUrl, connection.sidecarUrl]);
+    if (connection.llmUrl) setLlmInput(connection.llmUrl);
+  }, [connection.comfyUrl, connection.sidecarUrl, connection.llmUrl]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    onUpdateConnection(comfyInput.trim(), sidecarInput.trim());
+    onUpdateConnection(comfyInput.trim(), sidecarInput.trim(), llmInput.trim());
     setShowSettings(false);
   };
 
@@ -57,7 +59,32 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Live GPU & Connection Status */}
-        <div className="flex items-center space-x-3 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          {/* AI Prompt Plus LLM Badge */}
+          <div
+            className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs ${
+              connection.isLlmConnected
+                ? 'bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-500/40'
+                : 'bg-studio-850 text-gray-400 border-studio-700'
+            }`}
+            title={
+              connection.isLlmConnected
+                ? `AI Prompt Plus Online (${connection.llmProfile || connection.llmModel || 'Qwen4-35B'})`
+                : 'AI Prompt Plus (Qwen4-35B) Offline'
+            }
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                connection.isLlmConnected ? 'bg-fuchsia-400 animate-pulse' : 'bg-gray-500'
+              }`}
+            />
+            <span className="font-medium">
+              {connection.isLlmConnected
+                ? `🧠 Qwen4 Plus${connection.llmProfile ? ` (${connection.llmProfile.split('(')[0].trim()})` : ''}`
+                : '🧠 Prompt AI Offline'}
+            </span>
+          </div>
+
           {connection.isConnected ? (
             <div className="flex items-center space-x-3 bg-studio-850 px-3 py-1.5 rounded-lg border border-studio-700">
               <div className="flex items-center space-x-1.5 text-emerald-400">
@@ -134,7 +161,7 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
 
           {/* Emergency Kill Switch Button (Colab mode only) */}
-          {connection.isConnected && !isLocal && (
+          {(connection.isConnected || connection.isLlmConnected) && !isLocal && (
             <button
               onClick={() => {
                 if (!connection.isSidecarConnected) {
@@ -154,7 +181,15 @@ export const Header: React.FC<HeaderProps> = ({
               title="Unassign Colab Runtime immediately to save credit units"
             >
               <Power className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Kill Switch ({connection.gpuStats?.name?.toLowerCase().includes('l4') ? 'L4' : 'Colab'})</span>
+              <span className="hidden sm:inline">
+                Kill Switch (
+                {connection.gpuStats?.name?.toLowerCase().includes('l4')
+                  ? 'L4'
+                  : connection.gpuStats?.name?.toLowerCase().includes('t4')
+                  ? 'T4'
+                  : 'Colab'}
+                )
+              </span>
             </button>
           )}
         </div>
@@ -172,6 +207,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => {
                   setComfyInput('http://127.0.0.1:8188');
                   setSidecarInput('http://127.0.0.1:8189');
+                  setLlmInput('http://127.0.0.1:8189/llm');
                 }}
                 className="px-2.5 py-1 text-xs font-medium rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 transition flex items-center space-x-1"
               >
@@ -182,6 +218,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => {
                   setComfyInput('https://comfy-api.ayaigaldie.site');
                   setSidecarInput('https://sidecar.ayaigaldie.site');
+                  setLlmInput('https://sidecar.ayaigaldie.site/llm');
                 }}
                 className="px-2.5 py-1 text-xs font-medium rounded bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 transition flex items-center space-x-1"
               >
@@ -189,7 +226,7 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-medium text-gray-300 mb-1">
                   1. ComfyUI Endpoint URL (Port 8188)
@@ -220,6 +257,22 @@ export const Header: React.FC<HeaderProps> = ({
                 />
                 <span className="text-[11px] text-gray-400 mt-1 block">
                   Local: <code className="text-emerald-400">http://127.0.0.1:8189</code> | Colab: <code className="text-emerald-400">https://sidecar.ayaigaldie.site</code>
+                </span>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-gray-300 mb-1">
+                  3. AI Prompt Plus URL (Qwen4 LLM)
+                </label>
+                <input
+                  type="text"
+                  placeholder="https://sidecar.ayaigaldie.site/llm"
+                  value={llmInput}
+                  onChange={(e) => setLlmInput(e.target.value)}
+                  className="w-full px-3 py-2 bg-studio-950 border border-studio-700 rounded-lg text-sm text-white focus:outline-none focus:border-fuchsia-500 font-mono text-xs"
+                />
+                <span className="text-[11px] text-gray-400 mt-1 block">
+                  ค่าเริ่มต้น: <code className="text-fuchsia-300">https://sidecar.ayaigaldie.site/llm</code>
                 </span>
               </div>
             </div>

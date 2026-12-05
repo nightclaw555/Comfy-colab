@@ -66,6 +66,68 @@ export class ComfyApiClient {
     }
   }
 
+  static async testLlm(llmUrl: string): Promise<{ online: boolean; model?: string }> {
+    const cleanUrl = llmUrl.replace(/\/+$/, '');
+    if (!cleanUrl) return { online: false };
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const directRes = await fetch(`${cleanUrl}/v1/models`, {
+        method: 'GET',
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      clearTimeout(timer);
+      if (directRes.ok) {
+        const data = await directRes.json();
+        const model = data?.data?.[0]?.id;
+        return { online: true, model };
+      }
+    } catch {
+      // Fallback to /api/proxy
+    }
+
+    try {
+      const data = await this.proxyRequest(`${cleanUrl}/v1/models`, 'GET');
+      if (data && Array.isArray(data.data)) {
+        return { online: true, model: data.data[0]?.id };
+      }
+    } catch {
+      // Offline
+    }
+    return { online: false };
+  }
+
+  static async getRemotePromptVault(sidecarUrl: string): Promise<{
+    success: boolean;
+    exists: boolean;
+    source?: string;
+    vault?: any;
+  } | null> {
+    if (!sidecarUrl) return null;
+    try {
+      const cleanUrl = sidecarUrl.replace(/\/+$/, '');
+      return await this.proxyRequest(`${cleanUrl}/prompt-vault`, 'GET');
+    } catch {
+      return null;
+    }
+  }
+
+  static async saveRemotePromptVault(sidecarUrl: string, payload: any): Promise<{
+    success: boolean;
+    synced_gdrive?: boolean;
+    updatedAt?: number;
+  } | null> {
+    if (!sidecarUrl) return null;
+    try {
+      const cleanUrl = sidecarUrl.replace(/\/+$/, '');
+      return await this.proxyRequest(`${cleanUrl}/prompt-vault`, 'POST', payload);
+    } catch {
+      return null;
+    }
+  }
+
   static async submitPrompt(baseUrl: string, promptGraph: Record<string, any>, clientId: string = 'studio_client') {
     const cleanUrl = baseUrl.replace(/\/+$/, '');
     const payload = {

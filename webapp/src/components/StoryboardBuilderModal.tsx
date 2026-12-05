@@ -1,0 +1,761 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import {
+  X,
+  BookOpen,
+  Sparkles,
+  Loader2,
+  Upload,
+  Eye,
+  RefreshCw,
+  Trash2,
+  Save,
+  Send,
+  AlertCircle,
+  Check,
+} from 'lucide-react';
+import {
+  MangaSubStyle,
+  NsfwImageEngine,
+  PromptConfig,
+  PromptIntensity,
+  PromptLighting,
+  PromptPlusStyle,
+  QueueItem,
+  SavedPromptEntry,
+  StoryboardPanel,
+  TaskMode,
+} from '../types';
+import {
+  buildSinglePanelRegenMessages,
+  buildStoryboardMessages,
+  callPromptPlusLlm,
+  parseStoryboardResponse,
+  resizeImageDataUrl,
+  stripThinkingAndExtractJson,
+} from '../lib/promptPlus';
+
+interface StoryboardBuilderModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  llmUrl: string;
+  isLlmConnected: boolean;
+  llmVisionEnabled?: boolean;
+  initialEntry?: SavedPromptEntry | null;
+  onSaveToVault: (entry: SavedPromptEntry) => void;
+  onEnqueueItems: (items: QueueItem[]) => void;
+}
+
+const STORYBOARD_RES_OPTIONS = [
+  { label: '📱 แนวตั้ง Webtoon / NSFW (1024×1536)', w: 1024, h: 1536, ratio: '9:16' as const },
+  { label: '🖥️ แนวนอน Manga / Cinema (1536×1024)', w: 1536, h: 1024, ratio: '16:9' as const },
+  { label: '⬜ จัตุรัส Square (1280×1280)', w: 1280, h: 1280, ratio: '1:1' as const },
+  { label: '🎬 วิดีโอแนวตั้ง TikTok (576×1024)', w: 576, h: 1024, ratio: '9:16' as const },
+  { label: '🎬 วิดีโอแนวนอน 16:9 (1024×576)', w: 1024, h: 576, ratio: '16:9' as const },
+];
+
+export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
+  isOpen,
+  onClose,
+  llmUrl,
+  isLlmConnected,
+  llmVisionEnabled = true,
+  initialEntry,
+  onSaveToVault,
+  onEnqueueItems,
+}) => {
+  const [title, setTitle] = useState('My Manga / Storyboard');
+  const [thaiPlot, setThaiPlot] = useState('');
+  const [panelCount, setPanelCount] = useState<number>(6);
+  const [style, setStyle] = useState<PromptPlusStyle>('manga_comic');
+  const [mangaSubStyle, setMangaSubStyle] = useState<MangaSubStyle>('webtoon_color');
+  const [intensity, setIntensity] = useState<PromptIntensity>('sensual');
+  const [lighting, setLighting] = useState<PromptLighting>('auto');
+  const [targetTaskMode, setTargetTaskMode] = useState<TaskMode>('nsfw_image');
+  const [nsfwEngine, setNsfwEngine] = useState<NsfwImageEngine>('qwen21_uncensored');
+  const [resIdx, setResIdx] = useState(0);
+
+  const [refImagePreview, setRefImagePreview] = useState<string | null>(null);
+  const [refImageFilename, setRefImageFilename] = useState<string>('');
+  const [useVision, setUseVision] = useState<boolean>(true);
+
+  const [characterBible, setCharacterBible] = useState('');
+  const [panels, setPanels] = useState<StoryboardPanel[]>([]);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [regenIdx, setRegenIdx] = useState<number | null>(null);
+  const [streamPreview, setStreamPreview] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [savedToast, setSavedToast] = useState(false);
+
+  useEffect(() => {
+    if (initialEntry && initialEntry.kind === 'storyboard') {
+      setTitle(initialEntry.title || 'Loaded Storyboard');
+      setThaiPlot(initialEntry.inputThai || '');
+      setStyle(initialEntry.style || 'manga_comic');
+      setCharacterBible(initialEntry.characterBible || '');
+      setPanels(initialEntry.panels || []);
+      if (initialEntry.targetTaskMode) setTargetTaskMode(initialEntry.targetTaskMode);
+    }
+  }, [initialEntry]);
+
+  if (!isOpen) return null;
+
+  const isVideoTarget =
+    targetTaskMode === 'tiktok' || targetTaskMode === 'nsfw_motion' || targetTaskMode === 'music_video';
+
+  const handleStyleSelect = (newStyle: PromptPlusStyle) => {
+    setStyle(newStyle);
+    if (newStyle === 'cinematic_video') {
+      setTargetTaskMode(intensity === 'sfw' ? 'tiktok' : 'nsfw_motion');
+      setResIdx(3);
+    } else if (newStyle === 'image_4k') {
+      setTargetTaskMode('image_gen');
+      setResIdx(0);
+    } else {
+      setTargetTaskMode('nsfw_image');
+      setResIdx(0);
+    }
+  };
+
+  const handleRefUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setRefImageFilename(file.name);
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setRefImagePreview(ev.target?.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleGenerateStoryboard = async () => {
+    if (!thaiPlot.trim()) {
+      setErrorMsg('กรุณาพิมพ์พล็อตเรื่องหรือเหตุการณ์คร่าวๆ ภาษาไทยก่อนครับ');
+      return;
+    }
+
+    setErrorMsg(null);
+    setIsGenerating(true);
+    setStreamPreview('');
+
+    try {
+      let visionImg: string | undefined = undefined;
+      if (useVision && refImagePreview && llmVisionEnabled !== false) {
+        visionImg = await resizeImageDataUrl(refImagePreview, 768, 0.82);
+      }
+
+      const messages = buildStoryboardMessages({
+        thaiPlot,
+        panelCount,
+        style,
+        intensity,
+        lighting,
+        mangaSubStyle: style === 'manga_comic' ? mangaSubStyle : undefined,
+        taskMode: targetTaskMode,
+        nsfwImageEngine: nsfwEngine,
+        hasReferenceImage: Boolean(refImagePreview),
+        referenceImageBase64: visionImg,
+        useVision: Boolean(visionImg),
+        existingCharacterBible: characterBible.trim() || undefined,
+      });
+
+      const rawOutput = await callPromptPlusLlm(
+        llmUrl,
+        {
+          messages,
+          temperature: 0.72,
+          top_p: 0.9,
+          max_tokens: Math.min(6000, 750 + panelCount * 350),
+          reasoning_effort: 'low',
+        },
+        (partial) => setStreamPreview(partial)
+      );
+
+      const result = parseStoryboardResponse(rawOutput, thaiPlot.slice(0, 50));
+      setTitle(result.title);
+      setCharacterBible(result.characterBible);
+      setPanels(result.panels);
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'ไม่สามารถสร้าง Storyboard ได้');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleRegenPanel = async (idx: number) => {
+    const targetPanel = panels[idx];
+    if (!targetPanel) return;
+    const tweakNote = window.prompt(
+      `ระบุสิ่งที่อยากปรับในช่องที่ #${targetPanel.panelNumber} (ปล่อยว่างเพื่อสุ่มปรับปรุงให้ดีขึ้น):`,
+      ''
+    );
+    if (tweakNote === null) return;
+
+    setRegenIdx(idx);
+    setErrorMsg(null);
+    try {
+      const messages = buildSinglePanelRegenMessages({
+        characterBible,
+        panel: targetPanel,
+        tweakNoteThai: tweakNote.trim() || undefined,
+        style,
+        intensity,
+        mangaSubStyle: style === 'manga_comic' ? mangaSubStyle : undefined,
+        hasReferenceImage: Boolean(refImagePreview),
+        taskMode: targetTaskMode,
+        nsfwImageEngine: nsfwEngine,
+      });
+
+      const rawOutput = await callPromptPlusLlm(llmUrl, {
+        messages,
+        temperature: 0.78,
+        max_tokens: 1200,
+        reasoning_effort: 'off',
+      });
+
+      const parsed = stripThinkingAndExtractJson<Partial<StoryboardPanel>>(rawOutput);
+      if (!parsed || !parsed.visualPrompt) {
+        throw new Error('โมเดลส่งข้อมูลช่องใหม่ไม่สมบูรณ์');
+      }
+
+      setPanels((prev) =>
+        prev.map((p, i) =>
+          i === idx
+            ? {
+                ...p,
+                title: parsed.title || p.title,
+                thaiSummary: parsed.thaiSummary || p.thaiSummary,
+                shotType: parsed.shotType || p.shotType,
+                mood: parsed.mood || p.mood,
+                visualPrompt: parsed.visualPrompt || p.visualPrompt,
+                audioPrompt: parsed.audioPrompt ?? p.audioPrompt,
+                negativePrompt: parsed.negativePrompt || p.negativePrompt,
+              }
+            : p
+        )
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'ไม่สามารถเขียนช่องนี้ใหม่ได้');
+    } finally {
+      setRegenIdx(null);
+    }
+  };
+
+  const updatePanelField = (idx: number, field: keyof StoryboardPanel, value: string) => {
+    setPanels((prev) => prev.map((p, i) => (i === idx ? { ...p, [field]: value } : p)));
+  };
+
+  const handleSaveVault = () => {
+    if (panels.length === 0) return;
+    const now = Date.now();
+    const entry: SavedPromptEntry = {
+      id: `sb_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      title: title || thaiPlot.slice(0, 50) || 'Storyboard',
+      createdAt: now,
+      updatedAt: now,
+      kind: 'storyboard',
+      style,
+      inputThai: thaiPlot,
+      expandedPrompt: panels.map((p) => `[Panel ${p.panelNumber}] ${p.visualPrompt}`).join('\n\n'),
+      characterBible,
+      panels,
+      targetTaskMode,
+      referenceImageFilename: refImageFilename || undefined,
+    };
+    onSaveToVault(entry);
+    setSavedToast(true);
+    setTimeout(() => setSavedToast(false), 2500);
+  };
+
+  const handleSendAllToQueue = () => {
+    if (panels.length === 0) return;
+    const resPreset = STORYBOARD_RES_OPTIONS[resIdx] || STORYBOARD_RES_OPTIONS[0];
+    const now = Date.now();
+    const groupId = `sb_group_${now}`;
+
+    const items: QueueItem[] = panels.map((panel, idx) => {
+      const hasRef = Boolean(refImagePreview);
+      const isQwenNsfw = targetTaskMode === 'nsfw_image' && nsfwEngine === 'qwen21_uncensored';
+      const isImage = targetTaskMode === 'image_gen' || targetTaskMode === 'nsfw_image';
+
+      let promptText = panel.visualPrompt;
+      if (hasRef && isQwenNsfw && !promptText.includes('<image1>')) {
+        promptText = `Using <image1> as the character reference, ${promptText}`;
+      } else if (hasRef && !isQwenNsfw && isImage && !promptText.includes('<Picture 1>')) {
+        promptText = `Edit <Picture 1> ${promptText}`;
+      }
+
+      const config: PromptConfig = {
+        taskMode: targetTaskMode,
+        modelEngine: targetTaskMode,
+        mode: isImage ? (hasRef ? 'i2i' : 't2i') : hasRef ? 'i2v' : 't2v',
+        imagePrecision: 'auto',
+        nsfwImageEngine: targetTaskMode === 'nsfw_image' ? nsfwEngine : undefined,
+        qwenRefMode: isQwenNsfw && hasRef ? 'vision_ref' : undefined,
+        positivePrompt: promptText,
+        audioPrompt: isVideoTarget ? panel.audioPrompt || '' : '',
+        negativePrompt:
+          panel.negativePrompt ||
+          'blur, low quality, bad anatomy, extra limbs, distorted face, watermark, plastic skin',
+        aspectRatio: resPreset.ratio,
+        width: targetTaskMode === 'image_gen' ? resPreset.w * 2 : resPreset.w,
+        height: targetTaskMode === 'image_gen' ? resPreset.h * 2 : resPreset.h,
+        frames: isImage ? 1 : 124,
+        steps: targetTaskMode === 'image_gen' ? 6 : 8,
+        cfg: isImage ? 1.0 : 2.0,
+        seed: Math.floor(Math.random() * 9007199254740991),
+        randomizeSeed: true,
+        turboLoraStrength: 1.0,
+        uncensoredLoraStrength: 0.85,
+        inputImageBase64: refImagePreview || undefined,
+        inputImageFilename: refImageFilename || undefined,
+        originalThaiPrompt: `[ช่อง #${panel.panelNumber}] ${panel.thaiSummary || panel.title}`,
+        storyGroupId: isVideoTarget ? groupId : undefined,
+        segmentCount: isVideoTarget ? panels.length : undefined,
+        currentSegmentIndex: isVideoTarget ? idx + 1 : undefined,
+      };
+
+      return {
+        id: `sbjob_${now}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: now + idx,
+        config,
+        status: 'pending',
+      };
+    });
+
+    onEnqueueItems(items);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+      <div className="bg-studio-900 border border-studio-700 w-full max-w-6xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        {/* Header */}
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-studio-800 bg-studio-950/80">
+          <div className="flex items-center space-x-2.5">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-fuchsia-600 to-indigo-600 flex items-center justify-center">
+              <BookOpen className="w-4 h-4 text-white" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center space-x-2">
+                <span>AI Storyboard &amp; Manga Director (Qwen4-35B Uncensored)</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] border ${
+                    isLlmConnected
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                      : 'bg-studio-850 text-gray-400 border-studio-700'
+                  }`}
+                >
+                  {isLlmConnected ? 'Qwen4 Online' : 'Qwen4 Offline'}
+                </span>
+              </h3>
+              <p className="text-[11px] text-gray-400">
+                พิมพ์พล็อตเรื่องสั้นๆ ให้ AI แตกเป็นช่องการ์ตูน/มังงะ/NSFW พร้อมล็อกหน้าตาตัวละคร แล้วส่งเข้าคิว A100 รวดเดียว
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-studio-800"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Setup Controls Grid */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <div className="lg:col-span-7 space-y-3">
+              <div>
+                <label className="block text-xs font-bold text-gray-200 mb-1">
+                  1. พล็อตเรื่อง / เนื้อหาที่ต้องการสร้าง (ภาษาไทย)
+                </label>
+                <textarea
+                  rows={4}
+                  value={thaiPlot}
+                  onChange={(e) => setThaiPlot(e.target.value)}
+                  placeholder="เช่น: ช่อง 1 หญิงสาวผมยาวสีดำในชุดราตรีสีแดงเดินเข้าห้องพักหรูคืนฝนตก แสงนีออนจากหน้าต่าง... ช่อง 2 เธอหันมามองกล้องด้วยสายตาเย้ายวน... ช่อง 3 ..."
+                  className="w-full rounded-xl bg-studio-950 border border-studio-800 focus:border-fuchsia-500 p-3 text-xs text-gray-100 leading-relaxed focus:outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">สไตล์งาน</label>
+                  <select
+                    value={style}
+                    onChange={(e) => handleStyleSelect(e.target.value as PromptPlusStyle)}
+                    className="w-full bg-studio-950 border border-studio-800 rounded-lg px-2.5 py-1.5 text-white text-xs"
+                  >
+                    <option value="manga_comic">📖 มังงะ / เว็บตูน</option>
+                    <option value="nsfw_photo">🔞 NSFW สมจริง</option>
+                    <option value="cinematic_video">🎬 วิดีโอหลายช็อต</option>
+                    <option value="image_4k">💎 ภาพนิ่ง 4K</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">จำนวนช่อง</label>
+                  <select
+                    value={panelCount}
+                    onChange={(e) => setPanelCount(Number(e.target.value))}
+                    className="w-full bg-studio-950 border border-studio-800 rounded-lg px-2.5 py-1.5 text-white text-xs"
+                  >
+                    {[4, 6, 8, 12, 16, 24].map((n) => (
+                      <option key={n} value={n}>
+                        {n} ช่อง / ภาพ
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">ระดับเนื้อหา</label>
+                  <select
+                    value={intensity}
+                    onChange={(e) => setIntensity(e.target.value as PromptIntensity)}
+                    className="w-full bg-studio-950 border border-studio-800 rounded-lg px-2.5 py-1.5 text-white text-xs"
+                  >
+                    <option value="sfw">SFW ปกติ</option>
+                    <option value="sensual">Sensual</option>
+                    <option value="explicit">Explicit 18+</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">โทนแสงหลัก</label>
+                  <select
+                    value={lighting}
+                    onChange={(e) => setLighting(e.target.value as PromptLighting)}
+                    className="w-full bg-studio-950 border border-studio-800 rounded-lg px-2.5 py-1.5 text-white text-xs"
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="natural">Natural</option>
+                    <option value="golden_hour">Golden Hour</option>
+                    <option value="neon_night">Neon Night</option>
+                    <option value="chiaroscuro">Chiaroscuro</option>
+                    <option value="studio_softbox">Studio Softbox</option>
+                  </select>
+                </div>
+              </div>
+
+              {style === 'manga_comic' && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-gray-400">ลายเส้นการ์ตูน:</span>
+                  {(
+                    [
+                      { id: 'webtoon_color', label: 'Webtoon สีเต็ม' },
+                      { id: 'seinen_bw', label: 'มังงะขาวดำ Seinen' },
+                      { id: 'anime_25d', label: 'Anime 2.5D' },
+                      { id: 'dark_fantasy_comic', label: 'Dark Fantasy' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setMangaSubStyle(m.id)}
+                      className={`px-2.5 py-1 rounded-lg border transition ${
+                        mangaSubStyle === m.id
+                          ? 'bg-indigo-600/30 border-indigo-400 text-white font-semibold'
+                          : 'bg-studio-950 border-studio-800 text-gray-400'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Right: Target Engine, Resolution & Reference Character */}
+            <div className="lg:col-span-5 bg-studio-950/70 border border-studio-800 rounded-xl p-3.5 space-y-3">
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">Engine เรนเดอร์ A100</label>
+                  <select
+                    value={targetTaskMode}
+                    onChange={(e) => setTargetTaskMode(e.target.value as TaskMode)}
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2 py-1.5 text-white text-xs"
+                  >
+                    <option value="nsfw_image">🔞 Qwen 2.1 / MiniMax NSFW</option>
+                    <option value="image_gen">💎 MiniMax 4K Image</option>
+                    <option value="nsfw_motion">💃 Video Motion</option>
+                    <option value="tiktok">📱 TikTok Video</option>
+                    <option value="music_video">🎵 Music Video</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">ขนาดภาพ / สัดส่วน</label>
+                  <select
+                    value={resIdx}
+                    onChange={(e) => setResIdx(Number(e.target.value))}
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2 py-1.5 text-white text-xs"
+                  >
+                    {STORYBOARD_RES_OPTIONS.map((r, i) => (
+                      <option key={r.label} value={i}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {targetTaskMode === 'nsfw_image' && (
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-gray-400">NSFW Image Model:</span>
+                  <select
+                    value={nsfwEngine}
+                    onChange={(e) => setNsfwEngine(e.target.value as NsfwImageEngine)}
+                    className="bg-studio-900 border border-studio-700 rounded-lg px-2 py-1 text-rose-200"
+                  >
+                    <option value="qwen21_uncensored">Qwen-Image 2.1 Uncensored (แนะนำ)</option>
+                    <option value="minimax_4k_nsfw">MiniMax 4K + MysticXXX</option>
+                  </select>
+                </div>
+              )}
+
+              {/* Optional Character Anchor Image */}
+              <div className="border-t border-studio-800 pt-2.5 space-y-2">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-gray-200">
+                    รูปตัวละครหลัก (ล็อกหน้าทุกช่อง - ไม่บังคับ)
+                  </span>
+                  {refImagePreview && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRefImagePreview(null);
+                        setRefImageFilename('');
+                      }}
+                      className="text-rose-400 hover:text-rose-300"
+                    >
+                      ลบรูป
+                    </button>
+                  )}
+                </div>
+
+                {refImagePreview ? (
+                  <div className="flex items-center space-x-3 bg-studio-900 p-2 rounded-lg border border-emerald-500/40">
+                    <img
+                      src={refImagePreview}
+                      alt="Character Anchor"
+                      className="w-12 h-12 rounded-lg object-cover border border-studio-700"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-semibold text-emerald-300 truncate">
+                        {refImageFilename}
+                      </div>
+                      <label className="flex items-center space-x-1 text-[10px] text-amber-300 cursor-pointer mt-1">
+                        <input
+                          type="checkbox"
+                          checked={useVision}
+                          onChange={(e) => setUseVision(e.target.checked)}
+                          className="accent-amber-400"
+                        />
+                        <Eye className="w-3 h-3" />
+                        <span>ให้ Qwen4 วิเคราะห์หน้าตา/ชุดจากรูปนี้</span>
+                      </label>
+                    </div>
+                  </div>
+                ) : (
+                  <label className="flex items-center justify-center space-x-2 border border-dashed border-studio-700 hover:border-fuchsia-500 rounded-lg p-2.5 cursor-pointer text-[11px] text-gray-400 hover:text-gray-200 transition">
+                    <Upload className="w-3.5 h-3.5 text-amber-400" />
+                    <span>อัปโหลดรูปตัวละครเพื่อล็อกหน้าทุกช่อง</span>
+                    <input type="file" accept="image/*" onChange={handleRefUpload} className="hidden" />
+                  </label>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleGenerateStoryboard}
+                disabled={isGenerating}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 disabled:opacity-50 text-white text-xs font-bold shadow-lg flex items-center justify-center space-x-2 transition"
+              >
+                {isGenerating ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Qwen4 กำลังออกแบบ {panelCount} ช่อง...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>✨ ให้ Qwen4 ออกแบบ Storyboard ({panelCount} ช่อง)</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs text-rose-200 flex items-center space-x-2">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {isGenerating && streamPreview && (
+            <div className="p-3 rounded-xl bg-black/50 border border-fuchsia-500/30 text-[11px] font-mono text-fuchsia-100 max-h-40 overflow-y-auto whitespace-pre-wrap">
+              {streamPreview}
+            </div>
+          )}
+
+          {/* Character Bible + Title */}
+          {(panels.length > 0 || characterBible) && (
+            <div className="bg-studio-950 border border-studio-800 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex-1 min-w-[200px]">
+                  <label className="block text-[10px] text-gray-400 mb-0.5">ชื่อโปรเจค Storyboard</label>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-amber-300 mb-1">
+                  🧬 Character Bible (รายละเอียดล็อกตัวละครให้เหมือนกันทุกช่อง)
+                </label>
+                <textarea
+                  rows={2}
+                  value={characterBible}
+                  onChange={(e) => setCharacterBible(e.target.value)}
+                  className="w-full bg-studio-900 border border-studio-700 rounded-lg p-2 text-[11px] text-gray-200"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Generated Panels List */}
+          {panels.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {panels.map((panel, idx) => (
+                <div
+                  key={`${panel.panelNumber}-${idx}`}
+                  className="bg-studio-950 border border-studio-800 rounded-xl p-3.5 space-y-2.5 flex flex-col"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center space-x-1.5">
+                        <span className="px-2 py-0.5 rounded bg-indigo-600/30 border border-indigo-500/40 text-[11px] font-bold text-indigo-200">
+                          ช่อง #{panel.panelNumber}
+                        </span>
+                        <span className="text-xs font-bold text-white">{panel.title}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 mt-1 text-[10px]">
+                        <span className="px-1.5 py-0.5 rounded bg-studio-900 text-amber-300 border border-studio-800">
+                          📷 {panel.shotType}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-studio-900 text-fuchsia-300 border border-studio-800">
+                          🎭 {panel.mood}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center space-x-1">
+                      <button
+                        type="button"
+                        onClick={() => handleRegenPanel(idx)}
+                        disabled={regenIdx === idx}
+                        className="p-1.5 rounded-lg bg-studio-900 hover:bg-studio-800 border border-studio-700 text-indigo-300 hover:text-white"
+                        title="ให้ AI เขียนเฉพาะช่องนี้ใหม่"
+                      >
+                        {regenIdx === idx ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPanels((prev) => prev.filter((_, i) => i !== idx))}
+                        className="p-1.5 rounded-lg bg-studio-900 hover:bg-rose-950/60 border border-studio-700 text-gray-400 hover:text-rose-400"
+                        title="ลบช่องนี้"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {panel.thaiSummary && (
+                    <div className="text-[11px] text-emerald-300 bg-emerald-950/20 border border-emerald-500/20 rounded-lg px-2.5 py-1.5">
+                      {panel.thaiSummary}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[10px] text-gray-400 mb-0.5">Visual Prompt (EN)</label>
+                    <textarea
+                      rows={4}
+                      value={panel.visualPrompt}
+                      onChange={(e) => updatePanelField(idx, 'visualPrompt', e.target.value)}
+                      className="w-full rounded-lg bg-studio-900 border border-studio-800 p-2 text-[11px] text-gray-100 leading-relaxed focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
+
+                  {isVideoTarget && (
+                    <div>
+                      <label className="block text-[10px] text-gray-400 mb-0.5">Audio Prompt (EN)</label>
+                      <input
+                        type="text"
+                        value={panel.audioPrompt || ''}
+                        onChange={(e) => updatePanelField(idx, 'audioPrompt', e.target.value)}
+                        className="w-full rounded-lg bg-studio-900 border border-studio-800 px-2 py-1 text-[11px] text-gray-200"
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-studio-800 bg-studio-950/90">
+          <div className="text-xs text-gray-400">
+            {panels.length > 0
+              ? `พร้อมส่ง ${panels.length} ช่องเข้าคิวเรนเดอร์ (บันทึกอัตโนมัติใน Browser เพื่อรอสลับไป A100)`
+              : 'สร้าง Storyboard ด้านบนเพื่อดูตัวอย่างแต่ละช่อง'}
+          </div>
+
+          <div className="flex items-center space-x-2.5">
+            <button
+              type="button"
+              onClick={handleSaveVault}
+              disabled={panels.length === 0}
+              className="px-3.5 py-2 rounded-xl bg-studio-900 hover:bg-studio-800 border border-studio-700 text-xs font-semibold text-gray-200 flex items-center space-x-1.5 disabled:opacity-40"
+            >
+              {savedToast ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-300">บันทึกเข้าคลังแล้ว</span>
+                </>
+              ) : (
+                <>
+                  <Save className="w-3.5 h-3.5 text-indigo-300" />
+                  <span>บันทึกเข้าคลัง (Vault)</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSendAllToQueue}
+              disabled={panels.length === 0}
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 text-white text-xs font-bold flex items-center space-x-1.5 shadow-lg"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>📥 ส่งทั้ง {panels.length} ช่อง เข้าคิวรอเรนเดอร์ A100</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

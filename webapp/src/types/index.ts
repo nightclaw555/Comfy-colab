@@ -80,14 +80,73 @@ export interface SidecarHealth {
   uptime_formatted: string;
   gpu?: GpuStats;
   comfy_running: boolean;
+  llm_running?: boolean;
+  llm_port?: number;
+  llm_model?: string | null;
+  llm_profile?: string | null;
+  llm_vision_enabled?: boolean;
+  server_mode?: 'comfy_and_llm' | 'llm_only' | 'comfy_only' | 'standby';
 }
 
 export interface ConnectionConfig {
   comfyUrl: string;
   sidecarUrl: string;
+  llmUrl: string;
   isConnected: boolean;
   isSidecarConnected: boolean;
+  isLlmConnected: boolean;
   gpuStats?: GpuStats;
   availableTextEncoders?: string[];
+  llmModel?: string;
+  llmProfile?: string;
+  llmVisionEnabled?: boolean;
+  serverMode?: string;
   lastChecked?: number;
+}
+
+export type PromptPlusStyle = 'nsfw_photo' | 'manga_comic' | 'cinematic_video' | 'image_4k';
+export type PromptDetailLevel = 'concise' | 'detailed' | 'ultra';
+export type PromptIntensity = 'sfw' | 'sensual' | 'explicit';
+export type PromptLighting =
+  | 'auto'
+  | 'natural'
+  | 'golden_hour'
+  | 'neon_night'
+  | 'chiaroscuro'
+  | 'studio_softbox';
+export type MangaSubStyle = 'seinen_bw' | 'webtoon_color' | 'anime_25d' | 'dark_fantasy_comic';
+
+export interface StoryboardPanel {
+  panelNumber: number;
+  title: string;
+  thaiSummary: string;
+  shotType: string;
+  mood: string;
+  visualPrompt: string;
+  audioPrompt?: string;
+  negativePrompt?: string;
+}
+
+export interface SavedPromptEntry {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  kind: 'single' | 'storyboard';
+  style: PromptPlusStyle;
+  inputThai: string;
+  expandedPrompt: string;
+  audioPrompt?: string;
+  negativePrompt?: string;
+  characterBible?: string;
+  panels?: StoryboardPanel[];
+  targetTaskMode?: TaskMode;
+  referenceImageFilename?: string;
+}
+
+export interface PromptVaultPayload {
+  version: number;
+  updatedAt: number;
+  prompts: SavedPromptEntry[];
+  pendingQueue: QueueItem[];
 }

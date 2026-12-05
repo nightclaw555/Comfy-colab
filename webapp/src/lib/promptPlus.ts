@@ -1,0 +1,579 @@
+import {
+  MangaSubStyle,
+  NsfwImageEngine,
+  PromptDetailLevel,
+  PromptIntensity,
+  PromptLighting,
+  PromptPlusStyle,
+  StoryboardPanel,
+  TaskMode,
+} from '../types';
+
+export interface LlmMessageContentPart {
+  type: 'text' | 'image_url';
+  text?: string;
+  image_url?: { url: string };
+}
+
+export interface LlmMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string | LlmMessageContentPart[];
+}
+
+export interface ExpandPromptParams {
+  inputText: string;
+  style: PromptPlusStyle;
+  detailLevel: PromptDetailLevel;
+  intensity: PromptIntensity;
+  lighting: PromptLighting;
+  mangaSubStyle?: MangaSubStyle;
+  taskMode?: TaskMode;
+  nsfwImageEngine?: NsfwImageEngine;
+  hasReferenceImage?: boolean;
+  referenceImageBase64?: string;
+  useVision?: boolean;
+}
+
+export interface ExpandPromptResult {
+  expandedPrompt: string;
+  audioPrompt: string;
+  negativePrompt: string;
+  thaiSummary: string;
+  rawText: string;
+}
+
+export interface StoryboardGenerateParams {
+  thaiPlot: string;
+  panelCount: number;
+  style: PromptPlusStyle;
+  intensity: PromptIntensity;
+  lighting: PromptLighting;
+  mangaSubStyle?: MangaSubStyle;
+  taskMode?: TaskMode;
+  nsfwImageEngine?: NsfwImageEngine;
+  hasReferenceImage?: boolean;
+  referenceImageBase64?: string;
+  useVision?: boolean;
+  existingCharacterBible?: string;
+}
+
+export interface StoryboardGenerateResult {
+  title: string;
+  characterBible: string;
+  panels: StoryboardPanel[];
+  rawText: string;
+}
+
+export function normalizeLlmBaseUrl(llmEndpoint: string): string {
+  const clean = (llmEndpoint || '').trim().replace(/\/+$/, '');
+  if (!clean) return '';
+  return clean.replace(/\/v1\/chat\/completions$/i, '').replace(/\/v1$/i, '');
+}
+
+export async function resizeImageDataUrl(
+  dataUrl: string,
+  maxDim: number = 768,
+  quality: number = 0.82
+): Promise<string> {
+  if (typeof window === 'undefined' || !dataUrl.startsWith('data:image/')) {
+    return dataUrl;
+  }
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) {
+          resolve(dataUrl);
+          return;
+        }
+        const scale = Math.min(1, maxDim / Math.max(w, h));
+        const targetW = Math.max(64, Math.round(w * scale));
+        const targetH = Math.max(64, Math.round(h * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, targetW, targetH);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
+function getLightingDirective(lighting: PromptLighting): string {
+  switch (lighting) {
+    case 'natural':
+      return 'soft natural window/daylight illumination, authentic realistic shadows, organic color temperature';
+    case 'golden_hour':
+      return 'warm golden hour sunlight, rich amber rim lighting, soft sun flare, glowing skin highlights';
+    case 'neon_night':
+      return 'moody night atmosphere, glowing cyan and magenta neon reflections, wet surface specular highlights, high contrast';
+    case 'chiaroscuro':
+      return 'dramatic chiaroscuro studio lighting, deep sculpted shadows, crisp rim light tracing silhouette contours';
+    case 'studio_softbox':
+      return 'high-end beauty softbox key light, balanced fill, clean specular skin sheen, commercial editorial polish';
+    default:
+      return 'choose the most evocative, realistic lighting that matches the scene mood and time of day';
+  }
+}
+
+function getIntensityDirective(intensity: PromptIntensity, style: PromptPlusStyle): string {
+  if (intensity === 'sfw') {
+    return 'Keep content tastefully artistic and non-explicit, focusing on elegance, fashion, mood, and storytelling.';
+  }
+  if (intensity === 'sensual') {
+    return 'Sensual, alluring, intimate boudoir/glamour aesthetic; emphasize seductive expression, body curves, fabric drape, skin texture, and evocative mood without crude wording.';
+  }
+  if (style === 'manga_comic') {
+    return 'Uncensored adult/mature manga/ecchi visual storytelling when requested by user; describe anatomy, poses, clothing state, facial arousal/emotion, and dramatic framing vividly and faithfully.';
+  }
+  return 'Uncensored photorealistic adult/NSFW prompt when requested by user; describe anatomy, skin texture/pores, intimate pose, fabric/nudity details, moisture/perspiration, and passionate facial expression vividly and tastefully in natural photographic prose (avoid spammy tag lists).';
+}
+
+function getMangaDirective(sub?: MangaSubStyle): string {
+  switch (sub) {
+    case 'seinen_bw':
+      return 'Japanese seinen manga style, crisp ink lineart, dramatic screentone shading, expressive hatching, monochrome black and white with deep ink contrast, comic panel composition.';
+    case 'webtoon_color':
+      return 'High-budget Korean webtoon / manhwa full-color digital illustration, cel-shaded skin gradients, luminous rim lighting, clean crisp lineart, vertical cinematic framing.';
+    case 'anime_25d':
+      return 'Semi-realistic 2.5D anime illustration, painterly subsurface skin shading, expressive detailed eyes, rich atmospheric depth of field, cinematic anime movie still.';
+    case 'dark_fantasy_comic':
+      return 'Dark fantasy graphic novel illustration, moody heavy ink shadows, textured brushwork, intense dramatic perspective, cinematic color grading.';
+    default:
+      return 'Detailed Japanese manga / webtoon illustration with clear composition, lighting, and expressive character acting.';
+  }
+}
+
+function getReferenceTagInstruction(params: {
+  hasReferenceImage?: boolean;
+  taskMode?: TaskMode;
+  nsfwImageEngine?: NsfwImageEngine;
+}): string {
+  if (!params.hasReferenceImage) return '';
+  if (params.taskMode === 'nsfw_image' && params.nsfwImageEngine !== 'minimax_4k_nsfw') {
+    return 'IMPORTANT: A reference image is attached for Qwen-Image 2.1. Naturally include `<image1>` when referring to the main character/subject (e.g., "Using <image1> as the character reference, ..."). Describe the new outfit, pose, expression, lighting, and background clearly while preserving identity consistency.';
+  }
+  if (params.taskMode === 'image_gen' || params.nsfwImageEngine === 'minimax_4k_nsfw') {
+    return 'IMPORTANT: A reference image is attached for MiniMax I2I. Include `<Picture 1>` naturally when referring to the reference subject/scene.';
+  }
+  return 'A first-frame reference image is attached for Image-to-Video. Describe the motion, camera movement, expression evolution, cloth/hair physics, and lighting starting seamlessly from the reference image.';
+}
+
+function getDetailWordRange(detail: PromptDetailLevel): string {
+  if (detail === 'concise') return '65-95 words';
+  if (detail === 'ultra') return '150-220 words';
+  return '100-150 words';
+}
+
+export function buildExpandMessages(params: ExpandPromptParams): LlmMessage[] {
+  const detailRange = getDetailWordRange(params.detailLevel);
+  const lightingRule = getLightingDirective(params.lighting);
+  const intensityRule = getIntensityDirective(params.intensity, params.style);
+  const refTagRule = getReferenceTagInstruction(params);
+
+  let styleSpec = '';
+  if (params.style === 'nsfw_photo') {
+    styleSpec =
+      'Target engine: Photorealistic Diffusion / Qwen-Image 2.1 / MiniMax. Write rich photographic English prose covering: (1) subject pose, anatomy, facial expression & gaze; (2) specific clothing/lingerie/nudity textures & fit; (3) skin pores, subsurface sheen, hair strands; (4) detailed environment/background props; (5) lighting direction/color, camera lens (e.g., 85mm f/1.4, medium format), shallow depth of field.';
+  } else if (params.style === 'manga_comic') {
+    styleSpec = `Target engine: Manga/Comic Illustration. ${getMangaDirective(params.mangaSubStyle)} Cover camera angle, character acting/expression, outfit/folds, background architecture/props, atmospheric effects (speed lines, dust, steam, rain), and lighting contrast.`;
+  } else if (params.style === 'cinematic_video') {
+    styleSpec =
+      'Target engine: MiniMax-H3 Audio-Video Generator. Write vivid continuous motion prose: camera movement (dolly, tracking, orbit, slow push-in), character movement/expressions, natural cloth/hair/water physics, lighting evolution, AND generate a matching rich `audioPrompt` describing ambient room tone, foley sounds, breathing/footsteps, and subtle soundtrack.';
+  } else {
+    styleSpec =
+      'Target engine: 4K Commercial / Editorial Photography. Write ultra-sharp commercial prompt prose covering subject styling, surface materials, studio/environmental lighting, reflections, depth of field, and medium-format 100MP clarity.';
+  }
+
+  const systemPrompt = [
+    'You are an elite AI Art Director, Cinematographer, and Prompt Engineer.',
+    'The user will provide a brief idea (often in Thai or mixed Thai/English). Understand every nuance, cultural context, and intent accurately.',
+    styleSpec,
+    `Detail length for expandedPrompt: ${detailRange} of vivid descriptive English (no filler labels like "Subject:" inside the prompt itself).`,
+    `Lighting direction: ${lightingRule}.`,
+    intensityRule,
+    refTagRule,
+    params.useVision && params.referenceImageBase64
+      ? 'An image is provided. Inspect the subject (face, hair, skin tone, physique, outfit, setting) carefully and weave matching visual continuity details into the prompt.'
+      : '',
+    'Return ONLY valid JSON with these exact keys (no markdown fences, no commentary):',
+    '{',
+    '  "expandedPrompt": "Rich English prompt ready for generation",',
+    '  "audioPrompt": "English sound/foley/ambience prompt if video mode, otherwise empty string",',
+    '  "negativePrompt": "Concise tailored English negative prompt avoiding artifacts, bad anatomy, plastic skin, unwanted styles",',
+    '  "thaiSummary": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าขยายแสง อารมณ์ ชุด และฉากอะไรเพิ่มเข้าไปบ้าง"',
+    '}',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const userText = `User idea:\n${params.inputText.trim()}`;
+  const userContent: string | LlmMessageContentPart[] =
+    params.useVision && params.referenceImageBase64
+      ? [
+          { type: 'image_url', image_url: { url: params.referenceImageBase64 } },
+          { type: 'text', text: userText },
+        ]
+      : userText;
+
+  return [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userContent },
+  ];
+}
+
+export function buildRefineMessages(params: {
+  currentPrompt: string;
+  originalThai: string;
+  action: 'more_detail' | 'shorter' | 'reroll';
+  style: PromptPlusStyle;
+  intensity: PromptIntensity;
+}): LlmMessage[] {
+  const instruction =
+    params.action === 'more_detail'
+      ? 'Enrich and expand the prompt with finer micro-details: fabric weave, skin texture/lighting interplay, atmospheric particles, subtle emotion, and foreground/background depth.'
+      : params.action === 'shorter'
+      ? 'Tighten and condense the prompt to ~60-85 high-impact words while preserving lighting, mood, wardrobe, and composition.'
+      : 'Reimagine the same core concept from a fresh cinematic angle, lighting setup, and framing while keeping the user intent intact.';
+
+  return [
+    {
+      role: 'system',
+      content: [
+        'You are an expert Prompt Editor.',
+        getIntensityDirective(params.intensity, params.style),
+        instruction,
+        'Return ONLY valid JSON: { "expandedPrompt": "...", "audioPrompt": "...", "negativePrompt": "...", "thaiSummary": "สรุปสิ่งที่ปรับปรุงเป็นภาษาไทย" }',
+      ].join('\n\n'),
+    },
+    {
+      role: 'user',
+      content: `Original Thai idea: ${params.originalThai || '(none)'}\n\nCurrent English prompt:\n${params.currentPrompt}`,
+    },
+  ];
+}
+
+export function buildStoryboardMessages(params: StoryboardGenerateParams): LlmMessage[] {
+  const isVideo = params.style === 'cinematic_video';
+  const refTagRule = getReferenceTagInstruction({
+    hasReferenceImage: params.hasReferenceImage,
+    taskMode: params.taskMode,
+    nsfwImageEngine: params.nsfwImageEngine,
+  });
+
+  const styleNote =
+    params.style === 'manga_comic'
+      ? `Manga/Comic style: ${getMangaDirective(params.mangaSubStyle)}`
+      : params.style === 'nsfw_photo'
+      ? 'Photorealistic uncensored cinematic photo-story style with consistent character appearance and realistic lighting.'
+      : params.style === 'cinematic_video'
+      ? 'Cinematic sequential video shots (5 seconds each) with smooth motion, camera choreography, and matching audioPrompt per shot.'
+      : 'High-resolution 4K editorial photo sequence.';
+
+  const systemPrompt = [
+    'You are an expert Manga/Comic Storyboard Director and Visual Prompt Architect.',
+    `Break the user's story plot into EXACTLY ${params.panelCount} sequential, cohesive panels/shots.`,
+    styleNote,
+    `Lighting guideline: ${getLightingDirective(params.lighting)}.`,
+    getIntensityDirective(params.intensity, params.style),
+    refTagRule,
+    'CRITICAL CONSISTENCY RULE: First define a detailed `characterBible` (face, hair color/style, eye color, body type, base outfit). Then repeat the key character visual anchors inside EVERY single panel `visualPrompt` so image generation keeps the character consistent from panel 1 to the end.',
+    params.existingCharacterBible
+      ? `Use/refine this Character Bible provided by the user:\n${params.existingCharacterBible}`
+      : '',
+    params.useVision && params.referenceImageBase64
+      ? 'Inspect the attached character reference image carefully and base the `characterBible` on the exact person/character shown.'
+      : '',
+    'Return ONLY valid JSON (no markdown fences) matching this exact schema:',
+    '{',
+    '  "title": "ชื่อเรื่องภาษาไทยหรืออังกฤษสั้นๆ",',
+    '  "characterBible": "Consistent English visual description of main character(s) and wardrobe",',
+    '  "panels": [',
+    '    {',
+    '      "panelNumber": 1,',
+    '      "title": "Short shot title",',
+    '      "thaiSummary": "คำอธิบายเหตุการณ์ในช่องนี้ภาษาไทย",',
+    '      "shotType": "e.g., Wide Establishing / Close-up / Low Angle / Over-the-Shoulder",',
+    '      "mood": "e.g., Tense, Sensual, Dramatic, Melancholic",',
+    '      "visualPrompt": "Full detailed English generation prompt (90-140 words) including character anchors, pose, clothing, lighting, background, style/lens",',
+    isVideo
+      ? '      "audioPrompt": "Matching English sound/ambience/music for this 5s clip",'
+      : '      "audioPrompt": "",',
+    '      "negativePrompt": "Tailored English negative prompt"',
+    '    }',
+    '  ]',
+    '}',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const userText = `Create a ${params.panelCount}-panel storyboard from this plot:\n\n${params.thaiPlot.trim()}`;
+  const userContent: string | LlmMessageContentPart[] =
+    params.useVision && params.referenceImageBase64
+      ? [
+          { type: 'image_url', image_url: { url: params.referenceImageBase64 } },
+          { type: 'text', text: userText },
+        ]
+      : userText;
+
+  return [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userContent },
+  ];
+}
+
+export function buildSinglePanelRegenMessages(params: {
+  characterBible: string;
+  panel: StoryboardPanel;
+  tweakNoteThai?: string;
+  style: PromptPlusStyle;
+  intensity: PromptIntensity;
+  mangaSubStyle?: MangaSubStyle;
+  hasReferenceImage?: boolean;
+  taskMode?: TaskMode;
+  nsfwImageEngine?: NsfwImageEngine;
+}): LlmMessage[] {
+  const refTagRule = getReferenceTagInstruction({
+    hasReferenceImage: params.hasReferenceImage,
+    taskMode: params.taskMode,
+    nsfwImageEngine: params.nsfwImageEngine,
+  });
+
+  return [
+    {
+      role: 'system',
+      content: [
+        'You are regenerating a single panel of a visual storyboard while keeping the Character Bible 100% consistent.',
+        params.style === 'manga_comic' ? getMangaDirective(params.mangaSubStyle) : '',
+        getIntensityDirective(params.intensity, params.style),
+        refTagRule,
+        'Return ONLY valid JSON for one panel:',
+        '{ "title": "...", "thaiSummary": "...", "shotType": "...", "mood": "...", "visualPrompt": "...", "audioPrompt": "...", "negativePrompt": "..." }',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    },
+    {
+      role: 'user',
+      content: [
+        `Character Bible:\n${params.characterBible}`,
+        `Panel #${params.panel.panelNumber} current Thai summary: ${params.panel.thaiSummary}`,
+        `Current visualPrompt: ${params.panel.visualPrompt}`,
+        params.tweakNoteThai ? `User tweak request (Thai): ${params.tweakNoteThai}` : 'Create an improved, richer variation of this panel.',
+      ].join('\n\n'),
+    },
+  ];
+}
+
+export function stripThinkingAndExtractJson<T = any>(rawText: string): T | null {
+  if (!rawText) return null;
+  let cleaned = rawText
+    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/```json\s*/gi, '')
+    .replace(/```\s*/g, '')
+    .trim();
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    // Try extracting the outermost JSON object
+  }
+
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    const candidate = cleaned.slice(firstBrace, lastBrace + 1);
+    try {
+      return JSON.parse(candidate) as T;
+    } catch {
+      // Fallback: ignore parse failure
+    }
+  }
+  return null;
+}
+
+export async function callPromptPlusLlm(
+  llmEndpoint: string,
+  options: {
+    messages: LlmMessage[];
+    temperature?: number;
+    top_p?: number;
+    max_tokens?: number;
+    reasoning_effort?: 'off' | 'low' | 'medium' | 'high';
+    model?: string;
+  },
+  onStreamText?: (partialText: string) => void
+): Promise<string> {
+  const baseUrl = normalizeLlmBaseUrl(llmEndpoint);
+  if (!baseUrl) {
+    throw new Error('กรุณาตั้งค่า AI Prompt Plus Endpoint URL ในหน้า Settings ก่อนครับ');
+  }
+
+  const requestBody: Record<string, any> = {
+    model: options.model || 'qwen4-35b-a3b-uncensored',
+    messages: options.messages,
+    temperature: options.temperature ?? 0.7,
+    top_p: options.top_p ?? 0.85,
+    max_tokens: options.max_tokens ?? 1600,
+    stream: true,
+  };
+
+  if (options.reasoning_effort) {
+    requestBody.reasoning_effort = options.reasoning_effort;
+  }
+
+  // 1. Primary path: Direct CORS streaming to Colab Sidecar / Local LLM (no Vercel 60s timeout)
+  try {
+    const res = await fetch(`${baseUrl}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify(requestBody),
+    });
+
+    if (res.ok) {
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let fullText = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line.startsWith('data:')) continue;
+            const dataStr = line.slice(5).trim();
+            if (!dataStr || dataStr === '[DONE]') continue;
+            try {
+              const parsed = JSON.parse(dataStr);
+              const delta = parsed?.choices?.[0]?.delta?.content;
+              if (typeof delta === 'string' && delta.length > 0) {
+                fullText += delta;
+                if (onStreamText) onStreamText(fullText);
+              }
+            } catch {
+              // Skip incomplete SSE chunk
+            }
+          }
+        }
+        if (fullText.trim()) {
+          return fullText;
+        }
+      } else {
+        const data = await res.json();
+        const content = data?.choices?.[0]?.message?.content;
+        if (typeof content === 'string') {
+          if (onStreamText) onStreamText(content);
+          return content;
+        }
+      }
+    } else {
+      const errJson = await res.json().catch(() => ({}));
+      const errDetail = errJson?.detail || errJson?.error?.message || errJson?.error;
+      if (res.status === 503 || res.status === 502) {
+        throw new Error(errDetail || 'Qwen4 Prompt Server ยังไม่ได้เปิดทำงานบน Colab หรือ Local');
+      }
+    }
+  } catch (directErr: any) {
+    // Only swallow network/CORS errors to try Next.js API fallback; rethrow explicit 502/503 status errors
+    if (directErr?.message?.includes('Qwen4 Prompt Server')) {
+      throw directErr;
+    }
+  }
+
+  // 2. Fallback path: Non-streaming via Next.js server route /api/prompt-plus
+  const apiRes = await fetch('/api/prompt-plus', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      llmEndpoint: baseUrl,
+      ...requestBody,
+      stream: false,
+    }),
+  });
+
+  const apiData = await apiRes.json().catch(() => ({}));
+  if (!apiRes.ok || !apiData?.content) {
+    throw new Error(apiData?.error || `ไม่สามารถเรียก AI Prompt Plus ได้ (HTTP ${apiRes.status})`);
+  }
+  if (onStreamText) onStreamText(apiData.content);
+  return apiData.content;
+}
+
+export function parseExpandResponse(rawText: string, fallbackThai: string): ExpandPromptResult {
+  const parsed = stripThinkingAndExtractJson<{
+    expandedPrompt?: string;
+    audioPrompt?: string;
+    negativePrompt?: string;
+    thaiSummary?: string;
+  }>(rawText);
+
+  if (parsed && parsed.expandedPrompt) {
+    return {
+      expandedPrompt: parsed.expandedPrompt.trim(),
+      audioPrompt: (parsed.audioPrompt || '').trim(),
+      negativePrompt: (parsed.negativePrompt || '').trim(),
+      thaiSummary: (parsed.thaiSummary || fallbackThai).trim(),
+      rawText,
+    };
+  }
+
+  const plain = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  return {
+    expandedPrompt: plain,
+    audioPrompt: '',
+    negativePrompt: '',
+    thaiSummary: fallbackThai,
+    rawText,
+  };
+}
+
+export function parseStoryboardResponse(rawText: string, fallbackTitle: string): StoryboardGenerateResult {
+  const parsed = stripThinkingAndExtractJson<{
+    title?: string;
+    characterBible?: string;
+    panels?: Array<Partial<StoryboardPanel>>;
+  }>(rawText);
+
+  if (!parsed || !Array.isArray(parsed.panels) || parsed.panels.length === 0) {
+    throw new Error('โมเดลไม่ได้ส่งข้อมูล Storyboard JSON ที่สมบูรณ์กลับมา ลองกดสร้างใหม่อีกครั้งครับ');
+  }
+
+  const panels: StoryboardPanel[] = parsed.panels.map((p, idx) => ({
+    panelNumber: typeof p.panelNumber === 'number' ? p.panelNumber : idx + 1,
+    title: (p.title || `Panel ${idx + 1}`).trim(),
+    thaiSummary: (p.thaiSummary || '').trim(),
+    shotType: (p.shotType || 'Medium Shot').trim(),
+    mood: (p.mood || 'Cinematic').trim(),
+    visualPrompt: (p.visualPrompt || '').trim(),
+    audioPrompt: (p.audioPrompt || '').trim(),
+    negativePrompt: (p.negativePrompt || '').trim(),
+  }));
+
+  return {
+    title: (parsed.title || fallbackTitle || 'Untitled Storyboard').trim(),
+    characterBible: (parsed.characterBible || '').trim(),
+    panels,
+    rawText,
+  };
+}

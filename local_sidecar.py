@@ -17,10 +17,11 @@ import argparse
 import subprocess
 from typing import Optional, List
 from pydantic import BaseModel
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, StreamingResponse, Response
 import uvicorn
+import requests
 
 app = FastAPI(title="Local ComfyUI Sidecar Agent", version="2.0.0")
 
@@ -33,6 +34,14 @@ app.add_middleware(
 )
 
 START_TIME = time.time()
+LLM_PORT = int(os.environ.get("LLM_PORT", "8080"))
+LLM_BASE_URL = f"http://127.0.0.1:{LLM_PORT}"
+LOCAL_VAULT_CANDIDATES = [
+    r"X:\ComfyUI_Studio\prompt_vault.json",
+    r"D:\My Drive\ComfyUI_Studio\prompt_vault.json",
+    r"G:\ComfyUI_Studio\prompt_vault.json",
+    r"G:\My Drive\ComfyUI_Studio\prompt_vault.json",
+]
 
 # ---------------------------------------------------------------------------
 # Directory Resolution
@@ -157,6 +166,46 @@ def check_comfy_running(port: int = 8188) -> bool:
         s.settimeout(1.0)
         return s.connect_ex(("127.0.0.1", port)) == 0
 
+
+def check_llm_running(port: int = LLM_PORT) -> bool:
+    """Check if local llama-server (AI Prompt Plus) is listening."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.8)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def get_llm_status() -> dict:
+    """Check local LLM server status and loaded model name."""
+    running = check_llm_running(LLM_PORT)
+    model_id = None
+    if running:
+        try:
+            resp = requests.get(f"{LLM_BASE_URL}/v1/models", timeout=1.5)
+            if resp.ok:
+                items = resp.json().get("data") or []
+                if items and isinstance(items, list):
+                    model_id = items[0].get("id")
+        except Exception:
+            pass
+    return {
+        "llm_running": running,
+        "llm_port": LLM_PORT,
+        "llm_model": model_id,
+        "llm_profile": "Local LLM Server" if running else None,
+        "llm_vision_enabled": running,
+    }
+
+
+def resolve_local_vault_path() -> str:
+    """Resolve Google Drive mounted vault path or fallback to local outputs directory."""
+    for p in LOCAL_VAULT_CANDIDATES:
+        parent = os.path.dirname(p)
+        drive_root = os.path.splitdrive(p)[0] + "\\"
+        if os.path.isdir(parent) or os.path.isdir(drive_root):
+            return p
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), "outputs", "prompt_vault.json"))
+
 # ---------------------------------------------------------------------------
 # API Endpoints
 # ---------------------------------------------------------------------------
@@ -167,6 +216,17 @@ def health_check():
     gpu = get_gpu_info()
     uptime_sec = time.time() - START_TIME
     comfy_alive = check_comfy_running(8188)
+    llm_status = get_llm_status()
+    llm_alive = llm_status["llm_running"]
+    if comfy_alive and llm_alive:
+        server_mode = "comfy_and_llm"
+    elif llm_alive:
+        server_mode = "llm_only"
+    elif comfy_alive:
+        server_mode = "comfy_only"
+    else:
+        server_mode = "standby"
+
     return {
         "status": "online",
         "environment": "local_machine",
@@ -176,7 +236,125 @@ def health_check():
         "comfy_running": comfy_alive,
         "comfy_port": 8188,
         "comfy_dir": COMFY_DIR,
-        "output_dir": OUTPUT_DIR
+        "output_dir": OUTPUT_DIR,
+        **llm_status,
+        "server_mode": server_mode,
+    }
+
+
+@app.api_route("/llm/{subpath:path}", methods=["GET", "POST", "OPTIONS"])
+async def proxy_llm_request(subpath: str, request: Request):
+    """Reverse proxy to local llama-server (port 8080) with SSE streaming."""
+    if request.method == "OPTIONS":
+        return Response(status_code=204)
+
+    if not check_llm_running(LLM_PORT):
+        raise HTTPException(
+            status_code=503,
+            detail=f"Local LLM server is not listening on port {LLM_PORT}.",
+        )
+
+    target_url = f"{LLM_BASE_URL}/{subpath.lstrip('/')}"
+    if request.url.query:
+        target_url = f"{target_url}?{request.url.query}"
+
+    body = await request.body()
+    forward_headers = {}
+    for h_name in ("content-type", "accept", "authorization"):
+        val = request.headers.get(h_name)
+        if val:
+            forward_headers[h_name] = val
+
+    wants_stream = False
+    if body:
+        try:
+            wants_stream = bool(json.loads(body).get("stream"))
+        except Exception:
+            pass
+
+    try:
+        upstream = requests.request(
+            method=request.method,
+            url=target_url,
+            headers=forward_headers,
+            data=body if body else None,
+            stream=wants_stream,
+            timeout=(10, 300),
+        )
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"LLM proxy connection failed: {exc}")
+
+    upstream_ct = upstream.headers.get("content-type", "application/json")
+    if wants_stream or "text/event-stream" in upstream_ct:
+        def iter_stream():
+            try:
+                for chunk in upstream.iter_content(chunk_size=None):
+                    if chunk:
+                        yield chunk
+            finally:
+                upstream.close()
+
+        return StreamingResponse(
+            iter_stream(),
+            status_code=upstream.status_code,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    content = upstream.content
+    upstream.close()
+    return Response(
+        content=content,
+        status_code=upstream.status_code,
+        media_type=upstream_ct,
+    )
+
+
+@app.get("/prompt-vault")
+def get_local_prompt_vault():
+    """Load Prompt Vault from mounted Google Drive or local outputs directory."""
+    candidates = LOCAL_VAULT_CANDIDATES + [
+        os.path.abspath(os.path.join(os.path.dirname(__file__), "outputs", "prompt_vault.json"))
+    ]
+    for path_item in candidates:
+        if os.path.isfile(path_item):
+            try:
+                with open(path_item, "r", encoding="utf-8") as f:
+                    return {
+                        "success": True,
+                        "exists": True,
+                        "source": path_item,
+                        "vault": json.load(f),
+                    }
+            except Exception as e:
+                print(f"[Prompt Vault] Failed reading {path_item}: {e}")
+    return {"success": True, "exists": False, "source": "none", "vault": None}
+
+
+@app.post("/prompt-vault")
+async def save_local_prompt_vault(request: Request):
+    """Save Prompt Vault to mounted Google Drive or local outputs directory."""
+    try:
+        payload = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {e}")
+
+    updated_at = payload.get("updatedAt") or int(time.time() * 1000)
+    payload["updatedAt"] = updated_at
+    target_path = resolve_local_vault_path()
+    os.makedirs(os.path.dirname(target_path), exist_ok=True)
+    tmp_path = f"{target_path}.tmp"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, target_path)
+    return {
+        "success": True,
+        "synced_gdrive": not target_path.endswith(os.path.join("outputs", "prompt_vault.json")),
+        "path": target_path,
+        "updatedAt": updated_at,
     }
 
 @app.get("/stats")

@@ -7,9 +7,23 @@ import { PromptStudio } from '../components/PromptStudio';
 import { BatchQueuePanel } from '../components/BatchQueuePanel';
 import { VideoGallery } from '../components/VideoGallery';
 import { ConsoleDrawer } from '../components/ConsoleDrawer';
+import { StoryboardBuilderModal } from '../components/StoryboardBuilderModal';
+import { PromptVaultDrawer } from '../components/PromptVaultDrawer';
 import { ComfyApiClient } from '../lib/comfyApi';
 import { buildComfyPrompt } from '../lib/workflowBuilder';
-import { ConnectionConfig, PromptConfig, QueueItem } from '../types';
+import {
+  exportVaultJsonFile,
+  loadQueueFromLocal,
+  loadVaultFromDrive,
+  loadVaultFromLocal,
+  mergePromptEntries,
+  mergeQueueItems,
+  parseImportedVaultJson,
+  saveQueueToLocal,
+  saveVaultToLocal,
+  syncVaultToDrive,
+} from '../lib/promptVault';
+import { ConnectionConfig, PromptConfig, QueueItem, SavedPromptEntry } from '../types';
 
 const QWEN_CLIP_CANDIDATES = [
   'qwen3vl_8b_abliterated_int8_convrot.safetensors',
@@ -30,12 +44,26 @@ export default function StudioDashboard() {
   const [connection, setConnection] = useState<ConnectionConfig>({
     comfyUrl: '',
     sidecarUrl: '',
+    llmUrl: '',
     isConnected: false,
     isSidecarConnected: false,
+    isLlmConnected: false,
   });
 
   const [isConnecting, setIsConnecting] = useState(false);
   const [queue, setQueue] = useState<QueueItem[]>([]);
+  const [savedPrompts, setSavedPrompts] = useState<SavedPromptEntry[]>([]);
+  const [isStoryboardOpen, setIsStoryboardOpen] = useState(false);
+  const [isVaultOpen, setIsVaultOpen] = useState(false);
+  const [editingStoryboard, setEditingStoryboard] = useState<SavedPromptEntry | null>(null);
+  const [incomingVaultPrompt, setIncomingVaultPrompt] = useState<{
+    entry: SavedPromptEntry;
+    timestamp: number;
+  } | null>(null);
+  const [isSyncingVault, setIsSyncingVault] = useState(false);
+  const [lastVaultSyncAt, setLastVaultSyncAt] = useState<number | null>(null);
+  const hasHydratedRef = useRef(false);
+  const hasAutoPulledDriveRef = useRef(false);
   const [isProcessing, setIsProcessing] = useState(false);
   // DEFAULT TO FALSE TO PREVENT PREMATURE TERMINATION
   const [autoShutdownOnFinish, setAutoShutdownOnFinish] = useState(false);
@@ -51,17 +79,35 @@ export default function StudioDashboard() {
   isProcessingRef.current = isProcessing;
 
   useEffect(() => {
+    const localQueue = loadQueueFromLocal();
+    const localPrompts = loadVaultFromLocal();
+    if (localQueue.length > 0) setQueue(localQueue);
+    if (localPrompts.length > 0) setSavedPrompts(localPrompts);
+    hasHydratedRef.current = true;
+
     const savedComfy = localStorage.getItem('comfy_url') || 'https://comfy-api.ayaigaldie.site';
     const savedSidecar = localStorage.getItem('sidecar_url') || 'https://sidecar.ayaigaldie.site';
-    if (savedComfy || savedSidecar) {
+    const savedLlm = localStorage.getItem('llm_url') || `${savedSidecar.replace(/\/+$/, '')}/llm`;
+    if (savedComfy || savedSidecar || savedLlm) {
       setConnection((prev) => ({
         ...prev,
         comfyUrl: savedComfy,
         sidecarUrl: savedSidecar,
+        llmUrl: savedLlm,
       }));
-      checkConnections(savedComfy, savedSidecar);
+      checkConnections(savedComfy, savedSidecar, savedLlm);
     }
   }, []);
+
+  useEffect(() => {
+    if (!hasHydratedRef.current) return;
+    saveQueueToLocal(queue);
+  }, [queue]);
+
+  useEffect(() => {
+    if (!hasHydratedRef.current) return;
+    saveVaultToLocal(savedPrompts);
+  }, [savedPrompts]);
 
   const showNotification = (message: string, type: 'info' | 'success' | 'warn' = 'info') => {
     setNotification({ message, type });
@@ -73,13 +119,20 @@ export default function StudioDashboard() {
     }
   };
 
-  const checkConnections = async (comfyUrl: string, sidecarUrl: string) => {
-    if (!comfyUrl && !sidecarUrl) return;
+  const checkConnections = async (comfyUrl: string, sidecarUrl: string, llmUrl: string = connection.llmUrl) => {
+    if (!comfyUrl && !sidecarUrl && !llmUrl) return;
     setIsConnecting(true);
     let isComfyOk = false;
     let isSidecarOk = false;
+    let isLlmOk = false;
     let gpuStats = undefined;
     let availableTextEncoders: string[] = [];
+    let llmModel: string | undefined = undefined;
+    let llmProfile: string | undefined = undefined;
+    let llmVisionEnabled: boolean | undefined = undefined;
+    let serverMode: string | undefined = undefined;
+
+    const effectiveLlmUrl = llmUrl || (sidecarUrl ? `${sidecarUrl.replace(/\/+$/, '')}/llm` : '');
 
     if (comfyUrl) {
       isComfyOk = await ComfyApiClient.testComfy(comfyUrl);
@@ -93,32 +146,63 @@ export default function StudioDashboard() {
       if (sidecarData) {
         isSidecarOk = true;
         gpuStats = sidecarData.gpu;
+        serverMode = sidecarData.server_mode;
+        if (sidecarData.llm_running) {
+          isLlmOk = true;
+          llmModel = sidecarData.llm_model || undefined;
+          llmProfile = sidecarData.llm_profile || undefined;
+          llmVisionEnabled = sidecarData.llm_vision_enabled;
+        }
+      }
+    }
+
+    if (!isLlmOk && effectiveLlmUrl) {
+      const llmCheck = await ComfyApiClient.testLlm(effectiveLlmUrl);
+      if (llmCheck.online) {
+        isLlmOk = true;
+        llmModel = llmCheck.model || llmModel;
       }
     }
 
     setConnection({
       comfyUrl,
       sidecarUrl,
+      llmUrl: effectiveLlmUrl,
       isConnected: isComfyOk,
       isSidecarConnected: isSidecarOk,
+      isLlmConnected: isLlmOk,
       gpuStats,
       availableTextEncoders,
+      llmModel,
+      llmProfile,
+      llmVisionEnabled,
+      serverMode,
       lastChecked: Date.now(),
     });
 
     setIsConnecting(false);
 
-    // Always persist URLs to localStorage immediately so they never disappear
-    if (comfyUrl) {
-      localStorage.setItem('comfy_url', comfyUrl);
-    }
-    if (sidecarUrl) {
-      localStorage.setItem('sidecar_url', sidecarUrl);
+    if (comfyUrl) localStorage.setItem('comfy_url', comfyUrl);
+    if (sidecarUrl) localStorage.setItem('sidecar_url', sidecarUrl);
+    if (effectiveLlmUrl) localStorage.setItem('llm_url', effectiveLlmUrl);
+
+    if (isSidecarOk && !hasAutoPulledDriveRef.current) {
+      hasAutoPulledDriveRef.current = true;
+      loadVaultFromDrive(sidecarUrl).then((remote) => {
+        if (remote.success && remote.exists) {
+          if (remote.prompts.length > 0) {
+            setSavedPrompts((prev) => mergePromptEntries(prev, remote.prompts));
+          }
+          if (remote.pendingQueue.length > 0) {
+            setQueue((prev) => mergeQueueItems(prev, remote.pendingQueue));
+          }
+        }
+      });
     }
   };
 
-  const handleUpdateConnection = (comfyUrl: string, sidecarUrl: string) => {
-    checkConnections(comfyUrl, sidecarUrl);
+  const handleUpdateConnection = (comfyUrl: string, sidecarUrl: string, llmUrl: string) => {
+    checkConnections(comfyUrl, sidecarUrl, llmUrl);
   };
 
   const handleTriggerKillSwitch = async () => {
@@ -162,6 +246,156 @@ export default function StudioDashboard() {
         executeBatchQueue([...queue, newItem]);
       }, 100);
     }
+  };
+
+  const handleAddManyToQueue = (items: QueueItem[]) => {
+    if (items.length === 0) return;
+    setQueue((prev) => [...prev, ...items]);
+    showNotification(
+      `ส่ง Storyboard จำนวน ${items.length} ช่องเข้าคิวรอเรนเดอร์ A100 แล้ว (บันทึกถาวรใน Browser)`,
+      'success'
+    );
+    if (connection.sidecarUrl) {
+      syncVaultToDrive(connection.sidecarUrl, savedPrompts, [...queue, ...items]).then((res) => {
+        if (res.success && res.updatedAt) setLastVaultSyncAt(res.updatedAt);
+      });
+    }
+  };
+
+  const handleSavePromptToVault = (entry: SavedPromptEntry) => {
+    setSavedPrompts((prev) => {
+      const next = mergePromptEntries(prev, [entry]);
+      if (connection.sidecarUrl) {
+        syncVaultToDrive(connection.sidecarUrl, next, queue).then((res) => {
+          if (res.success && res.updatedAt) setLastVaultSyncAt(res.updatedAt);
+        });
+      }
+      return next;
+    });
+    showNotification(`บันทึก "${entry.title}" ลงคลังเรียบร้อยแล้ว!`, 'success');
+  };
+
+  const handleSyncVaultToDrive = async () => {
+    setIsSyncingVault(true);
+    try {
+      const res = await syncVaultToDrive(connection.sidecarUrl, savedPrompts, queue);
+      if (res.success) {
+        if (res.updatedAt) setLastVaultSyncAt(res.updatedAt);
+        showNotification(`ซิงค์คลัง Prompt & คิวงานขึ้น ${res.source} สำเร็จ!`, 'success');
+      } else {
+        showNotification('ไม่พบ Sidecar/Drive สำหรับซิงค์ (ข้อมูลยังถูกเซฟปลอดภัยใน Browser และ Export .JSON ได้)', 'warn');
+      }
+    } finally {
+      setIsSyncingVault(false);
+    }
+  };
+
+  const handleLoadVaultFromDrive = async () => {
+    setIsSyncingVault(true);
+    try {
+      const res = await loadVaultFromDrive(connection.sidecarUrl);
+      if (res.success && res.exists) {
+        setSavedPrompts((prev) => mergePromptEntries(prev, res.prompts));
+        setQueue((prev) => mergeQueueItems(prev, res.pendingQueue));
+        showNotification(
+          `ดึงข้อมูลจาก ${res.source} สำเร็จ (${res.prompts.length} prompts, ${res.pendingQueue.length} คิว)`,
+          'success'
+        );
+      } else {
+        showNotification('ยังไม่พบไฟล์ prompt_vault.json บน Google Drive', 'info');
+      }
+    } finally {
+      setIsSyncingVault(false);
+    }
+  };
+
+  const handleImportVaultFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsed = parseImportedVaultJson(text);
+      setSavedPrompts((prev) => mergePromptEntries(prev, parsed.prompts));
+      setQueue((prev) => mergeQueueItems(prev, parsed.pendingQueue));
+      showNotification(
+        `นำเข้าไฟล์สำเร็จ (${parsed.prompts.length} prompts, ${parsed.pendingQueue.length} คิว)`,
+        'success'
+      );
+    } catch (err: any) {
+      showNotification(err?.message || 'ไฟล์ JSON ไม่ถูกต้อง', 'warn');
+    }
+  };
+
+  const handleLoadEntryToStudio = (entry: SavedPromptEntry) => {
+    setIsVaultOpen(false);
+    if (entry.kind === 'storyboard') {
+      setEditingStoryboard(entry);
+      setIsStoryboardOpen(true);
+    } else {
+      setIncomingVaultPrompt({ entry, timestamp: Date.now() });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleEnqueueVaultEntry = (entry: SavedPromptEntry) => {
+    const now = Date.now();
+    if (entry.kind === 'storyboard' && entry.panels && entry.panels.length > 0) {
+      const targetMode = entry.targetTaskMode || 'nsfw_image';
+      const isImage = targetMode === 'image_gen' || targetMode === 'nsfw_image';
+      const items: QueueItem[] = entry.panels.map((p, idx) => ({
+        id: `vault_sb_${now}_${idx}`,
+        createdAt: now + idx,
+        status: 'pending',
+        config: {
+          taskMode: targetMode,
+          modelEngine: targetMode,
+          mode: isImage ? 't2i' : 't2v',
+          imagePrecision: 'auto',
+          nsfwImageEngine: targetMode === 'nsfw_image' ? 'qwen21_uncensored' : undefined,
+          positivePrompt: p.visualPrompt,
+          audioPrompt: p.audioPrompt || '',
+          negativePrompt: p.negativePrompt || 'blur, low quality, bad anatomy, watermark',
+          aspectRatio: '9:16',
+          width: isImage ? 1024 : 576,
+          height: isImage ? 1536 : 1024,
+          frames: isImage ? 1 : 124,
+          steps: 8,
+          cfg: isImage ? 1.0 : 2.0,
+          seed: Math.floor(Math.random() * 9007199254740991),
+          randomizeSeed: true,
+          turboLoraStrength: 1.0,
+          uncensoredLoraStrength: 0.8,
+          originalThaiPrompt: p.thaiSummary || entry.inputThai,
+        },
+      }));
+      handleAddManyToQueue(items);
+    } else {
+      const targetMode = entry.targetTaskMode || 'nsfw_image';
+      const isImage = targetMode === 'image_gen' || targetMode === 'nsfw_image';
+      handleAddToQueue(
+        {
+          taskMode: targetMode,
+          modelEngine: targetMode,
+          mode: isImage ? 't2i' : 't2v',
+          imagePrecision: 'auto',
+          nsfwImageEngine: targetMode === 'nsfw_image' ? 'qwen21_uncensored' : undefined,
+          positivePrompt: entry.expandedPrompt,
+          audioPrompt: entry.audioPrompt || '',
+          negativePrompt: entry.negativePrompt || 'blur, low quality, bad anatomy, watermark',
+          aspectRatio: '9:16',
+          width: isImage ? 1024 : 576,
+          height: isImage ? 1536 : 1024,
+          frames: isImage ? 1 : 124,
+          steps: 8,
+          cfg: isImage ? 1.0 : 2.0,
+          seed: Math.floor(Math.random() * 9007199254740991),
+          randomizeSeed: true,
+          turboLoraStrength: 1.0,
+          uncensoredLoraStrength: 0.8,
+          originalThaiPrompt: entry.inputThai,
+        },
+        false
+      );
+    }
+    setIsVaultOpen(false);
   };
 
   const executeBatchQueue = async (currentQueue: QueueItem[]) => {
@@ -531,7 +765,7 @@ export default function StudioDashboard() {
       <Header
         connection={connection}
         onUpdateConnection={handleUpdateConnection}
-        onRefreshStats={() => checkConnections(connection.comfyUrl, connection.sidecarUrl)}
+        onRefreshStats={() => checkConnections(connection.comfyUrl, connection.sidecarUrl, connection.llmUrl)}
         onTriggerKillSwitch={handleTriggerKillSwitch}
         isConnecting={isConnecting}
       />
@@ -584,6 +818,8 @@ export default function StudioDashboard() {
         <CreditMonitor
           isConnected={connection.isConnected}
           isSidecarConnected={connection.isSidecarConnected}
+          isLlmConnected={connection.isLlmConnected}
+          llmProfile={connection.llmProfile}
           onEmergencyShutdown={handleTriggerKillSwitch}
           activeJobCount={isProcessing ? 1 : 0}
           isLocal={connection.comfyUrl.includes('127.0.0.1') || connection.comfyUrl.includes('localhost')}
@@ -598,6 +834,18 @@ export default function StudioDashboard() {
           gpuName={connection.gpuStats?.name || ''}
           vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
           availableTextEncoders={connection.availableTextEncoders}
+          llmUrl={connection.llmUrl}
+          isLlmConnected={connection.isLlmConnected}
+          llmProfile={connection.llmProfile}
+          llmVisionEnabled={connection.llmVisionEnabled}
+          vaultCount={savedPrompts.length}
+          onOpenStoryboard={() => {
+            setEditingStoryboard(null);
+            setIsStoryboardOpen(true);
+          }}
+          onOpenVault={() => setIsVaultOpen(true)}
+          onSaveToVault={handleSavePromptToVault}
+          incomingVaultPrompt={incomingVaultPrompt}
           incomingImageForVideo={incomingImageForVideo}
         />
 
@@ -640,6 +888,16 @@ export default function StudioDashboard() {
               onStartQueue={() => executeBatchQueue(queue)}
               onClearQueue={() => setQueue([])}
               onRemoveItem={(id) => setQueue((prev) => prev.filter((i) => i.id !== id))}
+              onRetryItem={(id) =>
+                setQueue((prev) =>
+                  prev.map((i) => (i.id === id ? { ...i, status: 'pending', error: undefined } : i))
+                )
+              }
+              onSyncVaultToDrive={handleSyncVaultToDrive}
+              onLoadVaultFromDrive={handleLoadVaultFromDrive}
+              onExportVault={() => exportVaultJsonFile(savedPrompts, queue)}
+              onImportVaultFile={handleImportVaultFile}
+              isSyncingVault={isSyncingVault}
               isConnected={connection.isConnected}
             />
           </div>
@@ -656,6 +914,35 @@ export default function StudioDashboard() {
         isSidecarConnected={connection.isSidecarConnected}
         isRendering={isProcessing}
         gpuName={connection.gpuStats?.name}
+      />
+
+      {/* AI Storyboard & Manga Director Modal */}
+      <StoryboardBuilderModal
+        isOpen={isStoryboardOpen}
+        onClose={() => setIsStoryboardOpen(false)}
+        llmUrl={connection.llmUrl}
+        isLlmConnected={connection.isLlmConnected}
+        llmVisionEnabled={connection.llmVisionEnabled}
+        initialEntry={editingStoryboard}
+        onSaveToVault={handleSavePromptToVault}
+        onEnqueueItems={handleAddManyToQueue}
+      />
+
+      {/* 3-Way Persistent Prompt Vault Drawer */}
+      <PromptVaultDrawer
+        isOpen={isVaultOpen}
+        onClose={() => setIsVaultOpen(false)}
+        prompts={savedPrompts}
+        pendingQueueCount={queue.filter((q) => q.status === 'pending').length}
+        lastSyncedAt={lastVaultSyncAt}
+        isSyncing={isSyncingVault}
+        onSyncToDrive={handleSyncVaultToDrive}
+        onLoadFromDrive={handleLoadVaultFromDrive}
+        onExportJson={() => exportVaultJsonFile(savedPrompts, queue)}
+        onImportJsonFile={handleImportVaultFile}
+        onLoadEntryToStudio={handleLoadEntryToStudio}
+        onEnqueueEntry={handleEnqueueVaultEntry}
+        onDeleteEntry={(id) => setSavedPrompts((prev) => prev.filter((p) => p.id !== id))}
       />
     </div>
   );

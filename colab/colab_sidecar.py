@@ -15,10 +15,11 @@ import threading
 import subprocess
 from typing import Optional
 from pydantic import BaseModel
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, FileResponse
+from fastapi.responses import JSONResponse, FileResponse, StreamingResponse, Response
 import uvicorn
+import requests
 
 app = FastAPI(title="Colab Sidecar Agent", version="1.2.0")
 
@@ -36,10 +37,17 @@ OUTPUT_DIR = os.environ.get("COMFY_OUTPUT_DIR", "/content/ComfyUI/output")
 GDRIVE_DEST_DIR = os.environ.get("GDRIVE_OUTPUT_DIR", "/content/drive/MyDrive/ComfyUI_Studio/outputs")
 RCLONE_CONF_PATH = os.environ.get("RCLONE_CONF_PATH", "/content/rclone.conf")
 RCLONE_REMOTE_DEST = os.environ.get("RCLONE_REMOTE_DEST", "mygdrive:ComfyUI_Studio/outputs")
+LLM_PORT = int(os.environ.get("LLM_PORT", "8080"))
+LLM_BASE_URL = f"http://127.0.0.1:{LLM_PORT}"
+LLM_INFO_PATH = os.environ.get("LLM_INFO_PATH", "/content/llm_runtime_info.json")
+VAULT_LOCAL_PATH = os.environ.get("VAULT_LOCAL_PATH", "/content/prompt_vault.json")
+VAULT_GDRIVE_PATH = os.environ.get("GDRIVE_VAULT_PATH", "/content/drive/MyDrive/ComfyUI_Studio/prompt_vault.json")
+RCLONE_VAULT_DEST = os.environ.get("RCLONE_VAULT_DEST", "mygdrive:ComfyUI_Studio/prompt_vault.json")
 _SYNCED_FILES: dict[str, tuple[int, float]] = {}
 _NATIVE_SYNCED_FILES: dict[str, tuple[int, float]] = {}
 _DELETED_FILES: set[str] = set()
 _SYNC_LOCK = threading.Lock()
+_VAULT_LOCK = threading.Lock()
 
 
 def sync_outputs_to_gdrive(force_all: bool = False):
@@ -186,6 +194,46 @@ def check_comfy_running(port: int = 8188) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def check_llm_running(port: int = LLM_PORT) -> bool:
+    """Check if llama-server (AI Prompt Plus) is listening."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.8)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def get_llm_status() -> dict:
+    """Read local llama-server health, model id, and hardware runtime metadata."""
+    running = check_llm_running(LLM_PORT)
+    info: dict = {}
+    if os.path.exists(LLM_INFO_PATH):
+        try:
+            with open(LLM_INFO_PATH, "r", encoding="utf-8") as f:
+                info = json.load(f)
+        except Exception:
+            info = {}
+
+    model_id = info.get("model")
+    if running:
+        try:
+            resp = requests.get(f"{LLM_BASE_URL}/v1/models", timeout=1.5)
+            if resp.ok:
+                data = resp.json()
+                items = data.get("data") or []
+                if items and isinstance(items, list):
+                    model_id = items[0].get("id") or model_id
+        except Exception:
+            pass
+
+    return {
+        "llm_running": running,
+        "llm_port": LLM_PORT,
+        "llm_model": model_id,
+        "llm_profile": info.get("profile"),
+        "llm_vision_enabled": bool(info.get("vision_enabled", False)),
+    }
+
+
 def find_tbe_addr() -> Optional[str]:
     """Find Colab internal runtime manager address."""
     # 1. From environment variable
@@ -260,10 +308,12 @@ def perform_unassign():
         print("TBE_RUNTIME_ADDR not found, proceeding to process and container termination...")
 
     # Step 2: Stop GPU compute & close network tunnels immediately
-    print("Terminating cloudflared tunnel and ComfyUI...")
+    print("Terminating cloudflared tunnel, llama-server, and ComfyUI...")
     try:
         subprocess.run(["pkill", "-9", "-f", "cloudflared"], check=False)
+        subprocess.run(["pkill", "-9", "-f", "llama-server"], check=False)
         subprocess.run(["fuser", "-k", "-9", "8188/tcp"], check=False)
+        subprocess.run(["fuser", "-k", "-9", f"{LLM_PORT}/tcp"], check=False)
         subprocess.run(["fuser", "-k", "-9", "8189/tcp"], check=False)
     except Exception as e:
         print(f"Error stopping services: {e}")
@@ -285,13 +335,212 @@ def health_check():
     gpu = get_gpu_info()
     uptime_sec = time.time() - START_TIME
     comfy_alive = check_comfy_running(8188)
+    llm_status = get_llm_status()
+    llm_alive = llm_status["llm_running"]
+    if comfy_alive and llm_alive:
+        server_mode = "comfy_and_llm"
+    elif llm_alive:
+        server_mode = "llm_only"
+    elif comfy_alive:
+        server_mode = "comfy_only"
+    else:
+        server_mode = "standby"
+
     return {
         "status": "online",
         "uptime_seconds": round(uptime_sec, 1),
         "uptime_formatted": f"{int(uptime_sec // 3600)}h {int((uptime_sec % 3600) // 60)}m {int(uptime_sec % 60)}s",
         "gpu": gpu,
         "comfy_running": comfy_alive,
-        "comfy_port": 8188
+        "comfy_port": 8188,
+        **llm_status,
+        "server_mode": server_mode,
+    }
+
+
+@app.api_route("/llm/{subpath:path}", methods=["GET", "POST", "OPTIONS"])
+async def proxy_llm_request(subpath: str, request: Request):
+    """Reverse proxy to local llama-server (with SSE streaming pass-through)."""
+    if request.method == "OPTIONS":
+        return Response(status_code=204)
+
+    if not check_llm_running(LLM_PORT):
+        raise HTTPException(
+            status_code=503,
+            detail="Qwen4 Prompt Server (port 8080) is not running on this Colab session.",
+        )
+
+    target_url = f"{LLM_BASE_URL}/{subpath.lstrip('/')}"
+    if request.url.query:
+        target_url = f"{target_url}?{request.url.query}"
+
+    body = await request.body()
+    forward_headers = {}
+    for h_name in ("content-type", "accept", "authorization"):
+        val = request.headers.get(h_name)
+        if val:
+            forward_headers[h_name] = val
+
+    wants_stream = False
+    if body:
+        try:
+            parsed_body = json.loads(body)
+            wants_stream = bool(parsed_body.get("stream"))
+        except Exception:
+            pass
+
+    try:
+        upstream = requests.request(
+            method=request.method,
+            url=target_url,
+            headers=forward_headers,
+            data=body if body else None,
+            stream=wants_stream,
+            timeout=(10, 300),
+        )
+    except requests.RequestException as exc:
+        raise HTTPException(status_code=502, detail=f"LLM proxy connection failed: {exc}")
+
+    upstream_ct = upstream.headers.get("content-type", "application/json")
+    if wants_stream or "text/event-stream" in upstream_ct:
+        def iter_stream():
+            try:
+                for chunk in upstream.iter_content(chunk_size=None):
+                    if chunk:
+                        yield chunk
+            finally:
+                upstream.close()
+
+        return StreamingResponse(
+            iter_stream(),
+            status_code=upstream.status_code,
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    content = upstream.content
+    upstream.close()
+    return Response(
+        content=content,
+        status_code=upstream.status_code,
+        media_type=upstream_ct,
+    )
+
+
+def _rclone_push_vault():
+    if os.path.exists(RCLONE_CONF_PATH) and shutil.which("rclone") and os.path.exists(VAULT_LOCAL_PATH):
+        try:
+            subprocess.run(
+                [
+                    "rclone", "copyto", VAULT_LOCAL_PATH, RCLONE_VAULT_DEST,
+                    "--config", RCLONE_CONF_PATH,
+                    "--quiet",
+                ],
+                timeout=30,
+                check=False,
+            )
+        except Exception as e:
+            print(f"[Prompt Vault Rclone] Warning: {e}")
+
+
+@app.get("/prompt-vault")
+def get_prompt_vault():
+    """Load Prompt Vault & saved Render Queue from Google Drive or local disk."""
+    with _VAULT_LOCK:
+        # 1. Native Google Drive mount
+        if os.path.exists(VAULT_GDRIVE_PATH):
+            try:
+                with open(VAULT_GDRIVE_PATH, "r", encoding="utf-8") as f:
+                    return {
+                        "success": True,
+                        "exists": True,
+                        "source": "gdrive_mount",
+                        "vault": json.load(f),
+                    }
+            except Exception as e:
+                print(f"[Prompt Vault] Read GDrive mount failed: {e}")
+
+        # 2. Pull from Rclone if configured
+        if os.path.exists(RCLONE_CONF_PATH) and shutil.which("rclone"):
+            try:
+                res = subprocess.run(
+                    [
+                        "rclone", "copyto", RCLONE_VAULT_DEST, VAULT_LOCAL_PATH,
+                        "--config", RCLONE_CONF_PATH,
+                        "--quiet",
+                    ],
+                    timeout=20,
+                    check=False,
+                )
+                if res.returncode == 0 and os.path.exists(VAULT_LOCAL_PATH):
+                    with open(VAULT_LOCAL_PATH, "r", encoding="utf-8") as f:
+                        return {
+                            "success": True,
+                            "exists": True,
+                            "source": "gdrive_rclone",
+                            "vault": json.load(f),
+                        }
+            except Exception as e:
+                print(f"[Prompt Vault] Rclone pull failed: {e}")
+
+        # 3. Local container fallback
+        if os.path.exists(VAULT_LOCAL_PATH):
+            try:
+                with open(VAULT_LOCAL_PATH, "r", encoding="utf-8") as f:
+                    return {
+                        "success": True,
+                        "exists": True,
+                        "source": "local_disk",
+                        "vault": json.load(f),
+                    }
+            except Exception as e:
+                print(f"[Prompt Vault] Read local failed: {e}")
+
+        return {"success": True, "exists": False, "source": "none", "vault": None}
+
+
+@app.post("/prompt-vault")
+async def save_prompt_vault(request: Request):
+    """Save Prompt Vault & pending Render Queue to Colab disk + Google Drive."""
+    try:
+        payload = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Invalid JSON payload: {e}")
+
+    updated_at = payload.get("updatedAt") or int(time.time() * 1000)
+    payload["updatedAt"] = updated_at
+    serialized = json.dumps(payload, ensure_ascii=False, indent=2)
+    synced_gdrive = False
+
+    with _VAULT_LOCK:
+        os.makedirs(os.path.dirname(VAULT_LOCAL_PATH) or "/content", exist_ok=True)
+        tmp_local = f"{VAULT_LOCAL_PATH}.tmp"
+        with open(tmp_local, "w", encoding="utf-8") as f:
+            f.write(serialized)
+        os.replace(tmp_local, VAULT_LOCAL_PATH)
+
+        if os.path.exists("/content/drive/MyDrive"):
+            try:
+                os.makedirs(os.path.dirname(VAULT_GDRIVE_PATH), exist_ok=True)
+                tmp_gd = f"{VAULT_GDRIVE_PATH}.tmp"
+                with open(tmp_gd, "w", encoding="utf-8") as f:
+                    f.write(serialized)
+                os.replace(tmp_gd, VAULT_GDRIVE_PATH)
+                synced_gdrive = True
+            except Exception as e:
+                print(f"[Prompt Vault] GDrive write warning: {e}")
+
+    if os.path.exists(RCLONE_CONF_PATH) and shutil.which("rclone"):
+        threading.Thread(target=_rclone_push_vault, daemon=True).start()
+        synced_gdrive = True
+
+    return {
+        "success": True,
+        "synced_gdrive": synced_gdrive,
+        "updatedAt": updated_at,
     }
 
 

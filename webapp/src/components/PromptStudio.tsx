@@ -25,6 +25,8 @@ import {
   Cpu,
   Columns,
   ArrowRight,
+  BookOpen,
+  BookMarked,
 } from 'lucide-react';
 import {
   PromptConfig,
@@ -35,7 +37,9 @@ import {
   ImagePrecisionMode,
   NsfwImageEngine,
   QwenReferenceMode,
+  SavedPromptEntry,
 } from '../types';
+import { PromptPlusPanel } from './PromptPlusPanel';
 
 interface PromptStudioProps {
   onAddToQueue: (config: PromptConfig, autoStart: boolean) => void;
@@ -43,6 +47,18 @@ interface PromptStudioProps {
   gpuName?: string;
   vramTotalMb?: number;
   availableTextEncoders?: string[];
+  llmUrl: string;
+  isLlmConnected: boolean;
+  llmProfile?: string;
+  llmVisionEnabled?: boolean;
+  vaultCount: number;
+  onOpenStoryboard: () => void;
+  onOpenVault: () => void;
+  onSaveToVault: (entry: SavedPromptEntry) => void;
+  incomingVaultPrompt?: {
+    entry: SavedPromptEntry;
+    timestamp: number;
+  } | null;
   incomingImageForVideo?: {
     url: string;
     filename: string;
@@ -230,6 +246,15 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   gpuName = '',
   vramTotalMb = 0,
   availableTextEncoders = [],
+  llmUrl,
+  isLlmConnected,
+  llmProfile,
+  llmVisionEnabled,
+  vaultCount,
+  onOpenStoryboard,
+  onOpenVault,
+  onSaveToVault,
+  incomingVaultPrompt,
   incomingImageForVideo,
 }) => {
   // Wizard Layout Mode: 'columns' (Canva/CapCut 1-2-3 side-by-side) or 'step' (focused single step)
@@ -245,9 +270,10 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
 
   const [positivePrompt, setPositivePrompt] = useState(IMAGE_4K_PRESETS[0].prompt);
   const [audioPrompt, setAudioPrompt] = useState(TIKTOK_PRESETS[0].audio);
-  const [negativePrompt] = useState(
+  const [negativePrompt, setNegativePrompt] = useState(
     'blur, jitter, low quality, artifacts, watermark, cartoonish, static noise, distorted audio'
   );
+  const [savedOriginalThaiPrompt, setSavedOriginalThaiPrompt] = useState<string>('');
 
   const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('1:1');
   const [width, setWidth] = useState(4096);
@@ -310,6 +336,21 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       setActiveStep(2);
     }
   }, [incomingImageForVideo]);
+
+  // When user loads a saved prompt from Prompt Vault
+  useEffect(() => {
+    if (incomingVaultPrompt?.entry) {
+      const entry = incomingVaultPrompt.entry;
+      if (entry.targetTaskMode && entry.targetTaskMode !== taskMode) {
+        handleSelectTaskMode(entry.targetTaskMode);
+      }
+      setPositivePrompt(entry.expandedPrompt || '');
+      if (entry.audioPrompt) setAudioPrompt(entry.audioPrompt);
+      if (entry.negativePrompt) setNegativePrompt(entry.negativePrompt);
+      if (entry.inputThai) setSavedOriginalThaiPrompt(entry.inputThai);
+      setActiveStep(2);
+    }
+  }, [incomingVaultPrompt]);
 
   const containsThai = (text: string) => /[\u0E00-\u0E7F]/.test(text);
 
@@ -487,7 +528,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const handleSubmit = async (autoStart: boolean) => {
     let finalVisualPrompt = positivePrompt.trim();
     let finalAudioPrompt = audioPrompt.trim();
-    const originalThaiPrompt = containsThai(finalVisualPrompt) ? finalVisualPrompt : undefined;
+    const originalThaiPrompt = containsThai(finalVisualPrompt)
+      ? finalVisualPrompt
+      : savedOriginalThaiPrompt || undefined;
     const originalThaiAudioPrompt = containsThai(finalAudioPrompt) ? finalAudioPrompt : undefined;
 
     if (autoTranslate && (originalThaiPrompt || originalThaiAudioPrompt)) {
@@ -622,32 +665,52 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
           </p>
         </div>
 
-        {/* Layout Mode Switcher */}
-        <div className="flex items-center space-x-1.5 bg-studio-950 p-1 rounded-xl border border-studio-800 self-start">
+        {/* Quick Actions + Layout Mode Switcher */}
+        <div className="flex flex-wrap items-center gap-2 self-start">
           <button
             type="button"
-            onClick={() => setWizardLayout('columns')}
-            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-              wizardLayout === 'columns'
-                ? 'bg-indigo-600 text-white shadow'
-                : 'text-gray-400 hover:text-white'
-            }`}
+            onClick={onOpenStoryboard}
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-fuchsia-600/25 to-indigo-600/25 hover:from-fuchsia-600/40 hover:to-indigo-600/40 border border-fuchsia-500/40 text-fuchsia-200 text-xs font-bold transition shadow-sm"
           >
-            <Columns className="w-3.5 h-3.5" />
-            <span>แสดงครบ 3 ขั้นในหน้าเดียว</span>
+            <BookOpen className="w-3.5 h-3.5 text-fuchsia-300" />
+            <span>📖 สร้าง Storyboard การ์ตูน/มังงะ</span>
           </button>
+
           <button
             type="button"
-            onClick={() => setWizardLayout('step')}
-            className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-              wizardLayout === 'step'
-                ? 'bg-indigo-600 text-white shadow'
-                : 'text-gray-400 hover:text-white'
-            }`}
+            onClick={onOpenVault}
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-studio-950 hover:bg-studio-800 border border-studio-700 text-gray-200 text-xs font-semibold transition"
           >
-            <ArrowRight className="w-3.5 h-3.5" />
-            <span>แสดงทีละขั้นตอน</span>
+            <BookMarked className="w-3.5 h-3.5 text-indigo-400" />
+            <span>คลังพรอมต์ ({vaultCount})</span>
           </button>
+
+          <div className="flex items-center space-x-1.5 bg-studio-950 p-1 rounded-xl border border-studio-800">
+            <button
+              type="button"
+              onClick={() => setWizardLayout('columns')}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                wizardLayout === 'columns'
+                  ? 'bg-indigo-600 text-white shadow'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <Columns className="w-3.5 h-3.5" />
+              <span>แสดงครบ 3 ขั้นในหน้าเดียว</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setWizardLayout('step')}
+              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                wizardLayout === 'step'
+                  ? 'bg-indigo-600 text-white shadow'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <ArrowRight className="w-3.5 h-3.5" />
+              <span>แสดงทีละขั้นตอน</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -1006,6 +1069,28 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 <span>แปลไทย → อังกฤษอัตโนมัติ</span>
               </label>
             </div>
+
+            {/* AI Prompt Plus (Qwen4-35B Uncensored) */}
+            <PromptPlusPanel
+              llmUrl={llmUrl}
+              isLlmConnected={isLlmConnected}
+              llmProfile={llmProfile}
+              llmVisionEnabled={llmVisionEnabled}
+              taskMode={taskMode}
+              nsfwImageEngine={nsfwImageEngine}
+              positivePrompt={positivePrompt}
+              audioPrompt={audioPrompt}
+              negativePrompt={negativePrompt}
+              imagePreview={imagePreview}
+              inputImageFilename={inputImageFilename}
+              onApplyExpanded={(res) => {
+                setPositivePrompt(res.expandedPrompt);
+                if (res.audioPrompt) setAudioPrompt(res.audioPrompt);
+                if (res.negativePrompt) setNegativePrompt(res.negativePrompt);
+                if (res.originalThai) setSavedOriginalThaiPrompt(res.originalThai);
+              }}
+              onSaveToVault={onSaveToVault}
+            />
 
             {/* Main Visual Prompt Input */}
             <div className="space-y-2">
@@ -1699,6 +1784,15 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       />
                     </div>
                   )}
+                  <div>
+                    <span className="text-gray-400 block mb-1">Negative Prompt:</span>
+                    <textarea
+                      rows={2}
+                      value={negativePrompt}
+                      onChange={(e) => setNegativePrompt(e.target.value)}
+                      className="w-full bg-studio-950 border border-studio-700 rounded p-2 text-[11px] text-gray-200 focus:outline-none focus:border-indigo-500"
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -1775,10 +1869,18 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 type="button"
                 onClick={() => handleSubmit(false)}
                 disabled={isTranslating}
-                className="w-full py-2.5 px-4 rounded-xl bg-studio-900 hover:bg-studio-800 text-gray-200 border border-studio-700 text-xs font-semibold flex items-center justify-center space-x-1.5 transition"
+                className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold flex items-center justify-center space-x-1.5 transition border ${
+                  !isConnected
+                    ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-200 border-emerald-500/40'
+                    : 'bg-studio-900 hover:bg-studio-800 text-gray-200 border-studio-700'
+                }`}
               >
-                <Plus className="w-4 h-4 text-indigo-400" />
-                <span>เก็บเข้าคิว Batch (เตรียมไว้รันพร้อมกัน)</span>
+                <Plus className="w-4 h-4 text-emerald-400" />
+                <span>
+                  {!isConnected
+                    ? '💾 เก็บเข้าคิวรอเรนเดอร์ A100 (บันทึกถาวรข้ามเครื่อง)'
+                    : 'เก็บเข้าคิว Batch (เตรียมไว้รันพร้อมกัน)'}
+                </span>
               </button>
             </div>
           </div>
