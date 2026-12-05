@@ -37,7 +37,7 @@ OUTPUT_DIR = os.environ.get("COMFY_OUTPUT_DIR", "/content/ComfyUI/output")
 GDRIVE_DEST_DIR = os.environ.get("GDRIVE_OUTPUT_DIR", "/content/drive/MyDrive/ComfyUI_Studio/outputs")
 RCLONE_CONF_PATH = os.environ.get("RCLONE_CONF_PATH", "/content/rclone.conf")
 RCLONE_REMOTE_DEST = os.environ.get("RCLONE_REMOTE_DEST", "mygdrive:ComfyUI_Studio/outputs")
-LLM_PORT = int(os.environ.get("LLM_PORT", "8080"))
+LLM_PORT = int(os.environ.get("LLM_PORT", "8190"))
 LLM_BASE_URL = f"http://127.0.0.1:{LLM_PORT}"
 LLM_INFO_PATH = os.environ.get("LLM_INFO_PATH", "/content/llm_runtime_info.json")
 VAULT_LOCAL_PATH = os.environ.get("VAULT_LOCAL_PATH", "/content/prompt_vault.json")
@@ -367,7 +367,7 @@ async def proxy_llm_request(subpath: str, request: Request):
     if not check_llm_running(LLM_PORT):
         raise HTTPException(
             status_code=503,
-            detail="Qwen4 Prompt Server (port 8080) is not running on this Colab session.",
+            detail="Qwen4 Prompt Server (port 8190) is not running on this Colab session.",
         )
 
     target_url = f"{LLM_BASE_URL}/{subpath.lstrip('/')}"

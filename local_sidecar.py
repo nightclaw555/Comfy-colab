@@ -34,7 +34,7 @@ app.add_middleware(
 )
 
 START_TIME = time.time()
-LLM_PORT = int(os.environ.get("LLM_PORT", "8080"))
+LLM_PORT = int(os.environ.get("LLM_PORT", "8190"))
 LLM_BASE_URL = f"http://127.0.0.1:{LLM_PORT}"
 LOCAL_VAULT_CANDIDATES = [
     r"X:\ComfyUI_Studio\prompt_vault.json",
@@ -244,7 +244,7 @@ def health_check():
 
 @app.api_route("/llm/{subpath:path}", methods=["GET", "POST", "OPTIONS"])
 async def proxy_llm_request(subpath: str, request: Request):
-    """Reverse proxy to local llama-server (port 8080) with SSE streaming."""
+    """Reverse proxy to local llama-server (port 8190) with SSE streaming."""
     if request.method == "OPTIONS":
         return Response(status_code=204)
 
