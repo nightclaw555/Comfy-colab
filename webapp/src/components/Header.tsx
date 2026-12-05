@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Activity, ShieldCheck, Power, RefreshCw, Cpu, CheckCircle2, AlertCircle, ExternalLink, Lock, Eye, EyeOff } from 'lucide-react';
+import { Sparkles, Activity, ShieldCheck, Power, RefreshCw, Cpu, CheckCircle2, AlertCircle, ExternalLink, Lock, Eye, EyeOff, Bell, BellOff, Volume2, VolumeX } from 'lucide-react';
 import { ConnectionConfig, GpuStats, LlmProviderMode } from '../types';
 import { OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
 
@@ -20,6 +20,10 @@ interface HeaderProps {
   onRefreshStats: () => void;
   onTriggerKillSwitch: () => void;
   isConnecting: boolean;
+  autoWatchEnabled: boolean;
+  soundAlertEnabled: boolean;
+  onToggleAutoWatch: () => void;
+  onToggleSoundAlert: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -28,6 +32,10 @@ export const Header: React.FC<HeaderProps> = ({
   onRefreshStats,
   onTriggerKillSwitch,
   isConnecting,
+  autoWatchEnabled,
+  soundAlertEnabled,
+  onToggleAutoWatch,
+  onToggleSoundAlert,
 }) => {
   const isLocal = connection.comfyUrl?.includes('127.0.0.1') || connection.comfyUrl?.includes('localhost');
   const [showSettings, setShowSettings] = useState(false);
@@ -76,6 +84,10 @@ export const Header: React.FC<HeaderProps> = ({
   const showKillSwitch =
     (connection.isConnected || (connection.isLlmConnected && connection.llmProviderMode === 'colab_local')) &&
     !isLocal;
+  const isWaitingForColab =
+    autoWatchEnabled &&
+    !isLocal &&
+    (!connection.isConnected || (connection.llmProviderMode === 'colab_local' && !connection.isLlmConnected));
 
   return (
     <header className="border-b border-studio-800 bg-studio-900/90 backdrop-blur sticky top-0 z-50">
@@ -175,6 +187,51 @@ export const Header: React.FC<HeaderProps> = ({
             <RefreshCw className={`w-3.5 h-3.5 ${isConnecting ? 'animate-spin text-indigo-400' : ''}`} />
             <span>{isConnecting ? 'Checking...' : 'Reconnect'}</span>
           </button>
+
+          {/* Auto-Watch & Sound Alert Controls */}
+          <div className="flex items-center rounded-lg border border-studio-700 bg-studio-850 overflow-hidden">
+            <button
+              type="button"
+              onClick={onToggleAutoWatch}
+              className={`flex items-center space-x-1 px-2.5 py-1.5 text-xs font-medium transition ${
+                autoWatchEnabled
+                  ? isWaitingForColab
+                    ? 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                    : 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'text-gray-400 hover:text-gray-200'
+              }`}
+              title={
+                autoWatchEnabled
+                  ? 'เฝ้ารอ Colab อัตโนมัติทุก 6 วิ และแจ้งเตือนทันทีที่รันเสร็จ (คลิกเพื่อปิด)'
+                  : 'คลิกเพื่อเปิดเฝ้ารอและแจ้งเตือนเมื่อ Colab รันเสร็จ'
+              }
+            >
+              {autoWatchEnabled ? (
+                <Bell className={`w-3.5 h-3.5 ${isWaitingForColab ? 'animate-bounce' : ''}`} />
+              ) : (
+                <BellOff className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden md:inline">
+                {autoWatchEnabled ? (isWaitingForColab ? 'เฝ้ารอ Colab...' : 'แจ้งเตือนเปิด') : 'ปิดแจ้งเตือน'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={onToggleSoundAlert}
+              className={`px-2 py-1.5 border-l border-studio-700 transition ${
+                soundAlertEnabled
+                  ? 'text-indigo-300 hover:text-white hover:bg-studio-800'
+                  : 'text-gray-500 hover:text-gray-300'
+              }`}
+              title={
+                soundAlertEnabled
+                  ? 'เปิดเสียงเตือนอยู่ (คลิกเพื่อปิดเสียง)'
+                  : 'ปิดเสียงเตือนอยู่ (คลิกเพื่อเปิดและทดสอบเสียง)'
+              }
+            >
+              {soundAlertEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            </button>
+          </div>
 
           {/* Quick Open Colab Link (only if in Colab mode) */}
           {!isLocal && (

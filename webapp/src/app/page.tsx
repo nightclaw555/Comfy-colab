@@ -23,6 +23,12 @@ import {
   saveVaultToLocal,
   syncVaultToDrive,
 } from '../lib/promptVault';
+import {
+  armAudioUnlock,
+  playStudioChime,
+  requestDesktopNotificationPermission,
+  triggerStudioAlert,
+} from '../lib/studioAlerts';
 import { ConnectionConfig, LlmProviderMode, PromptConfig, QueueItem, SavedPromptEntry } from '../types';
 
 const QWEN_CLIP_CANDIDATES = [
@@ -70,6 +76,8 @@ export default function StudioDashboard() {
   const [isProcessing, setIsProcessing] = useState(false);
   // DEFAULT TO FALSE TO PREVENT PREMATURE TERMINATION
   const [autoShutdownOnFinish, setAutoShutdownOnFinish] = useState(false);
+  const [autoWatchEnabled, setAutoWatchEnabled] = useState(true);
+  const [soundAlertEnabled, setSoundAlertEnabled] = useState(true);
   const [notification, setNotification] = useState<{ message: string; type: 'info' | 'success' | 'warn' } | null>(null);
   const [incomingImageForVideo, setIncomingImageForVideo] = useState<{
     url: string;
@@ -80,8 +88,21 @@ export default function StudioDashboard() {
 
   const isProcessingRef = useRef(isProcessing);
   isProcessingRef.current = isProcessing;
+  const soundAlertRef = useRef(soundAlertEnabled);
+  soundAlertRef.current = soundAlertEnabled;
+  const prevOnlineRef = useRef<{ initialized: boolean; comfy: boolean; colabLlm: boolean }>({
+    initialized: false,
+    comfy: false,
+    colabLlm: false,
+  });
 
   useEffect(() => {
+    armAudioUnlock();
+    const savedWatch = localStorage.getItem('studio_auto_watch_v1');
+    const savedSound = localStorage.getItem('studio_sound_alert_v1');
+    if (savedWatch === 'false') setAutoWatchEnabled(false);
+    if (savedSound === 'false') setSoundAlertEnabled(false);
+
     const localQueue = loadQueueFromLocal();
     const localPrompts = loadVaultFromLocal();
     if (localQueue.length > 0) setQueue(localQueue);
@@ -133,6 +154,38 @@ export default function StudioDashboard() {
         setNotification((curr) => (curr?.message === message ? null : curr));
       }, 8000);
     }
+  };
+
+  const detectAndAlertTransitions = (
+    nextComfy: boolean,
+    nextColabLlm: boolean,
+    gpuName?: string,
+    llmProfile?: string
+  ) => {
+    if (!prevOnlineRef.current.initialized) {
+      prevOnlineRef.current = { initialized: true, comfy: nextComfy, colabLlm: nextColabLlm };
+      return;
+    }
+
+    if (nextComfy && !prevOnlineRef.current.comfy) {
+      triggerStudioAlert({
+        title: '🔥 ComfyUI Colab พร้อมเรนเดอร์แล้ว!',
+        body: `${gpuName || 'Colab GPU'} ออนไลน์แล้ว กดเพื่อกลับไปสั่งรันคิวได้เลย`,
+        soundKind: 'colab_ready',
+        playSound: soundAlertRef.current,
+      });
+      showNotification('🎉 ComfyUI Colab พร้อมใช้งานแล้ว! กดเริ่มรันคิวได้เลยครับ', 'success');
+    } else if (nextColabLlm && !prevOnlineRef.current.colabLlm) {
+      triggerStudioAlert({
+        title: '🧠 Qwen4 AI Prompt Plus พร้อมใช้งานแล้ว!',
+        body: `${llmProfile || 'Colab Qwen4'} ออนไลน์แล้ว กดเพื่อเริ่มขยายพรอมต์ได้เลย`,
+        soundKind: 'colab_ready',
+        playSound: soundAlertRef.current,
+      });
+      showNotification('🎉 Qwen4 AI Prompt Plus บน Colab พร้อมใช้งานแล้วครับ!', 'success');
+    }
+
+    prevOnlineRef.current = { initialized: true, comfy: nextComfy, colabLlm: nextColabLlm };
   };
 
   const checkConnections = async (
@@ -213,6 +266,13 @@ export default function StudioDashboard() {
 
     setIsConnecting(false);
 
+    detectAndAlertTransitions(
+      isComfyOk,
+      llmProviderMode === 'colab_local' && isLlmOk,
+      gpuStats?.name,
+      llmProfile
+    );
+
     if (comfyUrl) localStorage.setItem('comfy_url', comfyUrl);
     if (sidecarUrl) localStorage.setItem('sidecar_url', sidecarUrl);
     if (effectiveLlmUrl) localStorage.setItem('llm_url', effectiveLlmUrl);
@@ -244,6 +304,141 @@ export default function StudioDashboard() {
       payload.llmApiKey,
       payload.llmModel
     );
+  };
+
+  // Silent background Auto-Watch polling every 6 seconds while Colab is offline
+  useEffect(() => {
+    const isLocalHost =
+      connection.comfyUrl.includes('127.0.0.1') || connection.comfyUrl.includes('localhost');
+    const waitingForComfy = !connection.isConnected;
+    const waitingForColabLlm =
+      connection.llmProviderMode === 'colab_local' && !connection.isLlmConnected;
+
+    if (!autoWatchEnabled || isLocalHost || isConnecting || isProcessing || (!waitingForComfy && !waitingForColabLlm)) {
+      return;
+    }
+
+    let cancelled = false;
+    const pollOnce = async () => {
+      if (cancelled || isProcessingRef.current) return;
+      try {
+        let nextComfy = connection.isConnected;
+        let nextSidecar = connection.isSidecarConnected;
+        let nextLlm = connection.isLlmConnected;
+        let nextGpu = connection.gpuStats;
+        let nextEncoders = connection.availableTextEncoders;
+        let nextLlmModel = connection.llmModel;
+        let nextLlmProfile = connection.llmProfile;
+        let nextLlmVision = connection.llmVisionEnabled;
+        let nextServerMode = connection.serverMode;
+
+        if (connection.sidecarUrl) {
+          const sd = await ComfyApiClient.testSidecar(connection.sidecarUrl);
+          if (cancelled) return;
+          if (sd) {
+            nextSidecar = true;
+            nextGpu = sd.gpu;
+            nextServerMode = sd.server_mode;
+            if (connection.llmProviderMode === 'colab_local') {
+              nextLlm = Boolean(sd.llm_running);
+              nextLlmModel = sd.llm_model || nextLlmModel;
+              nextLlmProfile = sd.llm_profile || nextLlmProfile;
+              nextLlmVision = sd.llm_vision_enabled;
+            }
+            if (sd.comfy_running && connection.comfyUrl) {
+              const ok = await ComfyApiClient.testComfy(connection.comfyUrl);
+              if (cancelled) return;
+              nextComfy = ok;
+              if (ok && (!nextEncoders || nextEncoders.length === 0)) {
+                nextEncoders = await ComfyApiClient.getAvailableTextEncoders(connection.comfyUrl);
+              }
+            }
+          } else {
+            nextSidecar = false;
+          }
+        } else if (connection.comfyUrl) {
+          nextComfy = await ComfyApiClient.testComfy(connection.comfyUrl);
+        }
+
+        if (cancelled) return;
+
+        const changed =
+          nextComfy !== connection.isConnected ||
+          nextSidecar !== connection.isSidecarConnected ||
+          nextLlm !== connection.isLlmConnected;
+
+        if (changed) {
+          setConnection((prev) => ({
+            ...prev,
+            isConnected: nextComfy,
+            isSidecarConnected: nextSidecar,
+            isLlmConnected: nextLlm,
+            gpuStats: nextGpu,
+            availableTextEncoders: nextEncoders,
+            llmModel: nextLlmModel,
+            llmProfile: nextLlmProfile,
+            llmVisionEnabled: nextLlmVision,
+            serverMode: nextServerMode,
+            lastChecked: Date.now(),
+          }));
+
+          detectAndAlertTransitions(
+            nextComfy,
+            connection.llmProviderMode === 'colab_local' && nextLlm,
+            nextGpu?.name,
+            nextLlmProfile
+          );
+        }
+      } catch {
+        // Ignore transient network errors during background polling
+      }
+    };
+
+    const timer = setInterval(pollOnce, 6000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [
+    autoWatchEnabled,
+    isConnecting,
+    isProcessing,
+    connection.comfyUrl,
+    connection.sidecarUrl,
+    connection.isConnected,
+    connection.isSidecarConnected,
+    connection.isLlmConnected,
+    connection.llmProviderMode,
+  ]);
+
+  const handleToggleAutoWatch = async () => {
+    const next = !autoWatchEnabled;
+    setAutoWatchEnabled(next);
+    localStorage.setItem('studio_auto_watch_v1', String(next));
+    if (next) {
+      const perm = await requestDesktopNotificationPermission();
+      if (soundAlertEnabled) playStudioChime('test');
+      showNotification(
+        perm === 'granted'
+          ? '🔔 เปิดเฝ้ารอ Colab แล้ว! เมื่อรันเซลล์เสร็จจะมีเสียงและป๊อปอัปแจ้งเตือนทันที'
+          : '🔔 เปิดเฝ้ารอ Colab แล้ว! เมื่อรันเซลล์เสร็จจะมีเสียงแจ้งเตือนบนหน้าเว็บ',
+        'success'
+      );
+    } else {
+      showNotification('ปิดการเฝ้ารอ Colab อัตโนมัติแล้ว', 'info');
+    }
+  };
+
+  const handleToggleSoundAlert = () => {
+    const next = !soundAlertEnabled;
+    setSoundAlertEnabled(next);
+    localStorage.setItem('studio_sound_alert_v1', String(next));
+    if (next) {
+      playStudioChime('test');
+      showNotification('🔊 เปิดเสียงแจ้งเตือนเรียบร้อยแล้ว', 'success');
+    } else {
+      showNotification('🔇 ปิดเสียงแจ้งเตือนแล้ว', 'info');
+    }
   };
 
   const handleSwitchLlmMode = (mode: LlmProviderMode) => {
@@ -806,6 +1001,15 @@ export default function StudioDashboard() {
 
     // AUTO-SHUTDOWN GUARD:
     // Only shutdown IF user explicitly enabled it AND at least one job finished successfully AND no errors occurred!
+    if (anySuccess && !anyFailed) {
+      triggerStudioAlert({
+        title: '🎬 เรนเดอร์งานเสร็จครบแล้ว!',
+        body: 'ภาพ/วิดีโอทั้งหมดในคิวพร้อมดูในแกลเลอรีแล้วครับ',
+        soundKind: 'render_done',
+        playSound: soundAlertRef.current,
+      });
+    }
+
     if (autoShutdownOnFinish && anySuccess && !anyFailed && connection.isSidecarConnected && connection.sidecarUrl) {
       showNotification(
         `Queue finished successfully! Auto-Disconnecting ${connection.gpuStats?.name || 'Colab GPU'} to save compute units...`,
@@ -845,6 +1049,10 @@ export default function StudioDashboard() {
         }
         onTriggerKillSwitch={handleTriggerKillSwitch}
         isConnecting={isConnecting}
+        autoWatchEnabled={autoWatchEnabled}
+        soundAlertEnabled={soundAlertEnabled}
+        onToggleAutoWatch={handleToggleAutoWatch}
+        onToggleSoundAlert={handleToggleSoundAlert}
       />
 
       {notification && (
