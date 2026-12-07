@@ -159,12 +159,20 @@ export async function GET(req: NextRequest) {
 
           let prompt: string | undefined = undefined;
           let originalThaiPrompt: string | undefined = undefined;
+          let seed: number | undefined = undefined;
+          let batchGroupId: string | undefined = undefined;
+          let variationIndex: number | undefined = undefined;
+          let variationTotal: number | undefined = undefined;
           const metaPath = path.join(dir, `${filename}.json`);
           if (fs.existsSync(metaPath)) {
             try {
               const meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'));
               prompt = meta.prompt || meta.positivePrompt || undefined;
               originalThaiPrompt = meta.originalThaiPrompt || undefined;
+              if (typeof meta.seed === 'number') seed = meta.seed;
+              if (typeof meta.batchGroupId === 'string') batchGroupId = meta.batchGroupId;
+              if (typeof meta.variationIndex === 'number') variationIndex = meta.variationIndex;
+              if (typeof meta.variationTotal === 'number') variationTotal = meta.variationTotal;
             } catch (_) {}
           }
 
@@ -176,6 +184,10 @@ export async function GET(req: NextRequest) {
             url: `/api/gdrive-videos?file=${encodeURIComponent(filename)}`,
             prompt,
             originalThaiPrompt,
+            seed,
+            batchGroupId,
+            variationIndex,
+            variationTotal,
           });
         }
       } catch (_) {}

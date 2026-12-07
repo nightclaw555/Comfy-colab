@@ -22,6 +22,14 @@ import {
   X,
   LayoutGrid,
   Columns,
+  CheckSquare,
+  Square,
+  Star,
+  Loader2,
+  AlertCircle,
+  Layers,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { QueueItem } from '../types';
 import { ComfyApiClient } from '../lib/comfyApi';
@@ -29,10 +37,12 @@ import { MergeModal, VideoOption } from './MergeModal';
 
 interface VideoGalleryProps {
   completedItems: QueueItem[];
+  queueItems?: QueueItem[];
   sidecarUrl?: string;
   onSendImageToVideo?: (imageUrl: string, filename: string, promptText?: string) => void;
   onClearQueueHistory?: () => void;
   onDeleteQueueItem?: (itemId: string, filename?: string) => void;
+  onDeleteQueueItems?: (targets: Array<{ id?: string; filename?: string }>) => void;
 }
 
 interface LocalMediaFile {
@@ -43,6 +53,10 @@ interface LocalMediaFile {
   url: string;
   prompt?: string;
   originalThaiPrompt?: string;
+  seed?: number;
+  batchGroupId?: string;
+  variationIndex?: number;
+  variationTotal?: number;
 }
 
 interface GalleryMediaItem {
@@ -58,8 +72,33 @@ interface GalleryMediaItem {
   badgeText: string;
   metaText: string;
   downloadName: string;
+  seed?: number;
+  batchGroupId?: string;
+  variationIndex?: number;
+  variationTotal?: number;
+  createdAt?: number;
   queueItem?: QueueItem;
   localFile?: LocalMediaFile;
+}
+
+interface BatchSlot {
+  key: string;
+  variationIndex: number;
+  variationTotal: number;
+  status: 'pending' | 'uploading' | 'queued' | 'rendering' | 'completed' | 'failed';
+  error?: string;
+  seed?: number;
+  media?: GalleryMediaItem;
+}
+
+interface ImageBatchGroup {
+  batchGroupId: string;
+  prompt: string;
+  createdAt: number;
+  variationTotal: number;
+  slots: BatchSlot[];
+  completedCount: number;
+  isRendering: boolean;
 }
 
 function isImageFile(filenameOrUrl?: string): boolean {
@@ -83,10 +122,12 @@ function isNsfwFilename(filename?: string): boolean {
 
 export const VideoGallery: React.FC<VideoGalleryProps> = ({
   completedItems,
+  queueItems = [],
   sidecarUrl = '',
   onSendImageToVideo,
   onClearQueueHistory,
   onDeleteQueueItem,
+  onDeleteQueueItems,
 }) => {
   const [localFiles, setLocalFiles] = useState<LocalMediaFile[]>([]);
   const [mediaFilter, setMediaFilter] = useState<'all' | 'image' | 'video'>('all');
@@ -94,6 +135,14 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+
+  // Multi-image Batch Picker & Culling Selection states
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isSelectMode, setIsSelectMode] = useState(false);
+  const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
+  const [isBatchPickerExpanded, setIsBatchPickerExpanded] = useState(true);
+  const [batchColumns, setBatchColumns] = useState<2 | 4>(2);
+  const prevLatestBatchIdRef = useRef<string | null>(null);
 
   // Inline Stage Zoom & Pan
   const [stageZoom, setStageZoom] = useState<number>(1);
@@ -188,6 +237,11 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
           }`,
           downloadName:
             item.outputFilename || (isImg ? 'studio_image.png' : 'studio_video.mp4'),
+          seed: item.usedSeed ?? item.config.seed,
+          batchGroupId: item.config.batchGroupId,
+          variationIndex: item.config.variationIndex,
+          variationTotal: item.config.variationTotal,
+          createdAt: item.createdAt,
           queueItem: item,
         };
       });
@@ -215,12 +269,147 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
           badgeText,
           metaText: `${lf.sizeMb} MB`,
           downloadName: lf.filename,
+          seed: lf.seed,
+          batchGroupId: lf.batchGroupId,
+          variationIndex: lf.variationIndex,
+          variationTotal: lf.variationTotal,
+          createdAt: lf.createdAt,
           localFile: lf,
         };
       });
 
     return [...sessionMedia, ...savedMedia];
   }, [completedItems, localFiles]);
+
+  // Build grouped multi-image batches (live rendering + completed session + persisted local batches)
+  const imageBatches: ImageBatchGroup[] = useMemo(() => {
+    const mediaById = new Map<string, GalleryMediaItem>();
+    for (const m of allMedia) {
+      mediaById.set(m.id, m);
+    }
+
+    const groupMap = new Map<
+      string,
+      {
+        prompt: string;
+        createdAt: number;
+        variationTotal: number;
+        slots: BatchSlot[];
+        seenMediaIds: Set<string>;
+      }
+    >();
+
+    // 1. Live & completed session queue items with batchGroupId
+    for (const q of queueItems) {
+      const gid = q.config.batchGroupId;
+      const total = q.config.variationTotal || 0;
+      if (!gid || total <= 1) continue;
+
+      let group = groupMap.get(gid);
+      if (!group) {
+        group = {
+          prompt: q.config.originalThaiPrompt || q.config.positivePrompt,
+          createdAt: q.createdAt,
+          variationTotal: total,
+          slots: [],
+          seenMediaIds: new Set(),
+        };
+        groupMap.set(gid, group);
+      }
+      group.createdAt = Math.max(group.createdAt, q.createdAt);
+
+      const mediaId = `session:${q.id}`;
+      const media = q.status === 'completed' ? mediaById.get(mediaId) : undefined;
+      if (media) group.seenMediaIds.add(media.id);
+
+      group.slots.push({
+        key: q.id,
+        variationIndex: q.config.variationIndex || group.slots.length + 1,
+        variationTotal: total,
+        status: q.status,
+        error: q.error,
+        seed: q.usedSeed ?? q.config.seed,
+        media,
+      });
+    }
+
+    // 2. Persisted local images that belong to a multi-image batch (survives page refresh)
+    for (const m of allMedia) {
+      if (!m.isImage || !m.batchGroupId || (m.variationTotal || 0) <= 1) continue;
+      let group = groupMap.get(m.batchGroupId);
+      if (!group) {
+        group = {
+          prompt: m.prompt,
+          createdAt: m.createdAt || 0,
+          variationTotal: m.variationTotal || 2,
+          slots: [],
+          seenMediaIds: new Set(),
+        };
+        groupMap.set(m.batchGroupId, group);
+      }
+      if (group.seenMediaIds.has(m.id)) continue;
+      group.seenMediaIds.add(m.id);
+      group.createdAt = Math.max(group.createdAt, m.createdAt || 0);
+      group.slots.push({
+        key: m.id,
+        variationIndex: m.variationIndex || group.slots.length + 1,
+        variationTotal: m.variationTotal || group.variationTotal,
+        status: 'completed',
+        seed: m.seed,
+        media: m,
+      });
+    }
+
+    const result: ImageBatchGroup[] = [];
+    for (const [batchGroupId, group] of Array.from(groupMap.entries())) {
+      const hasInFlight = group.slots.some(
+        (s) => s.status === 'pending' || s.status === 'uploading' || s.status === 'queued' || s.status === 'rendering'
+      );
+      if (group.slots.length < 2 && !hasInFlight) continue;
+
+      const sortedSlots = [...group.slots].sort((a, b) => a.variationIndex - b.variationIndex);
+      const completedCount = sortedSlots.filter((s) => s.status === 'completed' && s.media).length;
+
+      result.push({
+        batchGroupId,
+        prompt: group.prompt,
+        createdAt: group.createdAt,
+        variationTotal: Math.max(group.variationTotal, sortedSlots.length),
+        slots: sortedSlots,
+        completedCount,
+        isRendering: hasInFlight,
+      });
+    }
+
+    return result.sort((a, b) => b.createdAt - a.createdAt);
+  }, [queueItems, allMedia]);
+
+  // Auto-open & focus newest batch whenever a new multi-image batch starts
+  useEffect(() => {
+    const latestId = imageBatches[0]?.batchGroupId || null;
+    if (latestId && latestId !== prevLatestBatchIdRef.current) {
+      setActiveBatchId(latestId);
+      setIsBatchPickerExpanded(true);
+    } else if (!latestId) {
+      setActiveBatchId(null);
+    }
+    prevLatestBatchIdRef.current = latestId;
+  }, [imageBatches]);
+
+  const activeBatch = useMemo(() => {
+    if (imageBatches.length === 0) return null;
+    if (!activeBatchId) return imageBatches[0];
+    return imageBatches.find((b) => b.batchGroupId === activeBatchId) || imageBatches[0];
+  }, [imageBatches, activeBatchId]);
+
+  const toggleSelectId = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
 
   const imageCount = useMemo(() => allMedia.filter((m) => m.isImage).length, [allMedia]);
   const videoCount = useMemo(() => allMedia.filter((m) => !m.isImage).length, [allMedia]);
@@ -306,6 +495,9 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
           e.preventDefault();
           setLightboxZoom(1);
           setLightboxPan({ x: 0, y: 0 });
+        } else if ((e.key === 'p' || e.key === 'P' || e.key === ' ') && activeMedia?.isImage) {
+          e.preventDefault();
+          toggleSelectId(activeMedia.id);
         }
       };
 
@@ -329,7 +521,7 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isLightboxOpen, filteredMedia.length, handlePrev, handleNext]);
+  }, [isLightboxOpen, filteredMedia.length, handlePrev, handleNext, activeMedia, toggleSelectId]);
 
   const handleCopy = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
@@ -399,6 +591,12 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
       if (item.filename) {
         setLocalFiles((prev) => prev.filter((lf) => lf.filename !== item.filename));
       }
+      setSelectedIds((prev) => {
+        if (!prev.has(item.id)) return prev;
+        const next = new Set(prev);
+        next.delete(item.id);
+        return next;
+      });
       if (activeMedia?.id === item.id) {
         setActiveId(null);
         setIsLightboxOpen(false);
@@ -407,6 +605,75 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
     } catch (e: any) {
       alert(`เกิดข้อผิดพลาด: ${e.message}`);
     }
+  };
+
+  const handleBulkDelete = async (itemsToDelete: GalleryMediaItem[], confirmMessage: string) => {
+    if (itemsToDelete.length === 0 || isDeleting) return;
+    const confirmed = window.confirm(confirmMessage);
+    if (!confirmed) return;
+
+    setIsDeleting(true);
+    try {
+      const filenamesToDelete = itemsToDelete.map((it) => it.filename).filter(Boolean) as string[];
+
+      await Promise.all(
+        filenamesToDelete.map((fname) =>
+          Promise.all([
+            fetch(`/api/gdrive-videos?file=${encodeURIComponent(fname)}`, { method: 'DELETE' }).catch(() => null),
+            sidecarUrl ? ComfyApiClient.deleteRemoteOutput(sidecarUrl, fname, false).catch(() => null) : Promise.resolve(null),
+          ])
+        )
+      );
+
+      const deleteTargets = itemsToDelete.map((it) => ({
+        id: it.queueItem?.id || it.id,
+        filename: it.filename,
+      }));
+
+      if (onDeleteQueueItems) {
+        onDeleteQueueItems(deleteTargets);
+      } else if (onDeleteQueueItem) {
+        for (const t of deleteTargets) {
+          onDeleteQueueItem(t.id, t.filename);
+        }
+      }
+
+      const deletedFilenameSet = new Set(filenamesToDelete);
+      const deletedIdSet = new Set(itemsToDelete.map((it) => it.id));
+
+      if (deletedFilenameSet.size > 0) {
+        setLocalFiles((prev) => prev.filter((lf) => !deletedFilenameSet.has(lf.filename)));
+      }
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        deletedIdSet.forEach((id) => next.delete(id));
+        return next;
+      });
+      if (activeMedia && deletedIdSet.has(activeMedia.id)) {
+        setActiveId(null);
+        setIsLightboxOpen(false);
+      }
+      fetchLocalFiles();
+    } catch (e: any) {
+      alert(`เกิดข้อผิดพลาดในการลบหลายรายการ: ${e.message}`);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  const handleDownloadSelected = (itemsToDownload: GalleryMediaItem[]) => {
+    if (itemsToDownload.length === 0) return;
+    itemsToDownload.forEach((item, index) => {
+      setTimeout(() => {
+        const a = document.createElement('a');
+        a.href = item.url;
+        a.download = item.downloadName;
+        a.rel = 'noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      }, index * 260);
+    });
   };
 
   // Collect all available video candidates for merging (exclude still images)
@@ -528,7 +795,7 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
     }
   };
 
-  if (allMedia.length === 0) {
+  if (allMedia.length === 0 && imageBatches.length === 0) {
     return (
       <div className="bg-studio-900 border border-studio-800 rounded-2xl p-8 text-center">
         <div className="flex items-center justify-center space-x-2 mb-2">
@@ -539,14 +806,393 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
           คลังผลงานสตูดิโอ (แสดงทั้งรูปภาพ 4K, NSFW และวิดีโอพร้อมเสียง)
         </h4>
         <p className="text-xs text-gray-400 max-w-md mx-auto mt-1">
-          เมื่อสร้างรูปหรือเรนเดอร์วิดีโอเสร็จ ผลงานจะแสดงที่นี่ทันที พร้อมโหมด Slide, Grid และซูมดูรายละเอียดเต็มจอ
+          เมื่อสร้างรูปหรือเรนเดอร์วิดีโอเสร็จ ผลงานจะแสดงที่นี่ทันที พร้อมโหมดคัดรูปหลายภาพ, Slide, Grid และซูมดูรายละเอียดเต็มจอ
         </p>
       </div>
     );
   }
 
+  const selectedInFiltered = filteredMedia.filter((m) => selectedIds.has(m.id));
+  const unselectedInFiltered = filteredMedia.filter((m) => !selectedIds.has(m.id));
+
+  const activeBatchCompletedMedia = activeBatch
+    ? (activeBatch.slots.map((s) => s.media).filter(Boolean) as GalleryMediaItem[])
+    : [];
+  const activeBatchPicked = activeBatchCompletedMedia.filter((m) => selectedIds.has(m.id));
+  const activeBatchUnpicked = activeBatchCompletedMedia.filter((m) => !selectedIds.has(m.id));
+
   return (
     <div className="bg-studio-900 border border-studio-800 rounded-2xl p-5 shadow-sm space-y-4">
+      {/* ================================================================= */}
+      {/* BATCH IMAGE PICKER / CULLING PANEL (2, 3, 4 IMAGES FROM 1 PROMPT) */}
+      {/* ================================================================= */}
+      {activeBatch && (
+        <div className="rounded-2xl border border-amber-500/35 bg-gradient-to-br from-amber-950/20 via-studio-950 to-indigo-950/25 p-4 space-y-3.5 shadow-md">
+          <div className="flex flex-wrap items-start justify-between gap-2.5">
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="flex items-center space-x-1.5 text-xs font-bold text-amber-300">
+                  <Layers className="w-4 h-4 text-amber-400" />
+                  <span>🎯 คัดรูปจากชุดเดียวกัน ({activeBatch.slots.length} รูป)</span>
+                </span>
+                {activeBatch.isRendering ? (
+                  <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-[11px] font-semibold text-indigo-200 animate-pulse">
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                    <span>
+                      กำลังสร้าง {activeBatch.completedCount}/{activeBatch.slots.length} รูป...
+                    </span>
+                  </span>
+                ) : (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-semibold text-emerald-300">
+                    ✓ ครบทั้ง {activeBatchCompletedMedia.length} รูปแล้ว • คลิกรูปที่ชอบเพื่อคัดเก็บ
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-gray-400 truncate max-w-2xl" title={activeBatch.prompt}>
+                Prompt: {activeBatch.prompt}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {imageBatches.length > 1 && (
+                <select
+                  value={activeBatch.batchGroupId}
+                  onChange={(e) => setActiveBatchId(e.target.value)}
+                  className="bg-studio-900 border border-studio-700 rounded-lg px-2 py-1 text-[11px] text-gray-200"
+                  title="สลับชุดภาพที่สร้างไว้"
+                >
+                  {imageBatches.map((b, idx) => (
+                    <option key={b.batchGroupId} value={b.batchGroupId}>
+                      {idx === 0 ? 'ชุดล่าสุด' : `ชุดก่อนหน้า #${idx + 1}`} ({b.completedCount}/{b.slots.length} รูป)
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {activeBatch.slots.length >= 3 && isBatchPickerExpanded && (
+                <div className="flex bg-studio-900 p-0.5 rounded-lg border border-studio-800 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setBatchColumns(2)}
+                    className={`px-2 py-0.5 rounded font-semibold transition ${
+                      batchColumns === 2 ? 'bg-amber-500/25 text-amber-200' : 'text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    2×2 ใหญ่
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBatchColumns(4)}
+                    className={`px-2 py-0.5 rounded font-semibold transition ${
+                      batchColumns === 4 ? 'bg-amber-500/25 text-amber-200' : 'text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    แถวเดียว
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setIsBatchPickerExpanded((v) => !v)}
+                className="p-1.5 rounded-lg bg-studio-900 hover:bg-studio-800 border border-studio-800 text-gray-300 transition"
+                title={isBatchPickerExpanded ? 'พับหน้าต่างคัดรูป' : 'เปิดหน้าต่างคัดรูป'}
+              >
+                {isBatchPickerExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {isBatchPickerExpanded && (
+            <>
+              {/* Batch Culling Action Toolbar */}
+              {activeBatchCompletedMedia.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-studio-900/80 border border-studio-800 rounded-xl px-3 py-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-gray-200">
+                      เลือกไว้แล้ว{' '}
+                      <strong className="text-emerald-400">{activeBatchPicked.length}</strong> /{' '}
+                      {activeBatchCompletedMedia.length} รูป
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedIds((prev) => {
+                          const next = new Set(prev);
+                          if (activeBatchPicked.length === activeBatchCompletedMedia.length) {
+                            activeBatchCompletedMedia.forEach((m) => next.delete(m.id));
+                          } else {
+                            activeBatchCompletedMedia.forEach((m) => next.add(m.id));
+                          }
+                          return next;
+                        });
+                      }}
+                      className="px-2 py-1 rounded-lg bg-studio-950 hover:bg-studio-800 border border-studio-700 text-[11px] text-gray-300 transition"
+                    >
+                      {activeBatchPicked.length === activeBatchCompletedMedia.length
+                        ? 'ล้างการเลือก'
+                        : 'เลือกทั้งหมด'}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {activeBatchPicked.length > 0 && activeBatchUnpicked.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() =>
+                          handleBulkDelete(
+                            activeBatchUnpicked,
+                            `✅ ยืนยันเก็บภาพที่เลือกไว้ ${activeBatchPicked.length} รูป และลบภาพที่ไม่ได้เลือกทิ้งถาวร ${activeBatchUnpicked.length} รูป หรือไม่?`
+                          )
+                        }
+                        className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow transition disabled:opacity-40"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>
+                          เก็บเฉพาะที่เลือก (ลบที่ไม่เลือก {activeBatchUnpicked.length} รูป)
+                        </span>
+                      </button>
+                    )}
+
+                    {activeBatchPicked.length > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadSelected(activeBatchPicked)}
+                          className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>ดาวน์โหลดที่เลือก ({activeBatchPicked.length})</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          onClick={() =>
+                            handleBulkDelete(
+                              activeBatchPicked,
+                              `ลบภาพที่เลือกไว้จำนวน ${activeBatchPicked.length} รูป ออกจากเครื่องอย่างถาวรหรือไม่?`
+                            )
+                          }
+                          className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 text-rose-200 border border-rose-500/40 text-[11px] font-semibold transition disabled:opacity-40"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>ลบที่เลือก ({activeBatchPicked.length})</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Side-by-Side Comparison Grid */}
+              <div
+                className={`grid gap-3 ${
+                  batchColumns === 4 && activeBatch.slots.length >= 3
+                    ? activeBatch.slots.length === 3
+                      ? 'grid-cols-1 sm:grid-cols-3'
+                      : 'grid-cols-2 lg:grid-cols-4'
+                    : 'grid-cols-1 sm:grid-cols-2'
+                }`}
+              >
+                {activeBatch.slots.map((slot) => {
+                  const media = slot.media;
+                  const isPicked = media ? selectedIds.has(media.id) : false;
+
+                  if (!media) {
+                    const isFailed = slot.status === 'failed';
+                    const isRunning = slot.status === 'rendering' || slot.status === 'uploading';
+                    return (
+                      <div
+                        key={slot.key}
+                        className={`rounded-2xl border p-4 min-h-[240px] flex flex-col items-center justify-center text-center space-y-2 ${
+                          isFailed
+                            ? 'bg-rose-950/20 border-rose-500/40 text-rose-300'
+                            : isRunning
+                            ? 'bg-indigo-950/25 border-indigo-500/40 text-indigo-200'
+                            : 'bg-studio-900/70 border-studio-800 border-dashed text-gray-400'
+                        }`}
+                      >
+                        <span className="px-2 py-0.5 rounded-full bg-black/50 text-[11px] font-mono text-gray-200">
+                          ภาพ #{slot.variationIndex} / {slot.variationTotal}
+                        </span>
+                        {isFailed ? (
+                          <>
+                            <AlertCircle className="w-6 h-6 text-rose-400" />
+                            <div className="text-xs font-semibold">สร้างไม่สำเร็จ</div>
+                            {slot.error && (
+                              <p className="text-[10px] text-rose-200/80 line-clamp-2 max-w-[220px]">
+                                {slot.error}
+                              </p>
+                            )}
+                          </>
+                        ) : isRunning ? (
+                          <>
+                            <Loader2 className="w-7 h-7 animate-spin text-indigo-400" />
+                            <div className="text-xs font-bold">
+                              {slot.status === 'uploading'
+                                ? 'กำลังอัปโหลดรูปต้นแบบ...'
+                                : `กำลังสร้างภาพที่ ${slot.variationIndex}...`}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <ImageIcon className="w-6 h-6 text-gray-500" />
+                            <div className="text-xs">รอคิวภาพที่ {slot.variationIndex}...</div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={slot.key}
+                      className={`group rounded-2xl overflow-hidden border bg-studio-900 transition flex flex-col ${
+                        isPicked
+                          ? 'border-emerald-400 ring-2 ring-emerald-400/50 shadow-lg shadow-emerald-950/40'
+                          : 'border-studio-800 hover:border-amber-400/60'
+                      }`}
+                    >
+                      {/* Image Stage */}
+                      <div
+                        className="relative bg-black/80 h-64 sm:h-72 flex items-center justify-center overflow-hidden cursor-zoom-in"
+                        onClick={() => {
+                          setActiveId(media.id);
+                          setIsLightboxOpen(true);
+                        }}
+                      >
+                        <img
+                          src={media.url}
+                          alt={media.prompt}
+                          className="max-h-full max-w-full object-contain transition duration-300 group-hover:scale-[1.02]"
+                        />
+
+                        {/* Top-left Variation Index & Seed */}
+                        <div
+                          className="absolute top-2 left-2 flex items-center gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <span className="px-2 py-0.5 rounded-full bg-black/80 border border-white/15 text-[11px] font-mono font-bold text-white">
+                            #{slot.variationIndex}
+                          </span>
+                          {slot.seed !== undefined && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(String(slot.seed), `seed:${media.id}`)}
+                              title="คลิกเพื่อคัดลอก Seed ของภาพนี้"
+                              className="px-2 py-0.5 rounded-full bg-black/75 hover:bg-indigo-600/80 border border-white/10 text-[10px] font-mono text-gray-300 hover:text-white transition"
+                            >
+                              {copiedId === `seed:${media.id}` ? '✓ คัดลอก Seed แล้ว' : `Seed ${String(slot.seed).slice(-6)}`}
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Top-right Big Pick Toggle */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleSelectId(media.id);
+                          }}
+                          className={`absolute top-2 right-2 flex items-center space-x-1 px-2.5 py-1 rounded-full text-[11px] font-bold border shadow-lg transition ${
+                            isPicked
+                              ? 'bg-emerald-500 text-black border-emerald-300'
+                              : 'bg-black/75 hover:bg-emerald-500/80 text-white border-white/25'
+                          }`}
+                        >
+                          {isPicked ? (
+                            <>
+                              <CheckSquare className="w-3.5 h-3.5" />
+                              <span>เลือกไว้แล้ว</span>
+                            </>
+                          ) : (
+                            <>
+                              <Square className="w-3.5 h-3.5" />
+                              <span>เลือกรูปนี้</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Card Bottom Quick Controls */}
+                      <div className="p-2.5 bg-studio-950/90 border-t border-studio-800 flex items-center justify-between gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectId(media.id)}
+                          className={`flex-1 py-1.5 px-2.5 rounded-lg text-[11px] font-bold flex items-center justify-center space-x-1 transition border ${
+                            isPicked
+                              ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                              : 'bg-studio-900 hover:bg-studio-800 border-studio-700 text-gray-200'
+                          }`}
+                        >
+                          <Star className={`w-3.5 h-3.5 ${isPicked ? 'fill-emerald-400 text-emerald-400' : ''}`} />
+                          <span>{isPicked ? 'เลือกเก็บแล้ว' : 'เลือกรูปนี้'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveId(media.id);
+                            setIsLightboxOpen(true);
+                          }}
+                          title="ซูมดูเต็มจอ"
+                          className="p-1.5 rounded-lg bg-studio-900 hover:bg-indigo-600 text-gray-300 hover:text-white border border-studio-800 transition"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </button>
+
+                        {onSendImageToVideo && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSendImageToVideo(
+                                media.url,
+                                media.filename || 'studio_image.png',
+                                media.rawPrompt || media.prompt
+                              )
+                            }
+                            title="นำรูปนี้ไปทำวิดีโอต่อ (I2V)"
+                            className="p-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white transition"
+                          >
+                            <Wand2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+
+                        <a
+                          href={media.url}
+                          download={media.downloadName}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="ดาวน์โหลดภาพนี้"
+                          className="p-1.5 rounded-lg bg-studio-900 hover:bg-indigo-600 text-gray-300 hover:text-white border border-studio-800 transition"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                        </a>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSingle(media)}
+                          title="ลบภาพนี้ทิ้ง"
+                          className="p-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
       {/* Header bar */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-studio-800 pb-3">
         <div className="flex flex-wrap items-center gap-2.5">
@@ -611,6 +1257,29 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
               <span>ตาราง</span>
             </button>
           </div>
+
+          {/* Multi-Select Culling Mode Toggle */}
+          {filteredMedia.length > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !isSelectMode;
+                setIsSelectMode(next);
+                if (next && viewMode !== 'grid') {
+                  setViewMode('grid');
+                }
+              }}
+              className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition ${
+                isSelectMode
+                  ? 'bg-emerald-600/25 border-emerald-400 text-emerald-200'
+                  : 'bg-studio-950 border-studio-800 text-gray-300 hover:text-white hover:border-studio-600'
+              }`}
+              title="เปิดโหมดติ๊กเลือกหลายรูปเพื่อคัดเก็บหรือลบทิ้งทีเดียว"
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+              <span>{isSelectMode ? `กำลังคัดรูป (${selectedInFiltered.length})` : 'คัดรูปหลายใบ'}</span>
+            </button>
+          )}
         </div>
 
         {/* Action Controls */}
@@ -651,6 +1320,81 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
           </span>
         </div>
       </div>
+
+      {/* Multi-Select Bulk Action Bar for Main Gallery */}
+      {isSelectMode && filteredMedia.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-950/25 border border-emerald-500/35 rounded-xl px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-semibold text-emerald-200">
+              ☑️ โหมดคัดรูป: เลือกแล้ว <strong>{selectedInFiltered.length}</strong> / {filteredMedia.length} รายการ
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedInFiltered.length === filteredMedia.length) {
+                  setSelectedIds(new Set());
+                } else {
+                  setSelectedIds(new Set(filteredMedia.map((m) => m.id)));
+                }
+              }}
+              className="px-2 py-1 rounded-lg bg-studio-900 hover:bg-studio-800 border border-studio-700 text-[11px] text-gray-200 transition"
+            >
+              {selectedInFiltered.length === filteredMedia.length ? 'ล้างที่เลือกทั้งหมด' : 'เลือกทั้งหมด'}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedInFiltered.length > 0 && unselectedInFiltered.length > 0 && (
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={() =>
+                  handleBulkDelete(
+                    unselectedInFiltered,
+                    `✅ ยืนยันเก็บรายการที่เลือกไว้ ${selectedInFiltered.length} รายการ และลบรายการที่ไม่ได้เลือกทิ้งถาวร ${unselectedInFiltered.length} รายการ หรือไม่?`
+                  )
+                }
+                className="flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition disabled:opacity-40"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>เก็บเฉพาะที่เลือก (ลบอีก {unselectedInFiltered.length})</span>
+              </button>
+            )}
+            {selectedInFiltered.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadSelected(selectedInFiltered)}
+                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>ดาวน์โหลด ({selectedInFiltered.length})</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() =>
+                    handleBulkDelete(
+                      selectedInFiltered,
+                      `ลบรายการที่เลือกไว้จำนวน ${selectedInFiltered.length} รายการอย่างถาวรหรือไม่?`
+                    )
+                  }
+                  className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/35 text-rose-200 border border-rose-500/40 text-[11px] font-semibold transition disabled:opacity-40"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>ลบที่เลือก ({selectedInFiltered.length})</span>
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => setIsSelectMode(false)}
+              className="px-2.5 py-1.5 rounded-lg bg-studio-900 hover:bg-studio-800 text-gray-300 border border-studio-700 text-[11px] transition"
+            >
+              เสร็จสิ้น
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Empty Filter State */}
       {filteredMedia.length === 0 ? (
@@ -871,6 +1615,31 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
                   </div>
                 )}
 
+                {activeMedia.seed !== undefined && (
+                  <div className="flex items-center justify-between bg-studio-900 px-2.5 py-1.5 rounded-lg border border-studio-800 text-[11px]">
+                    <span className="text-gray-400">
+                      Seed:{' '}
+                      <strong className="font-mono text-indigo-300">{activeMedia.seed}</strong>
+                      {activeMedia.variationIndex &&
+                        activeMedia.variationTotal &&
+                        activeMedia.variationTotal > 1 && (
+                          <span className="ml-1.5 text-amber-300">
+                            (ภาพ {activeMedia.variationIndex}/{activeMedia.variationTotal})
+                          </span>
+                        )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleCopy(String(activeMedia.seed), `slide-seed:${activeMedia.id}`)
+                      }
+                      className="text-indigo-400 hover:text-indigo-300 font-semibold"
+                    >
+                      {copiedId === `slide-seed:${activeMedia.id}` ? '✓ คัดลอกแล้ว' : 'คัดลอก'}
+                    </button>
+                  </div>
+                )}
+
                 <div>
                   <span className="text-xs font-semibold text-gray-400 block mb-1">คำสั่ง Prompt</span>
                   <p className="text-xs text-gray-200 bg-studio-900 p-3 rounded-xl border border-studio-800 leading-relaxed max-h-40 overflow-y-auto">
@@ -1062,15 +1831,22 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
           {filteredMedia.map((item, idx) => {
             const isSelected = idx === activeIndex;
+            const isPicked = selectedIds.has(item.id);
             return (
               <div
                 key={item.id}
                 onClick={() => {
-                  setActiveId(item.id);
-                  setIsLightboxOpen(true);
+                  if (isSelectMode) {
+                    toggleSelectId(item.id);
+                  } else {
+                    setActiveId(item.id);
+                    setIsLightboxOpen(true);
+                  }
                 }}
                 className={`group relative rounded-2xl overflow-hidden border bg-studio-950 cursor-pointer transition shadow-sm hover:shadow-xl ${
-                  isSelected
+                  isPicked
+                    ? 'border-emerald-400 ring-2 ring-emerald-400/60'
+                    : isSelected
                     ? 'border-indigo-500 ring-2 ring-indigo-500/40'
                     : 'border-studio-800 hover:border-indigo-500/60'
                 }`}
@@ -1099,13 +1875,36 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
                     </>
                   )}
 
-                  {/* Top Badges */}
-                  <div className="absolute top-2 left-2 right-2 flex items-center justify-between pointer-events-none">
-                    <span className="px-2 py-0.5 rounded-full bg-black/75 text-[10px] font-mono text-white border border-white/10">
-                      #{idx + 1}
-                    </span>
+                  {/* Top Badges + Selection Checkbox */}
+                  <div className="absolute top-2 left-2 right-2 flex items-center justify-between">
+                    <div className="flex items-center space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleSelectId(item.id);
+                        }}
+                        title={isPicked ? 'ยกเลิกการเลือก' : 'เลือกรูปนี้'}
+                        className={`p-1 rounded-lg border backdrop-blur-sm transition ${
+                          isPicked
+                            ? 'bg-emerald-500 text-black border-emerald-300'
+                            : isSelectMode
+                            ? 'bg-black/80 text-white border-white/40 hover:border-emerald-400'
+                            : 'bg-black/60 text-gray-200 border-white/20 opacity-0 group-hover:opacity-100 hover:bg-emerald-500/80 hover:text-black'
+                        }`}
+                      >
+                        {isPicked ? (
+                          <CheckSquare className="w-3.5 h-3.5" />
+                        ) : (
+                          <Square className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <span className="px-2 py-0.5 rounded-full bg-black/75 text-[10px] font-mono text-white border border-white/10 pointer-events-none">
+                        #{idx + 1}
+                      </span>
+                    </div>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border pointer-events-none ${
                         item.isNsfwImage
                           ? 'bg-rose-950/85 text-rose-200 border-rose-500/40'
                           : item.isImage
@@ -1218,6 +2017,26 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {activeMedia.isImage && (
+                <button
+                  type="button"
+                  onClick={() => toggleSelectId(activeMedia.id)}
+                  title="เลือกรูปนี้เก็บไว้ (กด Space หรือ P)"
+                  className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                    selectedIds.has(activeMedia.id)
+                      ? 'bg-emerald-500 text-black border-emerald-300 shadow'
+                      : 'bg-studio-900 hover:bg-emerald-600/30 text-gray-200 border-white/20'
+                  }`}
+                >
+                  <Star
+                    className={`w-3.5 h-3.5 ${
+                      selectedIds.has(activeMedia.id) ? 'fill-black text-black' : ''
+                    }`}
+                  />
+                  <span>{selectedIds.has(activeMedia.id) ? 'เลือกไว้แล้ว' : 'เลือกรูปนี้'}</span>
+                </button>
+              )}
+
               {activeMedia.isImage && (
                 <div className="flex items-center space-x-1 bg-studio-900 border border-white/15 rounded-xl p-1">
                   <button
@@ -1410,7 +2229,7 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <p className="text-gray-300 truncate max-w-3xl">{activeMedia.prompt}</p>
               <span className="text-[11px] text-gray-500 font-mono">
-                ← → เลื่อน • Scroll / ดับเบิลคลิก ซูม • ลากเพื่อเลื่อนภาพ • Esc ปิด
+                ← → เลื่อน • Space/P เลือกรูป • Scroll / ดับเบิลคลิก ซูม • Esc ปิด
               </span>
             </div>
 

@@ -16,6 +16,7 @@ import {
 import {
   LlmProviderMode,
   MangaSubStyle,
+  NormalImageEngine,
   NsfwImageEngine,
   PromptDetailLevel,
   PromptIntensity,
@@ -43,6 +44,7 @@ interface PromptPlusPanelProps {
   llmProfile?: string;
   llmVisionEnabled?: boolean;
   taskMode: TaskMode;
+  normalImageEngine?: NormalImageEngine;
   nsfwImageEngine: NsfwImageEngine;
   positivePrompt: string;
   audioPrompt: string;
@@ -70,6 +72,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
   llmProfile,
   llmVisionEnabled = true,
   taskMode,
+  normalImageEngine,
   nsfwImageEngine,
   positivePrompt,
   audioPrompt,
@@ -141,6 +144,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
         lighting,
         mangaSubStyle: style === 'manga_comic' ? mangaSubStyle : undefined,
         taskMode,
+        normalImageEngine,
         nsfwImageEngine,
         hasReferenceImage: Boolean(imagePreview),
         referenceImageBase64: visionImage,

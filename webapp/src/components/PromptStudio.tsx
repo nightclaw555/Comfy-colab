@@ -21,6 +21,7 @@ import {
   CheckCircle2,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
   Layers,
   Cpu,
   Columns,
@@ -35,6 +36,7 @@ import {
   ExtensionStrategy,
   GenerationStyle,
   ImagePrecisionMode,
+  NormalImageEngine,
   NsfwImageEngine,
   QwenReferenceMode,
   SavedPromptEntry,
@@ -43,7 +45,7 @@ import {
 import { PromptPlusPanel } from './PromptPlusPanel';
 
 interface PromptStudioProps {
-  onAddToQueue: (config: PromptConfig, autoStart: boolean) => void;
+  onAddToQueue: (config: PromptConfig | PromptConfig[], autoStart: boolean) => void;
   isConnected: boolean;
   gpuName?: string;
   vramTotalMb?: number;
@@ -276,7 +278,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [taskMode, setTaskMode] = useState<TaskMode>('image_gen');
   const [mode, setMode] = useState<GenerationMode>('t2i');
   const [imagePrecision, setImagePrecision] = useState<ImagePrecisionMode>('auto');
+  const [normalImageEngine, setNormalImageEngine] = useState<NormalImageEngine>('minimax_4k');
   const [nsfwImageEngine, setNsfwImageEngine] = useState<NsfwImageEngine>('qwen21_uncensored');
+  const [isNsfwImageTabOpen, setIsNsfwImageTabOpen] = useState(false);
   const [qwenRefMode, setQwenRefMode] = useState<QwenReferenceMode>('vision_ref');
 
   const [positivePrompt, setPositivePrompt] = useState(IMAGE_4K_PRESETS[0].prompt);
@@ -296,9 +300,11 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [randomizeSeed, setRandomizeSeed] = useState(true);
   const [turboLoraStrength, setTurboLoraStrength] = useState(1.0);
   const [uncensoredLoraStrength, setUncensoredLoraStrength] = useState(0.8);
+  const [imageBatchCount, setImageBatchCount] = useState<number>(1);
 
   // Video Duration & Storyboard States
-  const [generationStyle, setGenerationStyle] = useState<GenerationStyle>('sequential_storyboard');
+  // Default to Single-Pass native continuous take (5s=124f, 10s=243f, 15s=362f)
+  const [generationStyle, setGenerationStyle] = useState<GenerationStyle>('single_pass_take');
   const [singlePassDuration, setSinglePassDuration] = useState<number>(5);
   const [totalDuration, setTotalDuration] = useState<number>(5);
   const [extensionStrategy, setExtensionStrategy] = useState<ExtensionStrategy>('last_frame');
@@ -381,6 +387,12 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   };
 
   const isImageTask = taskMode === 'image_gen' || taskMode === 'nsfw_image';
+  const isUsingQwenImage =
+    (taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored') ||
+    (taskMode === 'image_gen' && normalImageEngine === 'qwen21');
+  const isUsingMiniMaxImage =
+    (taskMode === 'image_gen' && normalImageEngine === 'minimax_4k') ||
+    (taskMode === 'nsfw_image' && nsfwImageEngine === 'minimax_4k_nsfw');
 
   const handleManualTranslate = async () => {
     if (!positivePrompt.trim()) return;
@@ -400,13 +412,23 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   // Switch task mode cleanly with optimal defaults
   const handleSelectTaskMode = (newTask: TaskMode) => {
     setTaskMode(newTask);
+    setIsNsfwImageTabOpen(newTask === 'nsfw_image');
     if (newTask === 'image_gen') {
       setMode(imagePreview ? 'i2i' : 't2i');
-      setWidth(4096);
-      setHeight(4096);
-      setAspectRatio('1:1');
-      setSteps(6);
-      setCfg(1.0);
+      if (normalImageEngine === 'qwen21') {
+        setWidth(1024);
+        setHeight(1536);
+        setAspectRatio('9:16');
+        setSteps(8);
+        setCfg(1.0);
+        setTurboLoraStrength(1.0);
+      } else {
+        setWidth(4096);
+        setHeight(4096);
+        setAspectRatio('1:1');
+        setSteps(6);
+        setCfg(1.0);
+      }
       setPositivePrompt(IMAGE_4K_PRESETS[0].prompt);
     } else if (newTask === 'nsfw_image') {
       setMode(imagePreview ? 'i2i' : 't2i');
@@ -560,38 +582,30 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       }
     }
 
-    const effectiveImageSteps =
-      taskMode === 'image_gen'
-        ? 6
-        : taskMode === 'nsfw_image'
-        ? nsfwImageEngine === 'minimax_4k_nsfw'
-          ? 6
-          : steps >= 4
-          ? steps
-          : 8
-        : steps;
+    const effectiveImageSteps = isUsingMiniMaxImage
+      ? 6
+      : isUsingQwenImage
+      ? steps >= 4
+        ? steps
+        : 8
+      : steps;
 
-    const effectiveImageCfg =
-      taskMode === 'image_gen'
-        ? 1.0
-        : taskMode === 'nsfw_image'
-        ? nsfwImageEngine === 'minimax_4k_nsfw'
-          ? 1.0
-          : cfg >= 1.0
-          ? cfg
-          : 1.0
-        : cfg;
+    const effectiveImageCfg = isUsingMiniMaxImage
+      ? 1.0
+      : isUsingQwenImage
+      ? cfg >= 1.0
+        ? cfg
+        : 1.0
+      : cfg;
 
     const baseConfig: PromptConfig = {
       taskMode,
       modelEngine: taskMode,
       mode,
       imagePrecision,
+      normalImageEngine: taskMode === 'image_gen' ? normalImageEngine : undefined,
       nsfwImageEngine: taskMode === 'nsfw_image' ? nsfwImageEngine : undefined,
-      qwenRefMode:
-        taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored'
-          ? qwenRefMode
-          : undefined,
+      qwenRefMode: isUsingQwenImage ? qwenRefMode : undefined,
       generationStyle,
       positivePrompt: finalVisualPrompt,
       audioPrompt: isImageTask ? '' : finalAudioPrompt,
@@ -631,29 +645,109 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
           : totalDuration,
     };
 
-    // Multi-shot sequential video support
+    // Multi-image variations from 1 prompt (1, 2, 3, 4 images for culling)
+    if (isImageTask && imageBatchCount > 1) {
+      const batchGroupId = `batch_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      const usedSeeds = new Set<number>();
+      const baseSeedNum = Number.isFinite(baseConfig.seed) ? baseConfig.seed : 42;
+      const batchConfigs: PromptConfig[] = Array.from({ length: imageBatchCount }, (_, idx) => {
+        let variationSeed: number;
+        if (baseConfig.randomizeSeed) {
+          do {
+            variationSeed = Math.floor(Math.random() * 9007199254740991);
+          } while (usedSeeds.has(variationSeed));
+        } else {
+          variationSeed = baseSeedNum + idx;
+        }
+        usedSeeds.add(variationSeed);
+        return {
+          ...baseConfig,
+          batchGroupId,
+          variationIndex: idx + 1,
+          variationTotal: imageBatchCount,
+          seed: variationSeed,
+          randomizeSeed: false,
+        };
+      });
+      onAddToQueue(batchConfigs, autoStart);
+      return;
+    }
+
+    // Multi-shot sequential video support (5s + 5s + ... with Last-Frame Chaining + Auto-Merge)
     const numSegments = Math.max(1, Math.floor(totalDuration / 5));
     if (
       !isImageTask &&
       generationStyle === 'sequential_storyboard' &&
       numSegments > 1
     ) {
-      const groupId = `story_${Date.now()}`;
-      for (let idx = 0; idx < numSegments; idx++) {
-        onAddToQueue(
-          {
-            ...baseConfig,
-            storyGroupId: groupId,
-            segmentCount: numSegments,
-            currentSegmentIndex: idx + 1,
-            extensionStrategy,
-            seed: baseConfig.randomizeSeed
-              ? Math.floor(Math.random() * 9007199254740991)
-              : baseConfig.seed + idx,
-          },
-          autoStart && idx === numSegments - 1
+      // Split into per-shot beats ONLY if user wrote explicit scene markers/transitions;
+      // otherwise instruct shots 2..N to smoothly continue motion from the previous shot's last frame.
+      const sourceForSplit = (originalThaiPrompt || finalVisualPrompt).trim();
+      let explicitBeats: string[] = [];
+      const bracketSplit = sourceForSplit
+        .split(/\[(?:ฉาก|shot|scene|part|ตอนที่)?\s*\d+\]/i)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (bracketSplit.length >= 2) {
+        explicitBeats = bracketSplit;
+      } else {
+        const numberedSplit = sourceForSplit
+          .split(/\n?\s*(?:\d+[\.\)]|\bช็อตที่\s*\d+:?|\bฉากที่\s*\d+:?|\bตอนที่\s*\d+:?)\s*/i)
+          .map((s) => s.trim())
+          .filter(Boolean);
+        if (numberedSplit.length >= 2) {
+          explicitBeats = numberedSplit;
+        } else {
+          const transitionSplit = sourceForSplit
+            .split(/\s*(?:จากนั้น|หลังจากนั้น|ต่อมา|ถัดมา|และในที่สุด|\band then\b|\bafter that\b|\bthen\b|\bnext\b)\s*/i)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (transitionSplit.length >= 2) {
+            explicitBeats = transitionSplit;
+          }
+        }
+      }
+
+      let shotPrompts: string[] = [];
+      if (explicitBeats.length >= 2) {
+        const translatedBeats = await Promise.all(
+          explicitBeats.map(async (beat) =>
+            autoTranslate && containsThai(beat) ? await translateText(beat) : beat
+          )
+        );
+        shotPrompts = Array.from({ length: numSegments }, (_, idx) => {
+          const beatText = translatedBeats[Math.min(idx, translatedBeats.length - 1)];
+          return idx === 0
+            ? beatText
+            : `Seamless continuous motion continuing directly from the previous frame: ${beatText}`;
+        });
+      } else {
+        shotPrompts = Array.from({ length: numSegments }, (_, idx) =>
+          idx === 0
+            ? finalVisualPrompt
+            : `Seamless continuous continuation from the previous frame, smooth uninterrupted action and natural progression (part ${idx + 1} of ${numSegments}): ${finalVisualPrompt}`
         );
       }
+
+      const groupId = `story_${Date.now()}`;
+      const segmentConfigs: PromptConfig[] = Array.from({ length: numSegments }, (_, idx) => ({
+        ...baseConfig,
+        frames: 124, // Each chained segment is 5.1s (124 frames)
+        positivePrompt: shotPrompts[idx],
+        // CRITICAL: Only Shot 1 uses the user's initial reference image;
+        // Shots 2..N receive the extracted last frame of the previous shot automatically!
+        inputImageBase64: idx === 0 ? baseConfig.inputImageBase64 : undefined,
+        inputImageFilename: idx === 0 ? baseConfig.inputImageFilename : undefined,
+        storyGroupId: groupId,
+        segmentCount: numSegments,
+        currentSegmentIndex: idx + 1,
+        extensionStrategy,
+        seed: baseConfig.randomizeSeed
+          ? Math.floor(Math.random() * 9007199254740991)
+          : baseConfig.seed + idx,
+        randomizeSeed: false,
+      }));
+      onAddToQueue(segmentConfigs, autoStart);
       return;
     }
 
@@ -748,7 +842,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               <div className="text-xs font-bold">ขั้นที่ 1: เลือกประเภทงาน</div>
               <div className="text-[11px] text-indigo-300">
                 {taskMode === 'image_gen'
-                  ? '🖼️ สร้างภาพนิ่ง 4K (MiniMax-H3-Image)'
+                  ? normalImageEngine === 'qwen21'
+                    ? '✨ สร้างภาพนิ่ง (Qwen-Image 2.1)'
+                    : '🖼️ สร้างภาพนิ่ง 4K (MiniMax-H3-Image)'
                   : taskMode === 'nsfw_image'
                   ? '🔞 สร้างภาพนิ่ง NSFW (Photoreal & 4K)'
                   : taskMode === 'tiktok'
@@ -809,7 +905,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
             <div>
               <div className="text-xs font-bold">ขั้นที่ 3: ขนาดภาพ & สั่งรัน</div>
               <div className="text-[11px] text-emerald-400">
-                {width}×{height} • {taskMode === 'image_gen' ? '6 Steps (~6 วิ)' : `${steps} Steps`}
+                {width}×{height}
+                {isImageTask && imageBatchCount > 1 ? ` • ${imageBatchCount} รูป` : ''} •{' '}
+                {isUsingMiniMaxImage ? '6 Steps' : `${steps} Steps`}
               </div>
             </div>
           </div>
@@ -847,59 +945,106 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              {/* Card 1: 4K Image Studio (NEW!) */}
-              <button
-                type="button"
-                onClick={() => handleSelectTaskMode('image_gen')}
-                className={`w-full p-3.5 rounded-xl border text-left transition ${
-                  taskMode === 'image_gen'
-                    ? 'bg-gradient-to-r from-amber-500/15 via-indigo-500/15 to-purple-500/15 border-amber-400/70 shadow-md'
-                    : 'bg-studio-900 border-studio-800 hover:border-studio-700'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <ImageIcon className="w-4 h-4 text-amber-400" />
-                    <span className="text-sm font-bold text-white">
-                      🖼️ สร้างภาพนิ่ง 4K / แก้ไขภาพ
+              {/* Card 1: 4K Image Studio + Hidden NSFW Card 1B tucked behind */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => handleSelectTaskMode('image_gen')}
+                  className={`relative z-10 w-full p-3.5 rounded-xl border text-left transition ${
+                    taskMode === 'image_gen'
+                      ? 'bg-studio-950 bg-gradient-to-r from-amber-500/15 via-indigo-500/15 to-purple-500/15 border-amber-400/70 shadow-md'
+                      : 'bg-studio-900 border-studio-800 hover:border-studio-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <ImageIcon className="w-4 h-4 text-amber-400" />
+                      <span className="text-sm font-bold text-white">
+                        🖼️ สร้างภาพนิ่ง 4K / แก้ไขภาพ
+                      </span>
+                    </div>
+                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-black">
+                      H3-4K + Qwen 2.1
                     </span>
                   </div>
-                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-black">
-                    H3-Image 4K
-                  </span>
-                </div>
-                <p className="text-xs text-gray-300 mt-1.5 leading-relaxed">
-                  สร้างภาพความละเอียดสูงสุด <strong>4096×4096 (4K แท้)</strong> หรือแก้ไขภาพด้วยรูปอ้างอิงใน{' '}
-                  <strong>6 Steps (~6 วินาที)</strong>
-                </p>
-              </button>
+                  <p className="text-xs text-gray-300 mt-1.5 leading-relaxed">
+                    รองรับ <strong>MiniMax-H3 4K แท้ (4096×4096)</strong> และ{' '}
+                    <strong>Qwen-Image 2.1 (Omni Turbo 8-Step)</strong> สร้างใหม่หรือแก้ไขภาพได้ทันที
+                  </p>
+                </button>
 
-              {/* Card 1B: NSFW Image Studio (Photorealistic & 4K Uncensored) */}
-              <button
-                type="button"
-                onClick={() => handleSelectTaskMode('nsfw_image')}
-                className={`w-full p-3.5 rounded-xl border text-left transition ${
-                  taskMode === 'nsfw_image'
-                    ? 'bg-gradient-to-r from-rose-600/25 via-pink-600/20 to-purple-600/20 border-rose-400 shadow-md'
-                    : 'bg-studio-900 border-studio-800 hover:border-rose-500/50'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <Flame className="w-4 h-4 text-rose-400" />
-                    <span className="text-sm font-bold text-white">
-                      🔞 สร้างภาพนิ่ง NSFW (Photoreal & 4K)
-                    </span>
+                {/* Card 1B: Hidden behind Card 1 — only a discreet peeking edge until clicked */}
+                {!isNsfwImageTabOpen ? (
+                  <div className="-mt-2.5 px-3 relative z-0">
+                    <button
+                      type="button"
+                      aria-label="เปิดแท็บเพิ่มเติม"
+                      onClick={() => setIsNsfwImageTabOpen(true)}
+                      className={`group w-full h-6 pt-2.5 rounded-b-xl border border-t-0 flex items-center justify-center transition-all duration-200 cursor-pointer ${
+                        taskMode === 'nsfw_image'
+                          ? 'bg-rose-950/70 border-rose-400/60 hover:h-7'
+                          : 'bg-studio-900/90 border-studio-700/80 hover:border-rose-500/50 hover:bg-rose-950/30 hover:h-7'
+                      }`}
+                    >
+                      <span
+                        className={`w-10 h-1 rounded-full transition-all duration-200 ${
+                          taskMode === 'nsfw_image'
+                            ? 'bg-rose-400/80 group-hover:w-14'
+                            : 'bg-studio-700 group-hover:bg-rose-400/70 group-hover:w-14'
+                        }`}
+                      />
+                    </button>
                   </div>
-                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white">
-                    ใหม่! Qwen 2.1 + 4K
-                  </span>
-                </div>
-                <p className="text-xs text-rose-100/80 mt-1.5 leading-relaxed">
-                  รองรับ <strong>Qwen-Image 2.1 Uncensored (Omni Turbo 8-Step)</strong> และ{' '}
-                  <strong>MiniMax-H3 4K + MysticXXX</strong> ส่งต่อทำคลิปขยับได้ทันที
-                </p>
-              </button>
+                ) : (
+                  <div className="mt-2 relative">
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => handleSelectTaskMode('nsfw_image')}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelectTaskMode('nsfw_image');
+                        }
+                      }}
+                      className={`w-full p-3.5 rounded-xl border text-left transition cursor-pointer ${
+                        taskMode === 'nsfw_image'
+                          ? 'bg-gradient-to-r from-rose-600/25 via-pink-600/20 to-purple-600/20 border-rose-400 shadow-md'
+                          : 'bg-studio-900 border-rose-500/35 hover:border-rose-400/70'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center space-x-2 min-w-0">
+                          <Flame className="w-4 h-4 text-rose-400 shrink-0" />
+                          <span className="text-sm font-bold text-white truncate">
+                            🔞 สร้างภาพนิ่ง NSFW (Photoreal & 4K)
+                          </span>
+                        </div>
+                        <div className="flex items-center space-x-1.5 shrink-0">
+                          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white">
+                            ใหม่! Qwen 2.1 + 4K
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="ซ่อนแท็บนี้"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setIsNsfwImageTabOpen(false);
+                            }}
+                            className="p-1 rounded-lg bg-studio-950/70 hover:bg-studio-800 border border-studio-700/80 text-gray-400 hover:text-white transition"
+                          >
+                            <ChevronUp className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <p className="text-xs text-rose-100/80 mt-1.5 leading-relaxed">
+                        รองรับ <strong>Qwen-Image 2.1 Uncensored (Omni Turbo 8-Step)</strong> และ{' '}
+                        <strong>MiniMax-H3 4K + MysticXXX</strong> ส่งต่อทำคลิปขยับได้ทันที
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
 
               {/* Card 2: TikTok Commercial Video */}
               <button
@@ -1093,6 +1238,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               onSwitchLlmMode={onSwitchLlmMode}
               onChangeLlmModel={onChangeLlmModel}
               taskMode={taskMode}
+              normalImageEngine={normalImageEngine}
               nsfwImageEngine={nsfwImageEngine}
               positivePrompt={positivePrompt}
               audioPrompt={audioPrompt}
@@ -1113,16 +1259,16 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               <div className="flex items-center justify-between">
                 <label className="text-xs font-bold text-white">
                   {taskMode === 'image_gen'
-                    ? 'คำบรรยายภาพ 4K (พิมพ์ภาษาไทยหรืออังกฤษได้เลย)'
+                    ? normalImageEngine === 'qwen21'
+                      ? 'คำบรรยายภาพ Qwen-Image 2.1 (พิมพ์ภาษาไทยหรืออังกฤษได้เลย)'
+                      : 'คำบรรยายภาพ 4K (พิมพ์ภาษาไทยหรืออังกฤษได้เลย)'
                     : taskMode === 'nsfw_image'
                     ? '🔞 คำบรรยายภาพ NSFW (พิมพ์ประโยคอธิบายภาพไทยหรืออังกฤษได้เลย)'
                     : 'คำบรรยายฉากและท่าทางวิดีโอ (พิมพ์ไทยหรืออังกฤษ)'}
                 </label>
 
                 <div className="flex items-center space-x-1.5">
-                  {(taskMode === 'image_gen' ||
-                    (taskMode === 'nsfw_image' && nsfwImageEngine === 'minimax_4k_nsfw')) &&
-                    mode === 'i2i' && (
+                  {isUsingMiniMaxImage && mode === 'i2i' && (
                       <button
                         type="button"
                         onClick={() =>
@@ -1136,9 +1282,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       </button>
                     )}
 
-                  {taskMode === 'nsfw_image' &&
-                    nsfwImageEngine === 'qwen21_uncensored' &&
-                    mode === 'i2i' && (
+                  {isUsingQwenImage && mode === 'i2i' && (
                       <button
                         type="button"
                         onClick={() =>
@@ -1148,7 +1292,11 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                               : `Using <image1> as the character reference, ${prev}`
                           )
                         }
-                        className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] font-semibold"
+                        className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
+                          taskMode === 'nsfw_image'
+                            ? 'bg-rose-500/20 text-rose-300 border-rose-500/30'
+                            : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                        }`}
                       >
                         + แทรก &lt;image1&gt;
                       </button>
@@ -1185,7 +1333,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 <span className="text-xs font-bold text-gray-200 flex items-center space-x-1.5">
                   <Upload className="w-3.5 h-3.5 text-amber-400" />
                   <span>
-                    {taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored'
+                    {isUsingQwenImage
                       ? 'รูปอ้างอิงตัวละคร / ต้นแบบ (Qwen 2.1 Reference / <image1>)'
                       : isImageTask
                       ? 'รูปอ้างอิงสำหรับแก้ไขภาพ (MiniMax I2I / <Picture 1>)'
@@ -1249,10 +1397,20 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                     </button>
                   </div>
 
-                  {taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored' && (
-                    <div className="bg-studio-950/90 border border-rose-500/30 rounded-xl p-2.5 space-y-1.5">
-                      <div className="text-[11px] font-semibold text-rose-300">
-                        โหมดการใช้รูปอ้างอิง (Qwen 2.1 NSFW Reference Mode):
+                  {isUsingQwenImage && (
+                    <div
+                      className={`bg-studio-950/90 border rounded-xl p-2.5 space-y-1.5 ${
+                        taskMode === 'nsfw_image' ? 'border-rose-500/30' : 'border-amber-500/30'
+                      }`}
+                    >
+                      <div
+                        className={`text-[11px] font-semibold ${
+                          taskMode === 'nsfw_image' ? 'text-rose-300' : 'text-amber-300'
+                        }`}
+                      >
+                        {taskMode === 'nsfw_image'
+                          ? 'โหมดการใช้รูปอ้างอิง (Qwen 2.1 NSFW Reference Mode):'
+                          : 'โหมดการใช้รูปอ้างอิง (Qwen 2.1 Reference Mode):'}
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                         <button
@@ -1260,11 +1418,17 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                           onClick={() => setQwenRefMode('vision_ref')}
                           className={`p-2 rounded-lg border text-left text-[11px] transition ${
                             qwenRefMode === 'vision_ref'
-                              ? 'bg-rose-500/20 border-rose-400 text-white'
+                              ? taskMode === 'nsfw_image'
+                                ? 'bg-rose-500/20 border-rose-400 text-white'
+                                : 'bg-amber-500/20 border-amber-400 text-white'
                               : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
                           }`}
                         >
-                          <div className="font-bold">🎭 อ้างอิงใบหน้า/ตัวละคร สร้างฉากใหม่ (แนะนำ NSFW)</div>
+                          <div className="font-bold">
+                            {taskMode === 'nsfw_image'
+                              ? '🎭 อ้างอิงใบหน้า/ตัวละคร สร้างฉากใหม่ (แนะนำ NSFW)'
+                              : '🎭 อ้างอิงใบหน้า/ตัวละคร สร้างฉากใหม่'}
+                          </div>
                           <div className="text-[10px] opacity-80 mt-0.5">
                             VAE Ref 768px + ผืนผ้าใบใหม่ รักษาหน้าเดิมแต่เปลี่ยนชุด/ท่าทาง/ฉากได้อิสระ
                           </div>
@@ -1619,58 +1783,194 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 )}
               </div>
             ) : taskMode === 'image_gen' ? (
-              <div className="space-y-2.5">
-                <label className="block text-xs font-bold text-gray-200">
-                  📐 เลือกความละเอียดภาพ (สูงสุด 4K แท้):
-                </label>
-                <div className="grid grid-cols-1 gap-1.5">
-                  {IMAGE_RESOLUTIONS.map((res, idx) => {
-                    const isSelected = width === res.w && height === res.h;
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => {
-                          setWidth(res.w);
-                          setHeight(res.h);
-                          setAspectRatio(res.ratio);
-                        }}
-                        className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between transition ${
-                          isSelected
-                            ? 'bg-amber-500/20 border-amber-400 text-white font-bold'
-                            : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
-                        }`}
-                      >
-                        <span>{res.label}</span>
-                        <span className="font-mono text-[11px] text-amber-300">
-                          {res.w}×{res.h} ({res.badge})
-                        </span>
-                      </button>
-                    );
-                  })}
+              <div className="space-y-3">
+                {/* Normal Image Model Engine Picker */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-amber-300">
+                    🧠 เลือกโมเดลสร้างภาพ (Model Engine):
+                  </label>
+                  <div className="space-y-1.5">
+                    {[
+                      {
+                        id: 'minimax_4k' as NormalImageEngine,
+                        title: '💎 MiniMax-H3 4K Studio',
+                        desc: 'โมเดลภาพ 4K แท้ (สูงสุด 4096×4096) คมชัดระดับสตูดิโอ เจนไว 6 Steps (~6 วิ)',
+                        w: 4096,
+                        h: 4096,
+                        ratio: '1:1' as const,
+                        steps: 6,
+                        cfg: 1.0,
+                      },
+                      {
+                        id: 'qwen21' as NormalImageEngine,
+                        title: '✨ Qwen-Image 2.1 (Omni Turbo)',
+                        desc: 'โมเดลภาพคุณภาพสูงระดับ 2K แสงและรายละเอียดสมจริง รองรับ T2I & แก้ภาพ I2I เจนไว 8 Steps (~6–8 วิ)',
+                        w: 1024,
+                        h: 1536,
+                        ratio: '9:16' as const,
+                        steps: 8,
+                        cfg: 1.0,
+                      },
+                    ].map((eng) => {
+                      const active = normalImageEngine === eng.id;
+                      return (
+                        <button
+                          key={eng.id}
+                          type="button"
+                          onClick={() => {
+                            setNormalImageEngine(eng.id);
+                            setWidth(eng.w);
+                            setHeight(eng.h);
+                            setAspectRatio(eng.ratio);
+                            setSteps(eng.steps);
+                            setCfg(eng.cfg);
+                            setTurboLoraStrength(1.0);
+                          }}
+                          className={`w-full p-2.5 rounded-xl border text-left transition ${
+                            active
+                              ? 'bg-amber-500/20 border-amber-400 text-white shadow'
+                              : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                          }`}
+                        >
+                          <div className="text-xs font-bold flex items-center justify-between">
+                            <span>{eng.title}</span>
+                            {active && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-500 text-black font-bold">
+                                ใช้อยู่
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-gray-400 mt-0.5">{eng.desc}</div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {/* Precision Selector for A100 80GB vs 40GB/L4 */}
-                <div className="pt-2 space-y-1.5">
+                {/* Qwen 2.1 Sampling Profile + VLM Status (Normal Image) */}
+                {normalImageEngine === 'qwen21' && (() => {
+                  const hasAbliteratedQwen = availableTextEncoders.some((n) =>
+                    /qwen3.*vl.*(abliterated|heretic)/i.test(n)
+                  );
+                  const hasStandardQwen = availableTextEncoders.includes(
+                    'qwen3vl_8b_int8_convrot.safetensors'
+                  );
+                  return (
+                    <div className="space-y-2">
+                      <div className="space-y-1.5">
+                        <label className="block text-xs font-bold text-amber-200">
+                          ⚡ โหมดความเร็ว vs ความละเอียด (Sampling Profile):
+                        </label>
+                        <div className="grid grid-cols-1 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSteps(8);
+                              setCfg(1.0);
+                              setTurboLoraStrength(1.0);
+                            }}
+                            className={`p-2 rounded-xl border text-left text-[11px] transition ${
+                              turboLoraStrength > 0
+                                ? 'bg-amber-500/20 border-amber-400 text-white'
+                                : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                            }`}
+                          >
+                            <div className="font-bold">⚡ Turbo 8 Steps (เร็ว ~8 วิ • CFG 1.0)</div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSteps(35);
+                              setCfg(5.0);
+                              setTurboLoraStrength(0);
+                            }}
+                            className={`p-2 rounded-xl border text-left text-[11px] transition ${
+                              turboLoraStrength === 0
+                                ? 'bg-indigo-500/20 border-indigo-400 text-white'
+                                : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                            }`}
+                          >
+                            <div className="font-bold">
+                              🎨 High Quality 35 Steps (ละเอียดตามคำสั่งสูงสุด • CFG 5.0)
+                            </div>
+                            <div className="text-[10px] text-gray-400 mt-0.5">
+                              ปิด Turbo LoRA เพื่อรายละเอียดสูงสุดและคุม Prompt ซับซ้อนได้แม่นยำ
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+
+                      {isConnected && availableTextEncoders.length > 0 && (
+                        hasAbliteratedQwen || hasStandardQwen ? (
+                          <div className="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] text-emerald-300">
+                            ✅ พร้อมใช้งาน Qwen3-VL 8B Text Encoder ({hasAbliteratedQwen ? 'Abliterated' : 'Standard'})
+                          </div>
+                        ) : null
+                      )}
+                    </div>
+                  );
+                })()}
+
+                <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-gray-200">
-                    🧠 โมเดลความละเอียดภาพ (GPU Model Selector):
+                    {normalImageEngine === 'qwen21'
+                      ? '📐 เลือกสัดส่วนและความละเอียดภาพ (Qwen-Image 2.1):'
+                      : '📐 เลือกความละเอียดภาพ (สูงสุด 4K แท้):'}
                   </label>
-                  <select
-                    value={imagePrecision}
-                    onChange={(e) => setImagePrecision(e.target.value as ImagePrecisionMode)}
-                    className="w-full rounded-xl bg-studio-900 border border-studio-800 px-3 py-2 text-xs text-white"
-                  >
-                    <option value="auto">
-                      🤖 Auto-Select ตามการ์ดจอ Colab ({is80GB ? `${activeGpuLabel} = BF16` : gpuName ? `${activeGpuLabel} = INT8` : 'BF16 / INT8'})
-                    </option>
-                    <option value="bf16_80gb">
-                      💎 บังคับ Master BF16 (40.2GB — คมชัดสูงสุดสำหรับ A100 80GB)
-                    </option>
-                    <option value="int8_fast">
-                      ⚡ บังคับ INT8 ConvRot (21GB — ประหยัด VRAM รันไวทุกการ์ดจอ)
-                    </option>
-                  </select>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {(normalImageEngine === 'qwen21'
+                      ? NSFW_QWEN21_RESOLUTIONS
+                      : IMAGE_RESOLUTIONS
+                    ).map((res, idx) => {
+                      const isSelected = width === res.w && height === res.h;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setWidth(res.w);
+                            setHeight(res.h);
+                            setAspectRatio(res.ratio);
+                          }}
+                          className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between transition ${
+                            isSelected
+                              ? 'bg-amber-500/20 border-amber-400 text-white font-bold'
+                              : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                          }`}
+                        >
+                          <span>{res.label}</span>
+                          <span className="font-mono text-[11px] text-amber-300">
+                            {res.w}×{res.h} ({res.badge})
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
+
+                {/* Precision Selector for A100 80GB vs 40GB/L4 (MiniMax 4K only) */}
+                {normalImageEngine === 'minimax_4k' && (
+                  <div className="pt-2 space-y-1.5">
+                    <label className="block text-xs font-bold text-gray-200">
+                      🧠 โมเดลความละเอียดภาพ (GPU Model Selector):
+                    </label>
+                    <select
+                      value={imagePrecision}
+                      onChange={(e) => setImagePrecision(e.target.value as ImagePrecisionMode)}
+                      className="w-full rounded-xl bg-studio-900 border border-studio-800 px-3 py-2 text-xs text-white"
+                    >
+                      <option value="auto">
+                        🤖 Auto-Select ตามการ์ดจอ Colab ({is80GB ? `${activeGpuLabel} = BF16` : gpuName ? `${activeGpuLabel} = INT8` : 'BF16 / INT8'})
+                      </option>
+                      <option value="bf16_80gb">
+                        💎 บังคับ Master BF16 (40.2GB — คมชัดสูงสุดสำหรับ A100 80GB)
+                      </option>
+                      <option value="int8_fast">
+                        ⚡ บังคับ INT8 ConvRot (21GB — ประหยัด VRAM รันไวทุกการ์ดจอ)
+                      </option>
+                    </select>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
@@ -1700,26 +2000,141 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                   <label className="block text-xs font-bold text-gray-200">
                     ⏱️ ความยาวคลิปวิดีโอ:
                   </label>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {[5, 10, 15].map((sec) => (
+                  <div className={`grid gap-1.5 ${generationStyle === 'sequential_storyboard' ? 'grid-cols-5' : 'grid-cols-3'}`}>
+                    {(generationStyle === 'sequential_storyboard'
+                      ? [5, 10, 15, 20, 30]
+                      : [5, 10, 15]
+                    ).map((sec) => (
                       <button
                         key={sec}
                         type="button"
                         onClick={() => {
                           setTotalDuration(sec);
-                          setSinglePassDuration(sec);
+                          setSinglePassDuration(Math.min(15, sec));
                         }}
                         className={`py-2 rounded-xl border text-xs font-semibold transition ${
                           totalDuration === sec
-                            ? 'bg-indigo-600/30 border-indigo-400 text-white'
-                            : 'bg-studio-900 border-studio-800 text-gray-300'
+                            ? 'bg-indigo-600/30 border-indigo-400 text-white shadow-sm'
+                            : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
                         }`}
                       >
-                        {sec} วินาที
+                        {sec} วิ
                       </button>
                     ))}
                   </div>
                 </div>
+
+                {/* Continuous Long Video Mode Selector (Shown whenever duration > 5s) */}
+                {totalDuration > 5 && (
+                  <div className="space-y-1.5 pt-1">
+                    <label className="block text-xs font-bold text-indigo-300">
+                      🎬 วิธีสร้างคลิปยาว {totalDuration} วินาทีให้ต่อเนื่องเป็นคลิปเดียว:
+                    </label>
+                    <div className="space-y-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGenerationStyle('single_pass_take');
+                          const clamped = Math.min(15, totalDuration);
+                          setTotalDuration(clamped);
+                          setSinglePassDuration(clamped);
+                        }}
+                        className={`w-full p-2.5 rounded-xl border text-left transition ${
+                          generationStyle === 'single_pass_take'
+                            ? 'bg-emerald-500/15 border-emerald-400 text-white shadow'
+                            : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                        }`}
+                      >
+                        <div className="text-xs font-bold flex items-center justify-between gap-2">
+                          <span>🔥 เจนรวดเดียว 1 คลิปต่อเนื่อง (Single-Pass)</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500 text-black font-bold shrink-0">
+                            แนะนำ
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-gray-400 mt-0.5 leading-relaxed">
+                          สร้างคลิปเดียวต่อเนื่อง {Math.min(15, totalDuration)}s ({Math.min(15, totalDuration) === 15 ? '362' : '243'} เฟรม) ไม่มีรอยต่อ ภาพและเสียงไหลลื่นตลอดคลิป (เหมาะกับ A100 40GB/80GB)
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setGenerationStyle('sequential_storyboard')}
+                        className={`w-full p-2.5 rounded-xl border text-left transition ${
+                          generationStyle === 'sequential_storyboard'
+                            ? 'bg-indigo-500/20 border-indigo-400 text-white shadow'
+                            : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                        }`}
+                      >
+                        <div className="text-xs font-bold flex items-center justify-between gap-2">
+                          <span>🔗 ต่อเฟรมสุดท้าย + รวมคลิปอัตโนมัติ (5s × {Math.floor(totalDuration / 5)})</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/30 text-indigo-200 shrink-0">
+                            ประหยัด VRAM
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-gray-400 mt-0.5 leading-relaxed">
+                          ดึงเฟรมสุดท้ายของแต่ละช็อตมาเจนต่อทีละ 5s แล้วใช้ FFmpeg รวมเป็นคลิปเดียว {totalDuration}s อัตโนมัติ (เขียนคำเชื่อม &quot;จากนั้น / แล้ว&quot; หรือ &quot;1. ... 2. ...&quot; เพื่อแบ่งเหตุการณ์ได้)
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Multi-Image Count Selector (1, 2, 3, 4 images per 1 prompt for culling) */}
+            {isImageTask && (
+              <div className="pt-2 border-t border-studio-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-200 flex items-center space-x-1.5">
+                    <Layers
+                      className={`w-3.5 h-3.5 ${
+                        taskMode === 'nsfw_image' ? 'text-rose-400' : 'text-amber-400'
+                      }`}
+                    />
+                    <span>จำนวนรูปที่สร้างต่อ 1 คำสั่ง:</span>
+                  </label>
+                  <span
+                    className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                      imageBatchCount > 1
+                        ? taskMode === 'nsfw_image'
+                          ? 'bg-rose-500/20 text-rose-200 border-rose-500/40'
+                          : 'bg-amber-500/20 text-amber-200 border-amber-500/40'
+                        : 'bg-studio-900 text-gray-400 border-studio-800'
+                    }`}
+                  >
+                    {imageBatchCount} รูป
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[1, 2, 3, 4].map((count) => {
+                    const active = imageBatchCount === count;
+                    return (
+                      <button
+                        key={count}
+                        type="button"
+                        onClick={() => setImageBatchCount(count)}
+                        className={`py-2 px-1 rounded-xl border text-xs font-bold transition flex flex-col items-center justify-center ${
+                          active
+                            ? taskMode === 'nsfw_image'
+                              ? 'bg-rose-500/25 border-rose-400 text-white shadow'
+                              : 'bg-amber-500/25 border-amber-400 text-white shadow'
+                            : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200 hover:border-studio-700'
+                        }`}
+                      >
+                        <span>{count} รูป</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <p className="text-[11px] text-gray-400 leading-relaxed">
+                  {imageBatchCount === 1
+                    ? 'สร้างครั้งละ 1 รูป (หากอยากสร้างหลายแบบไว้คัดเลือกเอง กดเลือก 2, 3 หรือ 4 รูป)'
+                    : `✨ สร้างทีเดียว ${imageBatchCount} รูป (${
+                        randomizeSeed ? 'สุ่ม Seed ต่างกันทุกรูป' : `เรียง Seed ${seed}–${seed + imageBatchCount - 1}`
+                      }) แล้วเปรียบเทียบคัดเก็บ/ลบทิ้งได้ทันทีในแกลเลอรี`}
+                </p>
               </div>
             )}
 
@@ -1752,7 +2167,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       className="w-16 bg-studio-950 border border-studio-700 rounded px-2 py-1 text-right text-white"
                     />
                   </div>
-                  {taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored' && (
+                  {isUsingQwenImage && (
                     <>
                       <div className="flex items-center justify-between">
                         <span className="text-gray-400">CFG Scale (1.0 = Turbo):</span>
@@ -1823,7 +2238,11 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       ? '🔞 Qwen-Image 2.1 Uncensored'
                       : '🔞 MiniMax 4K + MysticXXX'
                     : taskMode === 'image_gen'
-                    ? mode === 'i2i'
+                    ? normalImageEngine === 'qwen21'
+                      ? mode === 'i2i'
+                        ? '✨ แก้ไขภาพ Qwen 2.1 (I2I)'
+                        : '✨ สร้างภาพ Qwen-Image 2.1 (T2I)'
+                      : mode === 'i2i'
                       ? '🪄 แก้ไขภาพ 4K (I2I)'
                       : '🖼️ สร้างภาพนิ่ง 4K (T2I)'
                     : `🎬 วิดีโอ (${mode.toUpperCase()})`}
@@ -1832,24 +2251,51 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               <div className="flex justify-between">
                 <span className="text-gray-400">ความละเอียด:</span>
                 <span className="font-mono text-indigo-300">
-                  {width}×{height} (
-                  {taskMode === 'image_gen' ||
-                  (taskMode === 'nsfw_image' && nsfwImageEngine === 'minimax_4k_nsfw')
-                    ? '6 Steps'
-                    : `${steps} Steps`}
-                  )
+                  {width}×{height} ({isUsingMiniMaxImage ? '6 Steps' : `${steps} Steps`})
                 </span>
               </div>
+              {isImageTask && (
+                <div className="flex justify-between">
+                  <span className="text-gray-400">จำนวนภาพ:</span>
+                  <span className="font-bold text-amber-300">
+                    {imageBatchCount} รูป {imageBatchCount > 1 ? '(ชุดคัดเลือก)' : ''}
+                  </span>
+                </div>
+              )}
+              {!isImageTask && (
+                <div className="flex justify-between">
+                  <span className="text-gray-400">ความยาว & โหมด:</span>
+                  <span className="font-bold text-emerald-300">
+                    {totalDuration <= 5
+                      ? '5 วินาที (124 เฟรม)'
+                      : generationStyle === 'single_pass_take'
+                      ? `${singlePassDuration}s คลิปเดียวต่อเนื่อง (${singlePassDuration === 15 ? '362' : '243'} เฟรม)`
+                      : `${totalDuration}s (ต่อเฟรมสุดท้าย ${Math.floor(totalDuration / 5)} ช็อต → รวมอัตโนมัติ)`}
+                  </span>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span className="text-gray-400">เวลาเรนเดอร์บน {activeGpuLabel}:</span>
                 <span className="text-emerald-400 font-semibold">
-                  {taskMode === 'nsfw_image' && nsfwImageEngine === 'qwen21_uncensored'
+                  {isUsingQwenImage
                     ? turboLoraStrength > 0
-                      ? '~6 – 8 วินาที / ภาพ'
+                      ? imageBatchCount > 1
+                        ? `~${6 * imageBatchCount}–${8 * imageBatchCount} วินาที (${imageBatchCount} รูป)`
+                        : '~6 – 8 วินาที / ภาพ'
+                      : imageBatchCount > 1
+                      ? `~${((30 * imageBatchCount) / 60).toFixed(1)}–${((45 * imageBatchCount) / 60).toFixed(1)} นาที (${imageBatchCount} รูป)`
                       : '~30 – 45 วินาที / ภาพ (CFG 5.0)'
                     : isImageTask
-                    ? '~5 – 8 วินาที / ภาพ'
-                    : '~45 – 60 วินาที / คลิป'}
+                    ? imageBatchCount > 1
+                      ? `~${5 * imageBatchCount}–${8 * imageBatchCount} วินาที (${imageBatchCount} รูป)`
+                      : '~5 – 8 วินาที / ภาพ'
+                    : totalDuration <= 5
+                    ? '~45 – 60 วินาที / คลิป'
+                    : generationStyle === 'single_pass_take'
+                    ? singlePassDuration === 15
+                      ? '~2.5 – 3.5 นาที (1 คลิป 15s)'
+                      : '~1.5 – 2.2 นาที (1 คลิป 10s)'
+                    : `~${Math.floor(totalDuration / 5)} – ${Math.ceil((totalDuration / 5) * 1.2)} นาที (${Math.floor(totalDuration / 5)} ช็อต + รวมคลิป)`}
                 </span>
               </div>
             </div>
@@ -1872,9 +2318,17 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                     <Play className="w-4 h-4 fill-current" />
                     <span>
                       {taskMode === 'nsfw_image'
-                        ? '🔞 สร้างภาพ NSFW ทันที (Render Now)'
+                        ? imageBatchCount > 1
+                          ? `🔞 สร้างภาพ NSFW ทันที (${imageBatchCount} รูป)`
+                          : '🔞 สร้างภาพ NSFW ทันที (Render Now)'
                         : taskMode === 'image_gen'
-                        ? '🚀 สร้างภาพ 4K ทันที (Render Now)'
+                        ? normalImageEngine === 'qwen21'
+                          ? imageBatchCount > 1
+                            ? `✨ สร้างภาพ Qwen 2.1 ทันที (${imageBatchCount} รูป)`
+                            : '✨ สร้างภาพ Qwen 2.1 ทันที (Render Now)'
+                          : imageBatchCount > 1
+                          ? `🚀 สร้างภาพ 4K ทันที (${imageBatchCount} รูป)`
+                          : '🚀 สร้างภาพ 4K ทันที (Render Now)'
                         : '🚀 สร้างวิดีโอทันที (Render Now)'}
                     </span>
                   </>
@@ -1894,7 +2348,11 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 <Plus className="w-4 h-4 text-emerald-400" />
                 <span>
                   {!isConnected
-                    ? '💾 เก็บเข้าคิวรอเรนเดอร์ A100 (บันทึกถาวรข้ามเครื่อง)'
+                    ? isImageTask && imageBatchCount > 1
+                      ? `💾 เก็บเข้าคิวรอเรนเดอร์ (+${imageBatchCount} รูป)`
+                      : '💾 เก็บเข้าคิวรอเรนเดอร์ A100 (บันทึกถาวรข้ามเครื่อง)'
+                    : isImageTask && imageBatchCount > 1
+                    ? `เก็บเข้าคิว Batch (+${imageBatchCount} รูป)`
                     : 'เก็บเข้าคิว Batch (เตรียมไว้รันพร้อมกัน)'}
                 </span>
               </button>

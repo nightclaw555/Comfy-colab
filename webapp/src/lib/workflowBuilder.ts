@@ -10,6 +10,9 @@ export function buildComfyPrompt(config: PromptConfig): Record<string, any> {
     return buildQwen21UncensoredWorkflow(config);
   }
   if (mode === 'image_gen' || config.mode === 't2i' || config.mode === 'i2i') {
+    if (config.normalImageEngine === 'qwen21') {
+      return buildQwen21UncensoredWorkflow(config);
+    }
     return buildImageGenWorkflow(config, false);
   }
   if (mode === 'nsfw_motion') {
@@ -852,7 +855,10 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
     "16": {
       "class_type": "SaveImage",
       "inputs": {
-        "filename_prefix": "image/NSFW_Qwen21_Uncensored",
+        "filename_prefix":
+          config.taskMode === 'nsfw_image'
+            ? "image/NSFW_Qwen21_Uncensored"
+            : "image/Qwen21_Image",
         "images": ["15", 0]
       }
     }

@@ -4,6 +4,7 @@ export type ExtensionStrategy = 'last_frame' | 'multi_angle' | 'storyboard';
 export type GenerationStyle = 'sequential_storyboard' | 'single_pass_take';
 export type ModelEngine = TaskMode | 'minimax' | 'wan22' | 'wan21'; // Backward compatibility
 export type ImagePrecisionMode = 'auto' | 'bf16_80gb' | 'int8_fast';
+export type NormalImageEngine = 'minimax_4k' | 'qwen21';
 export type NsfwImageEngine = 'qwen21_uncensored' | 'minimax_4k_nsfw';
 export type QwenReferenceMode = 'vision_ref' | 'pixel_edit';
 
@@ -13,6 +14,7 @@ export interface PromptConfig {
   mode: GenerationMode;
   generationStyle?: GenerationStyle;
   imagePrecision?: ImagePrecisionMode;
+  normalImageEngine?: NormalImageEngine;
   nsfwImageEngine?: NsfwImageEngine;
   qwenRefMode?: QwenReferenceMode;
   qwenClipName?: string;
@@ -48,6 +50,11 @@ export interface PromptConfig {
   masterAnchorImageFilename?: string;
   masterAnchorImageBase64?: string;
   lockMasterCharacter?: boolean;
+
+  // Multi-image variation batch from 1 prompt (e.g. 1, 2, 3, 4 images for culling)
+  batchGroupId?: string;
+  variationIndex?: number;
+  variationTotal?: number;
 }
 
 export type QueueItemStatus = 'pending' | 'uploading' | 'queued' | 'rendering' | 'completed' | 'failed';
@@ -63,6 +70,7 @@ export interface QueueItem {
   outputVideoUrl?: string;
   outputFilename?: string;
   durationSeconds?: number;
+  usedSeed?: number;
 }
 
 export interface GpuStats {

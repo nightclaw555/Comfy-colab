@@ -59,14 +59,18 @@ export const BatchQueuePanel: React.FC<BatchQueuePanelProps> = ({
   const pendingItems = queue.filter((i) => i.status === 'pending');
   const pendingCount = pendingItems.length;
 
-  // Estimate total time: ~8 seconds per 4K/NSFW image, ~55 seconds per video
+  // Estimate total time: ~8s per image, ~55s per 5s video, ~110s per 10s video, ~170s per 15s video
   const estimatedSeconds = pendingItems.reduce((acc, item) => {
     const isImg =
       item.config.taskMode === 'image_gen' ||
       item.config.taskMode === 'nsfw_image' ||
       item.config.mode === 't2i' ||
       item.config.mode === 'i2i';
-    return acc + (isImg ? 8 : 55);
+    if (isImg) return acc + 8;
+    const frames = item.config.frames || 124;
+    if (frames > 300) return acc + 170;
+    if (frames > 200) return acc + 110;
+    return acc + 55;
   }, 0);
 
   const [showLogsModal, setShowLogsModal] = useState(false);
@@ -299,13 +303,36 @@ export const BatchQueuePanel: React.FC<BatchQueuePanelProps> = ({
                         {isNsfwImageJob
                           ? '🔞 รูปภาพ NSFW'
                           : isImageJob
-                          ? '🖼️ รูปภาพ 4K'
+                          ? item.config.normalImageEngine === 'qwen21'
+                            ? '✨ รูปภาพ Qwen 2.1'
+                            : '🖼️ รูปภาพ 4K'
                           : item.config.taskMode === 'tiktok'
                           ? '📱 TikTok Ad'
                           : item.config.taskMode === 'nsfw_motion'
                           ? '💃 Motion Mimic'
                           : '🎵 Music Video'}
                       </span>
+                      {item.config.variationIndex &&
+                        item.config.variationTotal &&
+                        item.config.variationTotal > 1 && (
+                          <span className="px-1.5 py-0.2 rounded font-bold bg-indigo-500/20 text-indigo-200 border border-indigo-500/30">
+                            ภาพ {item.config.variationIndex}/{item.config.variationTotal}
+                          </span>
+                        )}
+                      {item.config.storyGroupId &&
+                        item.config.currentSegmentIndex &&
+                        item.config.segmentCount && (
+                          <span className="px-1.5 py-0.2 rounded font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-500/30">
+                            🔗 ช็อต {item.config.currentSegmentIndex}/{item.config.segmentCount}
+                          </span>
+                        )}
+                      {!isImageJob &&
+                        !item.config.storyGroupId &&
+                        (item.config.totalDurationSeconds || 0) > 5 && (
+                          <span className="px-1.5 py-0.2 rounded font-bold bg-emerald-500/20 text-emerald-200 border border-emerald-500/30">
+                            🎬 {item.config.totalDurationSeconds}s คลิปเดียว
+                          </span>
+                        )}
                       <span>•</span>
                       <span>
                         {item.config.width}×{item.config.height}

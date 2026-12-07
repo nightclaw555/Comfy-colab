@@ -88,6 +88,8 @@ export default function StudioDashboard() {
 
   const isProcessingRef = useRef(isProcessing);
   isProcessingRef.current = isProcessing;
+  const queueRef = useRef(queue);
+  queueRef.current = queue;
   const soundAlertRef = useRef(soundAlertEnabled);
   soundAlertRef.current = soundAlertEnabled;
   const prevOnlineRef = useRef<{ initialized: boolean; comfy: boolean; colabLlm: boolean }>({
@@ -493,20 +495,45 @@ export default function StudioDashboard() {
     }
   };
 
-  const handleAddToQueue = (config: PromptConfig, autoStart: boolean = false) => {
-    const newItem: QueueItem = {
-      id: `job_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      createdAt: Date.now(),
-      config,
-      status: 'pending',
-    };
+  const handleAddToQueue = (
+    configOrList: PromptConfig | PromptConfig[],
+    autoStart: boolean = false
+  ) => {
+    const configs = Array.isArray(configOrList) ? configOrList : [configOrList];
+    if (configs.length === 0) return;
 
-    setQueue((prev) => [...prev, newItem]);
-    showNotification(`Job added to queue! Mode: ${config.mode.toUpperCase()}`, 'info');
+    const now = Date.now();
+    const newItems: QueueItem[] = configs.map((cfg, idx) => ({
+      id: `job_${now}_${idx}_${Math.random().toString(36).substring(2, 7)}`,
+      createdAt: now + idx,
+      config: cfg,
+      status: 'pending',
+    }));
+
+    const nextQueue = [...queueRef.current, ...newItems];
+    setQueue(nextQueue);
+
+    if (newItems.length > 1) {
+      const isBatchImg =
+        configs[0].taskMode === 'image_gen' ||
+        configs[0].taskMode === 'nsfw_image' ||
+        configs[0].mode === 't2i' ||
+        configs[0].mode === 'i2i';
+      showNotification(
+        isBatchImg
+          ? `เพิ่มชุดสร้างภาพ ${newItems.length} รูปจาก 1 คำสั่งเข้าคิวแล้ว! (${
+              autoStart ? 'กำลังเริ่มสร้างทันที' : 'พร้อมรันในคิว Batch'
+            })`
+          : `เพิ่มงานจำนวน ${newItems.length} ช็อตเข้าคิวแล้ว!`,
+        'info'
+      );
+    } else {
+      showNotification(`Job added to queue! Mode: ${configs[0].mode.toUpperCase()}`, 'info');
+    }
 
     if (autoStart) {
       setTimeout(() => {
-        executeBatchQueue([...queue, newItem]);
+        executeBatchQueue(nextQueue);
       }, 100);
     }
   };
@@ -672,12 +699,19 @@ export default function StudioDashboard() {
     let workingQueue = [...currentQueue];
     let anySuccess = false;
     let anyFailed = false;
+    const uploadedImageCache = new Map<string, string>();
+    const uploadedVideoCache = new Map<string, string>();
 
     for (let i = 0; i < workingQueue.length; i++) {
       const item = workingQueue[i];
       if (item.status !== 'pending') continue;
 
       const startTime = Date.now();
+      const isImageJob =
+        item.config.taskMode === 'image_gen' ||
+        item.config.taskMode === 'nsfw_image' ||
+        item.config.mode === 't2i' ||
+        item.config.mode === 'i2i';
 
       setQueue((prev) =>
         prev.map((q) => (q.id === item.id ? { ...q, status: 'rendering', error: undefined } : q))
@@ -692,40 +726,55 @@ export default function StudioDashboard() {
           throw new Error('ไม่พบรูปภาพต้นแบบ กรุณาอัปโหลดรูปภาพอ้างอิง หรือสลับไปใช้โหมดสร้างใหม่จากข้อความ (Text-to-Image / Text-to-Video) ครับ');
         }
 
-        // Auto-upload reference image if present (works on both Local PC & Google Colab)
+        // Auto-upload reference image if present (reuses uploaded filename within same batch so ComfyUI keeps LoadImage + conditioning cached)
         if (item.config.inputImageBase64) {
-          setQueue((prev) =>
-            prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading' } : q))
-          );
+          const imgKey = `${item.config.batchGroupId || 'single'}:${item.config.inputImageBase64.length}:${item.config.inputImageBase64.slice(0, 64)}:${item.config.inputImageBase64.slice(-64)}`;
+          const cachedName = uploadedImageCache.get(imgKey);
+          if (cachedName) {
+            uploadedImageFilename = cachedName;
+          } else {
+            setQueue((prev) =>
+              prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading' } : q))
+            );
 
-          const res = await fetch(item.config.inputImageBase64);
-          const blob = await res.blob();
-          const origName = item.config.inputImageFilename || 'input.png';
-          const ext = origName.split('.').pop()?.toLowerCase() || 'png';
-          const file = new File([blob], `input_${item.id}.${ext}`, { type: blob.type || 'image/png' });
-          uploadedImageFilename = await ComfyApiClient.uploadMedia(connection.comfyUrl, file);
+            const res = await fetch(item.config.inputImageBase64);
+            const blob = await res.blob();
+            const origName = item.config.inputImageFilename || 'input.png';
+            const ext = origName.split('.').pop()?.toLowerCase() || 'png';
+            const file = new File([blob], `input_${item.id}.${ext}`, { type: blob.type || 'image/png' });
+            uploadedImageFilename = await ComfyApiClient.uploadMedia(connection.comfyUrl, file);
+            uploadedImageCache.set(imgKey, uploadedImageFilename);
+          }
         }
 
         // Auto-upload reference video if present (works on both Local PC & Google Colab)
         if (item.config.referenceVideoBase64) {
-          setQueue((prev) =>
-            prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading' } : q))
-          );
+          const vidKey = `${item.config.batchGroupId || 'single'}:${item.config.referenceVideoBase64.length}:${item.config.referenceVideoBase64.slice(0, 64)}`;
+          const cachedVid = uploadedVideoCache.get(vidKey);
+          if (cachedVid) {
+            uploadedVideoFilename = cachedVid;
+          } else {
+            setQueue((prev) =>
+              prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading' } : q))
+            );
 
-          const res = await fetch(item.config.referenceVideoBase64);
-          const blob = await res.blob();
-          const origName = item.config.referenceVideoFilename || 'ref_motion.mp4';
-          const ext = origName.split('.').pop()?.toLowerCase() || 'mp4';
-          const file = new File([blob], `ref_motion_${item.id}.${ext}`, { type: blob.type || 'video/mp4' });
-          uploadedVideoFilename = await ComfyApiClient.uploadMedia(connection.comfyUrl, file);
+            const res = await fetch(item.config.referenceVideoBase64);
+            const blob = await res.blob();
+            const origName = item.config.referenceVideoFilename || 'ref_motion.mp4';
+            const ext = origName.split('.').pop()?.toLowerCase() || 'mp4';
+            const file = new File([blob], `ref_motion_${item.id}.${ext}`, { type: blob.type || 'video/mp4' });
+            uploadedVideoFilename = await ComfyApiClient.uploadMedia(connection.comfyUrl, file);
+            uploadedVideoCache.set(vidKey, uploadedVideoFilename);
+          }
         }
 
         let qwenClipName = item.config.qwenClipName;
-        if (
-          !qwenClipName &&
-          item.config.taskMode === 'nsfw_image' &&
-          item.config.nsfwImageEngine !== 'minimax_4k_nsfw'
-        ) {
+        const usesQwenImage =
+          (item.config.taskMode === 'nsfw_image' &&
+            item.config.nsfwImageEngine !== 'minimax_4k_nsfw') ||
+          (item.config.taskMode === 'image_gen' &&
+            item.config.normalImageEngine === 'qwen21');
+        if (!qwenClipName && usesQwenImage) {
           let encoders = connection.availableTextEncoders;
           if (!encoders || encoders.length === 0) {
             encoders = await ComfyApiClient.getAvailableTextEncoders(connection.comfyUrl);
@@ -733,8 +782,14 @@ export default function StudioDashboard() {
           qwenClipName = resolveQwenClipName(encoders);
         }
 
-        const finalConfig = {
+        const resolvedSeed = item.config.randomizeSeed
+          ? Math.floor(Math.random() * 9007199254740991)
+          : (item.config.seed || 42);
+
+        const finalConfig: PromptConfig = {
           ...item.config,
+          seed: resolvedSeed,
+          randomizeSeed: false,
           qwenClipName,
           inputImageFilename: uploadedImageFilename,
           referenceVideoFilename: uploadedVideoFilename,
@@ -758,15 +813,16 @@ export default function StudioDashboard() {
           throw new Error('ComfyUI did not return a valid prompt_id: ' + JSON.stringify(promptRes));
         }
 
-        // Poll history until done (max 10 minutes)
+        // Poll history until done (15 min for 10s/15s Single-Pass videos, 10 min otherwise)
         let isDone = false;
         let pollCount = 0;
+        const maxPolls = !isImageJob && (item.config.frames || 124) > 200 ? 225 : 150;
         let outputVideoUrl = '';
         let outputFilename = '';
         let outputSubfolder = '';
         let outputType = 'output';
 
-        while (!isDone && pollCount < 150) {
+        while (!isDone && pollCount < maxPolls) {
           await new Promise((r) => setTimeout(r, 4000));
           pollCount++;
 
@@ -852,9 +908,16 @@ export default function StudioDashboard() {
         const durationSeconds = Math.round((Date.now() - startTime) / 1000);
 
         if (isDone && outputVideoUrl) {
-          // ดึงไฟล์วิดีโอมาเซฟลงเครื่อง Local (`outputs/`) และสั่ง Browser Auto-Download ทันที
-          // เพื่อให้ไฟล์ปลอดภัยในเครื่อง 100% ก่อนที่ระบบจะสั่งตัด Colab A100!
-          showNotification(`กำลังดาวน์โหลดวิดีโอ ${outputFilename} เก็บลงเครื่องอัตโนมัติ...`, 'info');
+          const batchSuffix =
+            item.config.variationIndex && item.config.variationTotal && item.config.variationTotal > 1
+              ? ` (ภาพ ${item.config.variationIndex}/${item.config.variationTotal})`
+              : '';
+          showNotification(
+            isImageJob
+              ? `กำลังบันทึกรูปภาพ ${outputFilename}${batchSuffix}...`
+              : `กำลังดาวน์โหลดวิดีโอ ${outputFilename} เก็บลงเครื่องอัตโนมัติ...`,
+            'info'
+          );
           const savedResult = await ComfyApiClient.saveVideoToLocalAndBrowser(
             connection.comfyUrl,
             outputFilename,
@@ -868,19 +931,34 @@ export default function StudioDashboard() {
               steps: item.config.steps,
               mode: item.config.mode,
               taskMode: item.config.taskMode,
+              seed: resolvedSeed,
+              batchGroupId: item.config.batchGroupId,
+              variationIndex: item.config.variationIndex,
+              variationTotal: item.config.variationTotal,
             }
           );
 
           anySuccess = true;
+          const completedUrl = savedResult.finalVideoUrl || outputVideoUrl;
+          workingQueue[i] = {
+            ...workingQueue[i],
+            status: 'completed',
+            outputVideoUrl: completedUrl,
+            outputFilename,
+            durationSeconds,
+            usedSeed: resolvedSeed,
+          };
+
           setQueue((prev) =>
             prev.map((q) =>
               q.id === item.id
                 ? {
                     ...q,
                     status: 'completed',
-                    outputVideoUrl: savedResult.finalVideoUrl || outputVideoUrl,
+                    outputVideoUrl: completedUrl,
                     outputFilename,
                     durationSeconds,
+                    usedSeed: resolvedSeed,
                   }
                 : q
             )
@@ -888,16 +966,40 @@ export default function StudioDashboard() {
 
           // จัดการกรณี Multi-Shot Sequential Extension (5s + 5s + 5s...)
           if (item.config.storyGroupId) {
-            // 1. ถ้าเป็นกลยุทธ์ Last Frame Chaining: สกัดเฟรมสุดท้ายเพื่อส่งให้ช็อตถัดไป
-            if (item.config.extensionStrategy === 'last_frame' && connection.sidecarUrl && outputFilename) {
-              try {
-                showNotification(`📸 ดึงเฟรมสุดท้ายของช็อต ${item.config.currentSegmentIndex} เพื่อใช้เป็น First Frame ของช็อตถัดไป...`, 'info');
-                const frameRes = await ComfyApiClient.extractLastFrame(connection.sidecarUrl, outputFilename);
-                if (frameRes && frameRes.input_filename) {
-                  const nextIndex = i + 1;
-                  if (nextIndex < workingQueue.length && workingQueue[nextIndex].config.storyGroupId === item.config.storyGroupId) {
-                    workingQueue[nextIndex].config.inputImageFilename = frameRes.input_filename;
-                    workingQueue[nextIndex].config.mode = 'i2v';
+            const nextIndex = i + 1;
+            const hasNextShotInStory =
+              nextIndex < workingQueue.length &&
+              workingQueue[nextIndex].config.storyGroupId === item.config.storyGroupId;
+
+            // 1. ถ้าเป็นกลยุทธ์ Last Frame Chaining และยังมีช็อตถัดไป: สกัดเฟรมสุดท้ายเพื่อส่งให้ช็อตถัดไป
+            if (hasNextShotInStory && item.config.extensionStrategy === 'last_frame' && outputFilename) {
+              if (!connection.sidecarUrl) {
+                showNotification(
+                  `⚠️ Sidecar ไม่ได้เชื่อมต่อ จึงไม่สามารถดึงเฟรมสุดท้ายของช็อต ${item.config.currentSegmentIndex} ได้`,
+                  'warn'
+                );
+              } else {
+                try {
+                  showNotification(
+                    `📸 ดึงเฟรมสุดท้ายของช็อต ${item.config.currentSegmentIndex}/${item.config.segmentCount} เพื่อใช้เป็นเฟรมแรกของช็อตถัดไป...`,
+                    'info'
+                  );
+                  const frameRes = await ComfyApiClient.extractLastFrame(
+                    connection.sidecarUrl,
+                    outputFilename
+                  );
+                  if (frameRes && frameRes.input_filename) {
+                    // CRITICAL: Clear inputImageBase64 so the next shot uses the extracted last frame
+                    // instead of re-uploading the original Shot 1 reference image!
+                    workingQueue[nextIndex] = {
+                      ...workingQueue[nextIndex],
+                      config: {
+                        ...workingQueue[nextIndex].config,
+                        inputImageBase64: undefined,
+                        inputImageFilename: frameRes.input_filename,
+                        mode: 'i2v',
+                      },
+                    };
                     setQueue((prev) =>
                       prev.map((q) =>
                         q.id === workingQueue[nextIndex].id
@@ -905,6 +1007,7 @@ export default function StudioDashboard() {
                               ...q,
                               config: {
                                 ...q.config,
+                                inputImageBase64: undefined,
                                 inputImageFilename: frameRes.input_filename,
                                 mode: 'i2v',
                               },
@@ -913,9 +1016,13 @@ export default function StudioDashboard() {
                       )
                     );
                   }
+                } catch (frameErr: any) {
+                  console.warn('Could not extract last frame:', frameErr);
+                  showNotification(
+                    `⚠️ ดึงเฟรมสุดท้ายของช็อต ${item.config.currentSegmentIndex} ไม่สำเร็จ: ${frameErr?.message || 'Unknown error'}`,
+                    'warn'
+                  );
                 }
-              } catch (frameErr) {
-                console.warn('Could not extract last frame:', frameErr);
               }
             }
 
@@ -923,40 +1030,86 @@ export default function StudioDashboard() {
             const isLastInStory = item.config.currentSegmentIndex === item.config.segmentCount;
             if (isLastInStory && connection.sidecarUrl) {
               try {
-                showNotification(`🎬 ครบทั้ง ${item.config.segmentCount} ช็อตแล้ว! กำลังรวมเป็นคลิป ${item.config.totalDurationSeconds}s อัตโนมัติ...`, 'info');
-                const priorStoryFilenames = workingQueue
-                  .filter((q) => q.config.storyGroupId === item.config.storyGroupId && q.id !== item.id)
-                  .map((q) => q.outputFilename)
-                  .filter(Boolean) as string[];
-                const allStoryFilenames = [...priorStoryFilenames, outputFilename];
+                const storyFilenames = workingQueue
+                  .filter(
+                    (q) =>
+                      q.config.storyGroupId === item.config.storyGroupId &&
+                      q.status === 'completed' &&
+                      Boolean(q.outputFilename)
+                  )
+                  .sort(
+                    (a, b) =>
+                      (a.config.currentSegmentIndex || 0) - (b.config.currentSegmentIndex || 0)
+                  )
+                  .map((q) => q.outputFilename as string);
 
-                if (allStoryFilenames.length >= 2) {
+                if (storyFilenames.length >= 2) {
+                  showNotification(
+                    `🎬 ครบทั้ง ${storyFilenames.length} ช็อตแล้ว! กำลังรวมเป็นคลิปเดียว ${item.config.totalDurationSeconds}s อัตโนมัติ...`,
+                    'info'
+                  );
                   const mergeRes = await ComfyApiClient.mergeVideos(
                     connection.sidecarUrl,
-                    allStoryFilenames,
+                    storyFilenames,
                     undefined,
                     `story_${item.config.totalDurationSeconds}s_${Date.now()}.mp4`
                   );
                   if (mergeRes && mergeRes.success) {
-                    showNotification(`🎉 ผสานคลิป ${item.config.totalDurationSeconds} วินาทีสมบูรณ์แบบเรียบร้อย!`, 'info');
-                    await ComfyApiClient.saveVideoToLocalAndBrowser(
+                    const mergedSaved = await ComfyApiClient.saveVideoToLocalAndBrowser(
                       connection.comfyUrl,
                       mergeRes.filename,
                       '',
-                      'output'
+                      'output',
+                      {
+                        prompt: item.config.positivePrompt,
+                        originalThaiPrompt: item.config.originalThaiPrompt,
+                        width: item.config.width,
+                        height: item.config.height,
+                        steps: item.config.steps,
+                        mode: item.config.mode,
+                        taskMode: item.config.taskMode,
+                      }
+                    );
+                    const mergedMasterItem: QueueItem = {
+                      id: `merged_${item.config.storyGroupId}_${Date.now()}`,
+                      createdAt: Date.now(),
+                      status: 'completed',
+                      outputFilename: mergeRes.filename,
+                      outputVideoUrl:
+                        mergedSaved.finalVideoUrl ||
+                        ComfyApiClient.getMediaUrl(connection.comfyUrl, mergeRes.filename, '', 'output'),
+                      config: {
+                        ...item.config,
+                        storyGroupId: undefined,
+                        currentSegmentIndex: undefined,
+                        segmentCount: undefined,
+                        generationStyle: 'single_pass_take',
+                        originalThaiPrompt: `[คลิปรวมต่อเนื่อง ${item.config.totalDurationSeconds}s] ${
+                          item.config.originalThaiPrompt || item.config.positivePrompt
+                        }`,
+                      },
+                    };
+                    setQueue((prev) => [...prev, mergedMasterItem]);
+                    showNotification(
+                      `🎉 รวมคลิปต่อเนื่อง ${item.config.totalDurationSeconds} วินาทีเรียบร้อย! พร้อมดูในแกลเลอรีแล้วครับ`,
+                      'success'
                     );
                   }
                 }
-              } catch (mergeErr) {
+              } catch (mergeErr: any) {
                 console.warn('Auto merge story failed:', mergeErr);
+                showNotification(
+                  `⚠️ รวมคลิปอัตโนมัติไม่สำเร็จ (คุณสามารถกดปุ่ม "รวมคลิปวิดีโอ" ในแกลเลอรีแทนได้): ${mergeErr?.message || ''}`,
+                  'warn'
+                );
               }
             }
           }
 
-          // พัก 3 วินาทีระหว่างคลิป เพื่อให้ PyTorch เคลียร์ Activation Cache คืนแรมการ์ดจออย่างสมบูรณ์
-          await new Promise((r) => setTimeout(r, 3000));
+          // พักสั้นๆ ระหว่างงานเพื่อให้ PyTorch เคลียร์ Activation Cache คืนแรมการ์ดจอ
+          await new Promise((r) => setTimeout(r, isImageJob ? 800 : 3000));
         } else {
-          throw new Error('Timed out waiting for video render from ComfyUI');
+          throw new Error('Timed out waiting for render from ComfyUI');
         }
       } catch (err: any) {
         console.error('Queue execution failed for item:', item.id, err);
@@ -1026,7 +1179,7 @@ export default function StudioDashboard() {
         console.error('Auto shutdown failed:', e);
       }
     } else if (anySuccess) {
-      showNotification('Video generated successfully!', 'success');
+      showNotification('สร้างผลงานเสร็จสมบูรณ์แล้ว! พร้อมคัดเลือกในแกลเลอรีครับ', 'success');
     }
   };
 
@@ -1145,6 +1298,7 @@ export default function StudioDashboard() {
           <div className="lg:col-span-8">
             <VideoGallery
               completedItems={completedVideos}
+              queueItems={queue}
               sidecarUrl={connection.sidecarUrl}
               onClearQueueHistory={() => setQueue((prev) => prev.filter((item) => item.status !== 'completed'))}
               onDeleteQueueItem={(id, filename) =>
@@ -1154,6 +1308,17 @@ export default function StudioDashboard() {
                   )
                 )
               }
+              onDeleteQueueItems={(targets) => {
+                const idSet = new Set(targets.map((t) => t.id).filter(Boolean));
+                const fileSet = new Set(targets.map((t) => t.filename).filter(Boolean));
+                setQueue((prev) =>
+                  prev.filter(
+                    (item) =>
+                      !idSet.has(item.id) &&
+                      (!item.outputFilename || !fileSet.has(item.outputFilename))
+                  )
+                );
+              }}
               onSendImageToVideo={(imageUrl, filename, promptText) => {
                 setIncomingImageForVideo({
                   url: imageUrl,

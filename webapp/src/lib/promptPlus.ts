@@ -1,6 +1,7 @@
 import {
   LlmProviderMode,
   MangaSubStyle,
+  NormalImageEngine,
   NsfwImageEngine,
   PromptDetailLevel,
   PromptIntensity,
@@ -99,6 +100,7 @@ export interface ExpandPromptParams {
   lighting: PromptLighting;
   mangaSubStyle?: MangaSubStyle;
   taskMode?: TaskMode;
+  normalImageEngine?: NormalImageEngine;
   nsfwImageEngine?: NsfwImageEngine;
   hasReferenceImage?: boolean;
   referenceImageBase64?: string;
@@ -121,6 +123,7 @@ export interface StoryboardGenerateParams {
   lighting: PromptLighting;
   mangaSubStyle?: MangaSubStyle;
   taskMode?: TaskMode;
+  normalImageEngine?: NormalImageEngine;
   nsfwImageEngine?: NsfwImageEngine;
   hasReferenceImage?: boolean;
   referenceImageBase64?: string;
@@ -229,10 +232,14 @@ function getMangaDirective(sub?: MangaSubStyle): string {
 function getReferenceTagInstruction(params: {
   hasReferenceImage?: boolean;
   taskMode?: TaskMode;
+  normalImageEngine?: NormalImageEngine;
   nsfwImageEngine?: NsfwImageEngine;
 }): string {
   if (!params.hasReferenceImage) return '';
-  if (params.taskMode === 'nsfw_image' && params.nsfwImageEngine !== 'minimax_4k_nsfw') {
+  if (
+    (params.taskMode === 'nsfw_image' && params.nsfwImageEngine !== 'minimax_4k_nsfw') ||
+    (params.taskMode === 'image_gen' && params.normalImageEngine === 'qwen21')
+  ) {
     return 'IMPORTANT: A reference image is attached for Qwen-Image 2.1. Naturally include `<image1>` when referring to the main character/subject (e.g., "Using <image1> as the character reference, ..."). Describe the new outfit, pose, expression, lighting, and background clearly while preserving identity consistency.';
   }
   if (params.taskMode === 'image_gen' || params.nsfwImageEngine === 'minimax_4k_nsfw') {
