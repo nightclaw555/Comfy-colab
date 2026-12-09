@@ -9,6 +9,7 @@ import { VideoGallery } from '../components/VideoGallery';
 import { ConsoleDrawer } from '../components/ConsoleDrawer';
 import { StoryboardBuilderModal } from '../components/StoryboardBuilderModal';
 import { PromptVaultDrawer } from '../components/PromptVaultDrawer';
+import { MvDirectorStudio } from '../components/MvDirectorStudio';
 import { ComfyApiClient } from '../lib/comfyApi';
 import { buildComfyPrompt } from '../lib/workflowBuilder';
 import {
@@ -60,6 +61,7 @@ export default function StudioDashboard() {
   });
 
   const [isConnecting, setIsConnecting] = useState(false);
+  const [studioTab, setStudioTab] = useState<'main_studio' | 'mv_director'>('main_studio');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [savedPrompts, setSavedPrompts] = useState<SavedPromptEntry[]>([]);
   const [isStoryboardOpen, setIsStoryboardOpen] = useState(false);
@@ -1266,98 +1268,143 @@ export default function StudioDashboard() {
           vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
         />
 
-        {/* Full-Width Guided 1-2-3 Step Wizard */}
-        <PromptStudio
-          onAddToQueue={handleAddToQueue}
-          isConnected={connection.isConnected}
-          gpuName={connection.gpuStats?.name || ''}
-          vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
-          availableTextEncoders={connection.availableTextEncoders}
-          llmUrl={connection.llmUrl}
-          llmProviderMode={connection.llmProviderMode}
-          llmApiKey={connection.llmApiKey}
-          llmModel={connection.llmModel}
-          isLlmConnected={connection.isLlmConnected}
-          llmProfile={connection.llmProfile}
-          llmVisionEnabled={connection.llmVisionEnabled}
-          onSwitchLlmMode={handleSwitchLlmMode}
-          onChangeLlmModel={handleChangeLlmModel}
-          vaultCount={savedPrompts.length}
-          onOpenStoryboard={() => {
-            setEditingStoryboard(null);
-            setIsStoryboardOpen(true);
-          }}
-          onOpenVault={() => setIsVaultOpen(true)}
-          onSaveToVault={handleSavePromptToVault}
-          incomingVaultPrompt={incomingVaultPrompt}
-          incomingImageForVideo={incomingImageForVideo}
-        />
-
-        {/* Bottom Section: Studio Gallery (8 cols) + Batch Queue Manager (4 cols) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-8">
-            <VideoGallery
-              completedItems={completedVideos}
-              queueItems={queue}
-              sidecarUrl={connection.sidecarUrl}
-              onClearQueueHistory={() => setQueue((prev) => prev.filter((item) => item.status !== 'completed'))}
-              onDeleteQueueItem={(id, filename) =>
-                setQueue((prev) =>
-                  prev.filter(
-                    (item) => item.id !== id && (!filename || item.outputFilename !== filename)
-                  )
-                )
-              }
-              onDeleteQueueItems={(targets) => {
-                const idSet = new Set(targets.map((t) => t.id).filter(Boolean));
-                const fileSet = new Set(targets.map((t) => t.filename).filter(Boolean));
-                setQueue((prev) =>
-                  prev.filter(
-                    (item) =>
-                      !idSet.has(item.id) &&
-                      (!item.outputFilename || !fileSet.has(item.outputFilename))
-                  )
-                );
-              }}
-              onSendImageToVideo={(imageUrl, filename, promptText) => {
-                setIncomingImageForVideo({
-                  url: imageUrl,
-                  filename,
-                  promptText,
-                  timestamp: Date.now(),
-                });
-                showNotification(
-                  `ส่งภาพ 4K (${filename}) ขึ้นไปที่ขั้นที่ 2 (โหมดวิดีโอ Image-to-Video) เรียบร้อยแล้ว! กดสร้างวิดีโอต่อได้เลยครับ`,
-                  'success'
-                );
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-            />
-          </div>
-
-          <div className="lg:col-span-4 space-y-4">
-            <BatchQueuePanel
-              queue={queue}
-              isProcessing={isProcessing}
-              autoShutdownOnFinish={autoShutdownOnFinish}
-              setAutoShutdownOnFinish={setAutoShutdownOnFinish}
-              onStartQueue={() => executeBatchQueue(queue)}
-              onClearQueue={() => setQueue([])}
-              onRemoveItem={(id) => setQueue((prev) => prev.filter((i) => i.id !== id))}
-              onRetryItem={(id) =>
-                setQueue((prev) =>
-                  prev.map((i) => (i.id === id ? { ...i, status: 'pending', error: undefined } : i))
-                )
-              }
-              onSyncVaultToDrive={handleSyncVaultToDrive}
-              onLoadVaultFromDrive={handleLoadVaultFromDrive}
-              onExportVault={() => exportVaultJsonFile(savedPrompts, queue)}
-              onImportVaultFile={handleImportVaultFile}
-              isSyncingVault={isSyncingVault}
-              isConnected={connection.isConnected}
-            />
-          </div>
+        {/* Workspace Mode Switcher */}
+        <div className="flex flex-wrap items-center gap-2 bg-studio-900 border border-studio-800 p-1.5 rounded-xl w-fit">
+          <button
+            type="button"
+            onClick={() => setStudioTab('main_studio')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
+              studioTab === 'main_studio'
+                ? 'bg-indigo-600 text-white shadow'
+                : 'text-gray-400 hover:text-white hover:bg-studio-800/60'
+            }`}
+          >
+            ⚡ Studio หลัก (Video / 4K Image / Qwen 2.1 / Prompt Plus)
+          </button>
+          <button
+            type="button"
+            onClick={() => setStudioTab('mv_director')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
+              studioTab === 'mv_director'
+                ? 'bg-indigo-600 text-white shadow'
+                : 'text-gray-400 hover:text-white hover:bg-studio-800/60'
+            }`}
+          >
+            🎬 AI Music Video Director (3-Phase Studio)
+          </button>
         </div>
+
+        {studioTab === 'mv_director' ? (
+          <MvDirectorStudio
+            connection={connection}
+            onRefreshConnection={() =>
+              checkConnections(
+                connection.comfyUrl,
+                connection.sidecarUrl,
+                connection.llmUrl,
+                connection.llmProviderMode,
+                connection.llmApiKey || '',
+                connection.llmModel || ''
+              )
+            }
+            onNotify={showNotification}
+          />
+        ) : (
+          <>
+            {/* Full-Width Guided 1-2-3 Step Wizard */}
+            <PromptStudio
+              onAddToQueue={handleAddToQueue}
+              isConnected={connection.isConnected}
+              gpuName={connection.gpuStats?.name || ''}
+              vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
+              availableTextEncoders={connection.availableTextEncoders}
+              llmUrl={connection.llmUrl}
+              llmProviderMode={connection.llmProviderMode}
+              llmApiKey={connection.llmApiKey}
+              llmModel={connection.llmModel}
+              isLlmConnected={connection.isLlmConnected}
+              llmProfile={connection.llmProfile}
+              llmVisionEnabled={connection.llmVisionEnabled}
+              onSwitchLlmMode={handleSwitchLlmMode}
+              onChangeLlmModel={handleChangeLlmModel}
+              vaultCount={savedPrompts.length}
+              onOpenStoryboard={() => {
+                setEditingStoryboard(null);
+                setIsStoryboardOpen(true);
+              }}
+              onOpenVault={() => setIsVaultOpen(true)}
+              onSaveToVault={handleSavePromptToVault}
+              incomingVaultPrompt={incomingVaultPrompt}
+              incomingImageForVideo={incomingImageForVideo}
+            />
+
+            {/* Bottom Section: Studio Gallery (8 cols) + Batch Queue Manager (4 cols) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              <div className="lg:col-span-8">
+                <VideoGallery
+                  completedItems={completedVideos}
+                  queueItems={queue}
+                  sidecarUrl={connection.sidecarUrl}
+                  onClearQueueHistory={() => setQueue((prev) => prev.filter((item) => item.status !== 'completed'))}
+                  onDeleteQueueItem={(id, filename) =>
+                    setQueue((prev) =>
+                      prev.filter(
+                        (item) => item.id !== id && (!filename || item.outputFilename !== filename)
+                      )
+                    )
+                  }
+                  onDeleteQueueItems={(targets) => {
+                    const idSet = new Set(targets.map((t) => t.id).filter(Boolean));
+                    const fileSet = new Set(targets.map((t) => t.filename).filter(Boolean));
+                    setQueue((prev) =>
+                      prev.filter(
+                        (item) =>
+                          !idSet.has(item.id) &&
+                          (!item.outputFilename || !fileSet.has(item.outputFilename))
+                      )
+                    );
+                  }}
+                  onSendImageToVideo={(imageUrl, filename, promptText) => {
+                    setIncomingImageForVideo({
+                      url: imageUrl,
+                      filename,
+                      promptText,
+                      timestamp: Date.now(),
+                    });
+                    showNotification(
+                      `ส่งภาพ 4K (${filename}) ขึ้นไปที่ขั้นที่ 2 (โหมดวิดีโอ Image-to-Video) เรียบร้อยแล้ว! กดสร้างวิดีโอต่อได้เลยครับ`,
+                      'success'
+                    );
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                />
+              </div>
+
+              <div className="lg:col-span-4 space-y-4">
+                <BatchQueuePanel
+                  queue={queue}
+                  isProcessing={isProcessing}
+                  autoShutdownOnFinish={autoShutdownOnFinish}
+                  setAutoShutdownOnFinish={setAutoShutdownOnFinish}
+                  onStartQueue={() => executeBatchQueue(queue)}
+                  onClearQueue={() => setQueue([])}
+                  onRemoveItem={(id) => setQueue((prev) => prev.filter((i) => i.id !== id))}
+                  onRetryItem={(id) =>
+                    setQueue((prev) =>
+                      prev.map((i) => (i.id === id ? { ...i, status: 'pending', error: undefined } : i))
+                    )
+                  }
+                  onSyncVaultToDrive={handleSyncVaultToDrive}
+                  onLoadVaultFromDrive={handleLoadVaultFromDrive}
+                  onExportVault={() => exportVaultJsonFile(savedPrompts, queue)}
+                  onImportVaultFile={handleImportVaultFile}
+                  isSyncingVault={isSyncingVault}
+                  isConnected={connection.isConnected}
+                />
+              </div>
+            </div>
+          </>
+        )}
       </main>
 
       <footer className="border-t border-studio-850 py-4 text-center text-xs text-gray-500">

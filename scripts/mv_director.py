@@ -1546,16 +1546,8 @@ def is_local_flux_online(flux_url: str) -> bool:
         return False
 
 
-def generate_ref_with_local_flux(
-    flux_url: str,
-    prompt: str,
-    style: str,
-    width: int,
-    height: int,
-    out_path: Path,
-    flux_password: Optional[str] = None,
-) -> bool:
-    """Generate a locked character reference image on local RTX 3080 via FLUX Hub API."""
+def _open_local_flux_session(flux_url: str, flux_password: Optional[str] = None) -> requests.Session:
+    """Create an authenticated Local FLUX Hub session and auto-start ComfyUI if idle."""
     base = flux_url.rstrip("/")
     session = requests.Session()
 
@@ -1571,7 +1563,7 @@ def generate_ref_with_local_flux(
     try:
         st_r = session.get(f"{base}/api/status", timeout=5)
         if st_r.ok and not st_r.json().get("comfyui", {}).get("port_active", False):
-            print("[RefGen/LocalFLUX] Starting local ComfyUI backend via /api/comfyui/start...")
+            print("[LocalFLUX] Starting local ComfyUI backend via /api/comfyui/start...")
             session.post(f"{base}/api/comfyui/start", json={"low_vram": True}, timeout=15)
             ready = False
             for _ in range(45):
@@ -1579,7 +1571,7 @@ def generate_ref_with_local_flux(
                 chk = session.get(f"{base}/api/status", timeout=5)
                 if chk.ok and chk.json().get("comfyui", {}).get("port_active", False):
                     ready = True
-                    print("[RefGen/LocalFLUX] Local ComfyUI backend is READY on port 8188!")
+                    print("[LocalFLUX] Local ComfyUI backend is READY on port 8188!")
                     break
             if not ready:
                 raise RuntimeError("Local ComfyUI backend did not become active within 90s.")
@@ -1588,28 +1580,46 @@ def generate_ref_with_local_flux(
     except Exception as exc:
         print(f"[Warn] Local ComfyUI pre-start check warning: {exc}")
 
+    return session
+
+
+def generate_image_with_local_flux(
+    flux_url: str,
+    full_prompt: str,
+    negative_prompt: str,
+    width: int,
+    height: int,
+    out_path: Path,
+    flux_password: Optional[str] = None,
+    session: Optional[requests.Session] = None,
+    steps: int = 4,
+    label: str = "Image",
+) -> bool:
+    """Generate a single image on local RTX 3080 via FLUX Hub API."""
+    base = flux_url.rstrip("/")
+    sess = session or _open_local_flux_session(flux_url, flux_password)
+
     # Align dimensions to multiples of 16 for FLUX
     fw = max(512, (width // 16) * 16)
     fh = max(512, (height // 16) * 16)
-    full_prompt = f"{style}, {prompt}, medium portrait facing camera, crisp facial details, studio key lighting, consistent character design"
     payload = {
         "prompt": full_prompt,
-        "negative_prompt": "blurry, deformed face, extra fingers, text, watermark, multiple people",
+        "negative_prompt": negative_prompt,
         "width": fw,
         "height": fh,
         "batch_size": 1,
-        "steps": 4,
+        "steps": steps,
         "cfg": 1.0,
         "seed": -1,
     }
-    print(f"[RefGen/LocalFLUX] Requesting character portrait ({fw}x{fh})...")
-    r = session.post(f"{base}/api/generate", json=payload, timeout=15)
+    print(f"[LocalFLUX] Generating {label} ({fw}x{fh})...")
+    r = sess.post(f"{base}/api/generate", json=payload, timeout=15)
     r.raise_for_status()
 
     filename: Optional[str] = None
     deadline = time.time() + 180
     while time.time() < deadline:
-        sr = session.get(f"{base}/api/generate/status", timeout=5)
+        sr = sess.get(f"{base}/api/generate/status", timeout=5)
         sr.raise_for_status()
         st = sr.json()
         state = st.get("status")
@@ -1623,29 +1633,54 @@ def generate_ref_with_local_flux(
         time.sleep(1.0)
 
     try:
-        session.post(f"{base}/api/generate/acknowledge", timeout=5)
+        sess.post(f"{base}/api/generate/acknowledge", timeout=5)
     except Exception:
         pass
 
     if not filename:
         raise RuntimeError("Local FLUX completed without returning an image filename.")
 
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     # Download via HTTP or copy directly from local outputs folder if HTTP is password-gated
-    dl = session.get(f"{base}/outputs/{urllib.parse.quote(filename)}", timeout=20)
+    dl = sess.get(f"{base}/outputs/{urllib.parse.quote(filename)}", timeout=20)
     if dl.ok and len(dl.content) > 1000:
         out_path.write_bytes(dl.content)
-        print(f"[RefGen/LocalFLUX] Saved -> {out_path.name}")
+        print(f"[LocalFLUX] Saved -> {out_path.name}")
         return True
 
     local_disk = DEFAULT_LOCAL_FLUX_OUTPUTS / filename
     if local_disk.is_file():
         shutil.copy2(local_disk, out_path)
-        print(f"[RefGen/LocalFLUX] Copied from local outputs -> {out_path.name}")
+        print(f"[LocalFLUX] Copied from local outputs -> {out_path.name}")
         return True
 
     raise RuntimeError(
         f"Generated {filename} on Local FLUX, but /outputs/{filename} returned HTTP {dl.status_code}. "
         "Provide --flux-password or set FLUX_PASSWORD env var."
+    )
+
+
+def generate_ref_with_local_flux(
+    flux_url: str,
+    prompt: str,
+    style: str,
+    width: int,
+    height: int,
+    out_path: Path,
+    flux_password: Optional[str] = None,
+) -> bool:
+    """Generate a locked character reference portrait on local RTX 3080 via FLUX Hub API."""
+    full_prompt = f"{style}, {prompt}, medium portrait facing camera, crisp facial details, studio key lighting, consistent character design"
+    neg = "blurry, deformed face, extra fingers, text, watermark, multiple people"
+    return generate_image_with_local_flux(
+        flux_url=flux_url,
+        full_prompt=full_prompt,
+        negative_prompt=neg,
+        width=width,
+        height=height,
+        out_path=out_path,
+        flux_password=flux_password,
+        label=f"ref {out_path.name}",
     )
 
 
@@ -1665,10 +1700,18 @@ def comfy_get_available_unets(comfy_url: str) -> List[str]:
     return []
 
 
-def build_minimax_image_workflow(prompt: str, width: int, height: int, unet_name: str, seed: int, prefix: str) -> Dict[str, Any]:
+def build_minimax_image_workflow(
+    prompt: str,
+    width: int,
+    height: int,
+    unet_name: str,
+    seed: int,
+    prefix: str,
+    ref_images: Optional[List[str]] = None,
+) -> Dict[str, Any]:
     safe_w = max(512, min(4096, (width // 32) * 32))
     safe_h = max(512, min(4096, (height // 32) * 32))
-    return {
+    graph: Dict[str, Any] = {
         "10": {"class_type": "VAELoader", "inputs": {"vae_name": "minimax_h3_image_vae_fp16.safetensors"}},
         "11": {
             "class_type": "CLIPLoader",
@@ -1699,6 +1742,13 @@ def build_minimax_image_workflow(prompt: str, width: int, height: int, unet_name
         "19": {"class_type": "VAEDecode", "inputs": {"samples": ["18", 0], "vae": ["10", 0]}},
         "20": {"class_type": "SaveImage", "inputs": {"filename_prefix": prefix, "images": ["19", 0]}},
     }
+    # MiniMaxH3ImageConditioning uses V3 Autogrow input "images" (images.image_1, images.image_2, ...)
+    for idx, img_name in enumerate((ref_images or [])[:2], start=1):
+        if img_name:
+            nid = str(20 + idx)
+            graph[nid] = {"class_type": "LoadImage", "inputs": {"image": img_name}}
+            graph["13"]["inputs"][f"images.image_{idx}"] = [nid, 0]
+    return graph
 
 
 def comfy_submit_and_download(
@@ -1878,6 +1928,138 @@ def prepare_character_refs(
             print(f"[Warn] Local FLUX VRAM cleanup warning: {exc}")
 
 
+def prepare_shot_keyframes(
+    storyboard: Dict[str, Any],
+    storyboard_path: Path,
+    project_dir: Path,
+    flux_url: str,
+    flux_password: Optional[str],
+    width: int,
+    height: int,
+    force_keyframes: bool = False,
+    kf_engine: str = "colab_minimax",
+    comfy_url: Optional[str] = None,
+    sidecar_url: Optional[str] = None,
+    target_shot_id: Optional[int] = None,
+) -> int:
+    """Generate character-locked first-frame keyframe images (Phase 2: MiniMax-H3-Image Multi-Ref on L4/A100 or Local FLUX)."""
+    kf_dir = project_dir / "keyframes"
+    kf_dir.mkdir(parents=True, exist_ok=True)
+    refs_dir = project_dir / "refs"
+    shots = storyboard.get("shots") or []
+    char_map = {c.get("id", ""): c for c in (storyboard.get("characters") or [])}
+
+    engine = kf_engine
+    if engine == "auto":
+        if comfy_url:
+            try:
+                r = requests.get(f"{comfy_url.rstrip('/')}/system_stats", headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
+                engine = "colab_minimax" if r.status_code == 200 else "local_flux"
+            except Exception:
+                engine = "local_flux"
+        else:
+            engine = "local_flux"
+
+    if engine == "local_flux":
+        if not is_local_flux_online(flux_url):
+            raise RuntimeError(f"Local FLUX Hub at {flux_url} is offline.")
+        session = _open_local_flux_session(flux_url, flux_password)
+        generated = 0
+        for shot in shots:
+            sid = int(shot["shot_id"])
+            if target_shot_id is not None and sid != target_shot_id:
+                continue
+            kf_path = kf_dir / f"shot_{sid:03d}.png"
+            shot["keyframe_image_path"] = str(kf_path.resolve())
+            if not force_keyframes and kf_path.is_file() and kf_path.stat().st_size > 5000:
+                continue
+            visual = (shot.get("visual_prompt") or "").strip()
+            cid = shot.get("character_id") or ""
+            char_hint = f", featuring {char_map[cid].get('name', '')}" if cid and cid in char_map and char_map[cid].get("name") else ""
+            full_prompt = f"{visual}{char_hint}, crisp cinematic keyframe still, sharp focus, rich volumetric lighting"
+            neg = "blurry, deformed face, extra fingers, text, watermark, low resolution, muddy details"
+            generate_image_with_local_flux(
+                flux_url=flux_url,
+                full_prompt=full_prompt,
+                negative_prompt=neg,
+                width=width,
+                height=height,
+                out_path=kf_path,
+                flux_password=flux_password,
+                session=session,
+                label=f"shot {sid:03d}/{len(shots)}",
+            )
+            generated += 1
+            save_storyboard(storyboard_path, storyboard)
+        if generated > 0:
+            try:
+                requests.post(f"{flux_url.rstrip('/')}/api/comfyui/free-memory", timeout=10)
+            except Exception:
+                pass
+        return generated
+
+    # Phase 2 Cloud Engine: Colab MiniMax-H3-Image Multi-Reference (L4 24GB or A100)
+    if not comfy_url:
+        raise RuntimeError("Missing --comfy-url for Colab MiniMax-H3-Image Phase 2.")
+
+    base = comfy_url.rstrip("/")
+    stat_res = requests.get(f"{base}/system_stats", headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+    stat_res.raise_for_status()
+    avail_unets = comfy_get_available_unets(base)
+    img_unet = "minimax_h3_image_pruned_int8_convrot.safetensors"
+    for cand in [
+        "minimax_h3_image_pruned_bf16.safetensors",
+        "minimax_h3_image_pruned_int8_convrot.safetensors",
+        "minimax_h3_image_auto.safetensors",
+    ]:
+        if cand in avail_unets:
+            img_unet = cand
+            break
+    print(f"[KeyframeGen/MiniMax-Image] Using UNET: {img_unet} at {base}")
+
+    uploaded_refs: Dict[str, str] = {}
+    generated = 0
+    for shot in shots:
+        sid = int(shot["shot_id"])
+        if target_shot_id is not None and sid != target_shot_id:
+            continue
+        kf_path = kf_dir / f"shot_{sid:03d}.png"
+        shot["keyframe_image_path"] = str(kf_path.resolve())
+        if not force_keyframes and kf_path.is_file() and kf_path.stat().st_size > 5000:
+            continue
+
+        ref_list: List[str] = []
+        cid = (shot.get("character_id") or "").strip()
+        lock_prefix = ""
+        if cid:
+            safe_cid = re.sub(r"[^a-zA-Z0-9_-]", "_", cid)
+            local_ref = refs_dir / f"{safe_cid}.png"
+            if local_ref.is_file():
+                if safe_cid not in uploaded_refs:
+                    uploaded_refs[safe_cid] = upload_image_to_comfy(base, local_ref)
+                ref_list.append(uploaded_refs[safe_cid])
+                lock_prefix = "Keep the exact character face, hair, clothing, and proportions from <Picture 1>. "
+
+        visual = (shot.get("visual_prompt") or "").strip()
+        full_prompt = f"{lock_prefix}{visual}, crisp cinematic keyframe still, sharp focus, balanced anatomy"
+        seed = int(time.time() * 1000 + sid * 131) % 2147483647
+        wf = build_minimax_image_workflow(
+            prompt=full_prompt,
+            width=width,
+            height=height,
+            unet_name=img_unet,
+            seed=seed,
+            prefix=f"MV_KF_shot_{sid:03d}",
+            ref_images=ref_list,
+        )
+        print(f"[KeyframeGen/MiniMax-Image] Rendering shot {sid:03d}/{len(shots)} (refs={len(ref_list)})...")
+        comfy_submit_and_download(base, sidecar_url, wf, kf_path, timeout_sec=300)
+        generated += 1
+        save_storyboard(storyboard_path, storyboard)
+
+    return generated
+
+
 # ---------------------------------------------------------------------------
 # Phase 2: Colab A100 MiniMax-H3 Batch Video Rendering
 # ---------------------------------------------------------------------------
@@ -2043,8 +2225,9 @@ def render_shots_on_colab(
     wait_for_colab: bool = False,
     max_shots: Optional[int] = None,
     aspect_ratio: str = "16:9",
+    require_a100: bool = True,
 ) -> int:
-    """Batch render pending shots on Colab ComfyUI (auto-adapting for A100/L4/T4 VRAM) and save locally."""
+    """Batch render pending shots on Colab ComfyUI (strictly enforcing A100 by default) and save locally."""
     base = comfy_url.rstrip("/")
     stat_data: Dict[str, Any] = {}
     wait_deadline = time.time() + (900 if wait_for_colab else 0)
@@ -2087,6 +2270,15 @@ def render_shots_on_colab(
     low_vram_mode = False
     render_w, render_h = width, height
     shot_timeout_sec = 720
+
+    is_a100 = ("A100" in gpu_name.upper()) and (vram_gb >= 35.0)
+    if require_a100 and not is_a100:
+        raise RuntimeError(
+            f"[ABORT - A100 REQUIRED] Connected Colab GPU is '{gpu_name}' ({vram_gb:.1f} GB VRAM), "
+            f"which is NOT an NVIDIA A100 (>= 35 GB VRAM). Refusing to generate low-quality video to protect quality & credits. "
+            f"Please reconnect Colab with A100 (or pass --allow-non-a100 to override)."
+        )
+
     if 0 < vram_gb < 20.0:
         low_vram_mode = True
         shot_timeout_sec = 1200
@@ -2132,11 +2324,18 @@ def render_shots_on_colab(
             f"({shot['shot_type']} | {shot['target_frames']}f @ {render_w}x{render_h})"
         )
 
-        # Resolve First Frame (last frame chain OR character reference portrait)
+        # Resolve First Frame (1. per-shot approved keyframe -> 2. last frame chain -> 3. character reference portrait)
         uploaded_frame_name: Optional[str] = None
         local_frame_to_upload: Optional[Path] = None
 
-        if shot.get("chain_from_previous") and idx > 0:
+        kf_candidate = Path(shot["keyframe_image_path"]) if shot.get("keyframe_image_path") else (project_dir / "keyframes" / f"shot_{sid:03d}.png")
+        if kf_candidate.is_file() and kf_candidate.stat().st_size > 5000:
+            fit_kf = project_dir / "keyframes" / f"shot_{sid:03d}_{render_w}x{render_h}.png"
+            if not fit_kf.is_file():
+                prepare_aspect_matched_png(ffmpeg_bin, kf_candidate, fit_kf, render_w, render_h)
+            local_frame_to_upload = fit_kf
+
+        if local_frame_to_upload is None and shot.get("chain_from_previous") and idx > 0:
             prev_vid = shots_dir / f"shot_{int(shots[idx - 1]['shot_id']):03d}_raw.mp4"
             if prev_vid.is_file() and prev_vid.stat().st_size > 10000:
                 chain_png = refs_dir / f"chain_to_{sid:03d}.png"
@@ -2569,9 +2768,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--project", type=str, default=None, help="Project folder name under outputs/mv_projects/ (defaults to audio stem or Flow ID).")
     parser.add_argument(
         "--stage",
-        choices=["all", "pitch", "prepare", "render", "assemble"],
+        choices=["all", "pitch", "prepare", "keyframes", "render", "assemble"],
         default="all",
-        help="pitch=AI listens & pitches 3 plots; prepare=Storyboard+Refs (0 Colab credits); render=Colab A100 shots; assemble=FFmpeg final MV; all=full pipeline.",
+        help="pitch=3 plots; prepare=Storyboard+Refs; keyframes=Phase2 Keyframe images; render=Phase3 A100 video; assemble=FFmpeg final MV.",
     )
     parser.add_argument("--plot-choice", type=int, choices=[1, 2, 3], default=None, help="Select plot 1, 2, or 3 from plots.json for --stage prepare.")
     parser.add_argument("--force-plots", action="store_true", help="Regenerate plots.json even if it already exists.")
@@ -2610,6 +2809,16 @@ def parse_args() -> argparse.Namespace:
         help="Colab Sidecar Cloudflare URL (defaults to permanent Named Tunnel).",
     )
     parser.add_argument("--wait-for-colab", action="store_true", help="Wait up to 15m for Colab tunnel to come online.")
+    parser.add_argument("--allow-non-a100", action="store_true", help="Allow rendering on non-A100 GPUs (by default, aborts unless NVIDIA A100 >= 35GB VRAM is attached).")
+    parser.add_argument(
+        "--kf-engine",
+        choices=["colab_minimax", "local_flux", "auto"],
+        default="colab_minimax",
+        help="Engine for Phase 2 keyframe generation (default: colab_minimax Multi-Ref on L4/A100).",
+    )
+    parser.add_argument("--shot-id", type=int, default=None, help="Target a single shot_id in --stage keyframes (e.g. regenerate 1 shot).")
+    parser.add_argument("--skip-keyframes", action="store_true", help="Skip generating per-shot first-frame keyframe previews in --stage prepare.")
+    parser.add_argument("--force-keyframes", action="store_true", help="Regenerate all per-shot keyframe previews in keyframes/ even if they already exist.")
     parser.add_argument("--max-shots", type=int, default=None, help="Render at most N pending shots in this run (e.g. 4 for test on T4).")
     parser.add_argument("--auto-disconnect", action="store_true", help="Trigger Colab Kill Switch after all shots render cleanly.")
     parser.add_argument("--max-retries", type=int, default=2, help="Retries per shot on transient Colab errors.")
@@ -2752,12 +2961,30 @@ def main() -> int:
         )
         save_storyboard(storyboard_path, storyboard)
 
+        if not args.skip_keyframes:
+            prepare_shot_keyframes(
+                storyboard=storyboard,
+                storyboard_path=storyboard_path,
+                project_dir=project_dir,
+                flux_url=args.flux_url,
+                flux_password=args.flux_password,
+                width=width,
+                height=height,
+                force_keyframes=args.force_keyframes,
+                kf_engine=args.kf_engine,
+                comfy_url=args.comfy_url,
+                sidecar_url=args.sidecar_url,
+                target_shot_id=args.shot_id,
+            )
+            save_storyboard(storyboard_path, storyboard)
+
         if args.stage == "prepare":
             print("\n[Done - Prepare Stage (0 Colab Credits Used)]")
             print(f"1. Review/edit shots & lyrics in: {storyboard_path}")
             print(f"2. Check/replace character portraits in: {project_dir / 'refs'}")
+            print(f"3. Inspect all shot first-frame keyframes in: {project_dir / 'keyframes'}")
             print(
-                f"3. Next, start Colab A100 and run:\n"
+                f"4. Next, start Colab A100 and run:\n"
                 f"   --stage render --audio \"{args.audio}\" --project \"{proj_slug}\" "
                 f"--comfy-url <COMFY_TUNNEL_URL> --sidecar-url <SIDECAR_TUNNEL_URL> --auto-disconnect"
             )
@@ -2766,6 +2993,40 @@ def main() -> int:
         if not storyboard_path.is_file():
             raise FileNotFoundError(f"Storyboard not found at {storyboard_path}. Run --stage prepare first.")
         storyboard = json.loads(storyboard_path.read_text(encoding="utf-8"))
+
+    # ---- PHASE 2: KEYFRAMES (MiniMax-H3-Image Multi-Ref on L4/A100 or Local FLUX) ----
+    if args.stage == "keyframes":
+        if args.ref_engine != "none":
+            prepare_character_refs(
+                storyboard=storyboard,
+                project_dir=project_dir,
+                ref_engine=args.ref_engine,
+                flux_url=args.flux_url,
+                flux_password=args.flux_password,
+                comfy_url=args.comfy_url,
+                sidecar_url=args.sidecar_url,
+                width=width,
+                height=height,
+            )
+            save_storyboard(storyboard_path, storyboard)
+
+        gen_count = prepare_shot_keyframes(
+            storyboard=storyboard,
+            storyboard_path=storyboard_path,
+            project_dir=project_dir,
+            flux_url=args.flux_url,
+            flux_password=args.flux_password,
+            width=width,
+            height=height,
+            force_keyframes=args.force_keyframes,
+            kf_engine=args.kf_engine,
+            comfy_url=args.comfy_url,
+            sidecar_url=args.sidecar_url,
+            target_shot_id=args.shot_id,
+        )
+        save_storyboard(storyboard_path, storyboard)
+        print(f"\n[Done - Phase 2 Keyframes] Generated {gen_count} keyframe(s) in {project_dir / 'keyframes'}")
+        return 0
 
     # ---- STAGE 2: RENDER SHOTS ON COLAB A100 ----
     if args.stage in ("all", "render"):
@@ -2788,6 +3049,7 @@ def main() -> int:
             wait_for_colab=args.wait_for_colab,
             max_shots=args.max_shots,
             aspect_ratio=effective_aspect,
+            require_a100=not args.allow_non_a100,
         )
         if failures > 0 and not args.allow_partial:
             print(f"[Error] {failures} shot(s) failed. Re-run --stage render to resume remaining shots.")
