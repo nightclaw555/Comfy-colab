@@ -11,7 +11,7 @@ flowchart LR
     subgraph ColabOld["แบบเดิม (Google Colab Cloud)"]
         direction TB
         A1["Google Colab A100 GPU<br/>(เสียค่าเครดิต 12.5 Units/ชม.)"] --- A2["Cloudflare Tunnel<br/>(comfy-api & sidecar)"]
-        A2 --- A3["Google Drive / Rclone Sync"]
+        A2 --- A3["Google Drive Sync"]
         A3 --- A4["Web App สั่งงานระยะไกล"]
     end
 

@@ -187,7 +187,7 @@ export async function syncVaultToDrive(
 ): Promise<{ success: boolean; source: string; updatedAt?: number }> {
   const payload = buildVaultPayload(prompts, queue);
 
-  // 1. Try Sidecar (Colab Drive mount / Rclone / Local Sidecar)
+  // 1. Try Sidecar (Colab native Drive mount / Local Sidecar)
   if (sidecarUrl) {
     const remoteRes = await ComfyApiClient.saveRemotePromptVault(sidecarUrl, payload);
     if (remoteRes?.success) {
@@ -199,7 +199,7 @@ export async function syncVaultToDrive(
     }
   }
 
-  // 2. Try Next.js local /api/prompt-vault (Windows X:\ / D:\ / G:\ or local outputs/)
+  // 2. Try Next.js local /api/prompt-vault (Google Drive for Desktop D:\My Drive / G:\My Drive or local outputs/)
   try {
     const localRes = await fetch('/api/prompt-vault', {
       method: 'POST',

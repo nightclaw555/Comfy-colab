@@ -35,15 +35,11 @@ app.add_middleware(
 START_TIME = time.time()
 OUTPUT_DIR = os.environ.get("COMFY_OUTPUT_DIR", "/content/ComfyUI/output")
 GDRIVE_DEST_DIR = os.environ.get("GDRIVE_OUTPUT_DIR", "/content/drive/MyDrive/ComfyUI_Studio/outputs")
-RCLONE_CONF_PATH = os.environ.get("RCLONE_CONF_PATH", "/content/rclone.conf")
-RCLONE_REMOTE_DEST = os.environ.get("RCLONE_REMOTE_DEST", "mygdrive:ComfyUI_Studio/outputs")
 LLM_PORT = int(os.environ.get("LLM_PORT", "8190"))
 LLM_BASE_URL = f"http://127.0.0.1:{LLM_PORT}"
 LLM_INFO_PATH = os.environ.get("LLM_INFO_PATH", "/content/llm_runtime_info.json")
 VAULT_LOCAL_PATH = os.environ.get("VAULT_LOCAL_PATH", "/content/prompt_vault.json")
 VAULT_GDRIVE_PATH = os.environ.get("GDRIVE_VAULT_PATH", "/content/drive/MyDrive/ComfyUI_Studio/prompt_vault.json")
-RCLONE_VAULT_DEST = os.environ.get("RCLONE_VAULT_DEST", "mygdrive:ComfyUI_Studio/prompt_vault.json")
-_SYNCED_FILES: dict[str, tuple[int, float]] = {}
 _NATIVE_SYNCED_FILES: dict[str, tuple[int, float]] = {}
 _DELETED_FILES: set[str] = set()
 _SYNC_LOCK = threading.Lock()
@@ -51,108 +47,52 @@ _VAULT_LOCK = threading.Lock()
 
 
 def sync_outputs_to_gdrive(force_all: bool = False):
-    """Sync newly rendered videos/images from Colab SSD to Google Drive (both native Drive mount & Rclone)."""
-    if not os.path.exists(OUTPUT_DIR):
+    """Sync newly rendered videos/images from Colab SSD directly to mounted Google Drive."""
+    if not os.path.exists(OUTPUT_DIR) or not os.path.exists("/content/drive/MyDrive"):
         return
 
     with _SYNC_LOCK:
-        # 1. Native Google Drive Mount Sync (/content/drive/MyDrive/ComfyUI_Studio/outputs)
-        if os.path.exists("/content/drive/MyDrive"):
-            try:
-                os.makedirs(GDRIVE_DEST_DIR, exist_ok=True)
-                for root, dirs, files in os.walk(OUTPUT_DIR):
-                    for fname in files:
-                        if fname in _DELETED_FILES:
-                            continue
-                        if not fname.lower().endswith((".mp4", ".webm", ".mkv", ".png", ".jpg", ".jpeg", ".webp")):
-                            continue
-                        src_f = os.path.join(root, fname)
-                        if not os.path.isfile(src_f):
-                            continue
-                        src_stat = os.stat(src_f)
-                        if src_stat.st_size <= 1024 or (time.time() - src_stat.st_mtime) < 1.0:
-                            continue
+        try:
+            os.makedirs(GDRIVE_DEST_DIR, exist_ok=True)
+            for root, dirs, files in os.walk(OUTPUT_DIR):
+                for fname in files:
+                    if fname in _DELETED_FILES:
+                        continue
+                    if not fname.lower().endswith((".mp4", ".webm", ".mkv", ".png", ".jpg", ".jpeg", ".webp")):
+                        continue
+                    src_f = os.path.join(root, fname)
+                    if not os.path.isfile(src_f):
+                        continue
+                    src_stat = os.stat(src_f)
+                    if src_stat.st_size <= 1024 or (time.time() - src_stat.st_mtime) < 1.0:
+                        continue
 
-                        sig = (src_stat.st_size, src_stat.st_mtime)
-                        if not force_all and _NATIVE_SYNCED_FILES.get(src_f) == sig:
-                            continue
+                    sig = (src_stat.st_size, src_stat.st_mtime)
+                    if not force_all and _NATIVE_SYNCED_FILES.get(src_f) == sig:
+                        continue
 
-                        # Categorize: picture for images, video for videos
-                        is_img = fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
-                        sub_dir = "picture" if is_img else "video"
-                        target_folder = os.path.join(GDRIVE_DEST_DIR, sub_dir)
-                        os.makedirs(target_folder, exist_ok=True)
-                        dst_f = os.path.join(target_folder, fname)
+                    # Categorize: picture for images, video for videos
+                    is_img = fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
+                    sub_dir = "picture" if is_img else "video"
+                    target_folder = os.path.join(GDRIVE_DEST_DIR, sub_dir)
+                    os.makedirs(target_folder, exist_ok=True)
+                    dst_f = os.path.join(target_folder, fname)
 
-                        if not os.path.exists(dst_f) or os.stat(dst_f).st_size != src_stat.st_size:
-                            shutil.copy2(src_f, dst_f)
-                            print(f"[Google Drive Auto-Sync] Saved {fname} ({src_stat.st_size / (1024*1024):.2f} MB) -> {dst_f}")
-                        _NATIVE_SYNCED_FILES[src_f] = sig
-            except Exception as e:
-                print(f"[Google Drive Auto-Sync] Warning: {e}")
-
-        # 2. Rclone Sync (if configured)
-        if os.path.exists(RCLONE_CONF_PATH) and shutil.which("rclone"):
-            try:
-                if force_all:
-                    subprocess.run(
-                        [
-                            "rclone", "copy", OUTPUT_DIR, RCLONE_REMOTE_DEST,
-                            "--config", RCLONE_CONF_PATH,
-                            "--transfers", "8",
-                            "--drive-chunk-size", "128M",
-                            "--include", "*.{mp4,webm,mkv,png,jpg,jpeg,webp}",
-                            "--quiet"
-                        ],
-                        timeout=60,
-                        check=False
-                    )
-                    return
-
-                for root, dirs, files in os.walk(OUTPUT_DIR):
-                    for fname in files:
-                        if fname in _DELETED_FILES:
-                            continue
-                        if not fname.lower().endswith((".mp4", ".webm", ".mkv", ".png", ".jpg", ".jpeg", ".webp")):
-                            continue
-                        fpath = os.path.join(root, fname)
-                        if not os.path.isfile(fpath):
-                            continue
-                        stat = os.stat(fpath)
-                        if stat.st_size < 1024 or (time.time() - stat.st_mtime) < 1.5:
-                            continue
-                        sig = (stat.st_size, stat.st_mtime)
-                        if _SYNCED_FILES.get(fname) == sig:
-                            continue
-
-                        is_img = fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
-                        sub_dir = "picture" if is_img else "video"
-                        remote_dest = f"{RCLONE_REMOTE_DEST}/{sub_dir}/{fname}"
-
-                        res = subprocess.run(
-                            [
-                                "rclone", "copyto", fpath, remote_dest,
-                                "--config", RCLONE_CONF_PATH,
-                                "--drive-chunk-size", "128M",
-                                "--quiet"
-                            ],
-                            timeout=45,
-                            check=False
-                        )
-                        if res.returncode == 0:
-                            _SYNCED_FILES[fname] = sig
-                            print(f"[Rclone Auto-Sync] Synced {fname} ({stat.st_size / (1024*1024):.2f} MB) -> {remote_dest}")
-            except Exception as e:
-                print(f"[Rclone Auto-Sync] Warning: {e}")
+                    if not os.path.exists(dst_f) or os.stat(dst_f).st_size != src_stat.st_size:
+                        shutil.copy2(src_f, dst_f)
+                        print(f"[Google Drive Auto-Sync] Saved {fname} ({src_stat.st_size / (1024*1024):.2f} MB) -> {dst_f}")
+                    _NATIVE_SYNCED_FILES[src_f] = sig
+        except Exception as e:
+            print(f"[Google Drive Auto-Sync] Warning: {e}")
 
 
-def _rclone_watcher_daemon():
+def _gdrive_watcher_daemon():
     while True:
         time.sleep(3.0)
         sync_outputs_to_gdrive(force_all=False)
 
 
-threading.Thread(target=_rclone_watcher_daemon, daemon=True).start()
+threading.Thread(target=_gdrive_watcher_daemon, daemon=True).start()
 
 
 def get_gpu_info():
@@ -285,11 +225,11 @@ def perform_unassign():
     4. Force container termination (kill PID 1) to ensure Colab releases the VM instance.
     """
     time.sleep(1.5)
-    print("Flushing all rendered outputs to Google Drive via Rclone before unassign...")
+    print("Flushing all rendered outputs to Google Drive before unassign...")
     try:
         sync_outputs_to_gdrive(force_all=True)
     except Exception as e:
-        print(f"Pre-unassign Rclone flush warning: {e}")
+        print(f"Pre-unassign Google Drive flush warning: {e}")
 
     print("Executing Google Colab runtime unassign...")
 
@@ -430,22 +370,6 @@ async def proxy_llm_request(subpath: str, request: Request):
     )
 
 
-def _rclone_push_vault():
-    if os.path.exists(RCLONE_CONF_PATH) and shutil.which("rclone") and os.path.exists(VAULT_LOCAL_PATH):
-        try:
-            subprocess.run(
-                [
-                    "rclone", "copyto", VAULT_LOCAL_PATH, RCLONE_VAULT_DEST,
-                    "--config", RCLONE_CONF_PATH,
-                    "--quiet",
-                ],
-                timeout=30,
-                check=False,
-            )
-        except Exception as e:
-            print(f"[Prompt Vault Rclone] Warning: {e}")
-
-
 @app.get("/prompt-vault")
 def get_prompt_vault():
     """Load Prompt Vault & saved Render Queue from Google Drive or local disk."""
@@ -463,30 +387,7 @@ def get_prompt_vault():
             except Exception as e:
                 print(f"[Prompt Vault] Read GDrive mount failed: {e}")
 
-        # 2. Pull from Rclone if configured
-        if os.path.exists(RCLONE_CONF_PATH) and shutil.which("rclone"):
-            try:
-                res = subprocess.run(
-                    [
-                        "rclone", "copyto", RCLONE_VAULT_DEST, VAULT_LOCAL_PATH,
-                        "--config", RCLONE_CONF_PATH,
-                        "--quiet",
-                    ],
-                    timeout=20,
-                    check=False,
-                )
-                if res.returncode == 0 and os.path.exists(VAULT_LOCAL_PATH):
-                    with open(VAULT_LOCAL_PATH, "r", encoding="utf-8") as f:
-                        return {
-                            "success": True,
-                            "exists": True,
-                            "source": "gdrive_rclone",
-                            "vault": json.load(f),
-                        }
-            except Exception as e:
-                print(f"[Prompt Vault] Rclone pull failed: {e}")
-
-        # 3. Local container fallback
+        # 2. Local container fallback
         if os.path.exists(VAULT_LOCAL_PATH):
             try:
                 with open(VAULT_LOCAL_PATH, "r", encoding="utf-8") as f:
@@ -532,10 +433,6 @@ async def save_prompt_vault(request: Request):
                 synced_gdrive = True
             except Exception as e:
                 print(f"[Prompt Vault] GDrive write warning: {e}")
-
-    if os.path.exists(RCLONE_CONF_PATH) and shutil.which("rclone"):
-        threading.Thread(target=_rclone_push_vault, daemon=True).start()
-        synced_gdrive = True
 
     return {
         "success": True,
@@ -620,15 +517,6 @@ def _delete_outputs_impl(filename: Optional[str] = None, clear_all: bool = False
                                     deleted_count += 1
                             except Exception:
                                 pass
-            if os.path.exists(RCLONE_CONF_PATH) and shutil.which("rclone"):
-                try:
-                    subprocess.run(
-                        ["rclone", "delete", RCLONE_REMOTE_DEST, "--config", RCLONE_CONF_PATH, "--quiet"],
-                        timeout=30,
-                        check=False,
-                    )
-                except Exception:
-                    pass
             return {"success": True, "deleted_count": deleted_count}
 
         if filename:
@@ -646,18 +534,6 @@ def _delete_outputs_impl(filename: Optional[str] = None, clear_all: bool = False
                                     deleted_count += 1
                             except Exception:
                                 pass
-            if os.path.exists(RCLONE_CONF_PATH) and shutil.which("rclone"):
-                is_img = safe_name.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))
-                sub_dir = "picture" if is_img else "video"
-                for remote_path in (f"{RCLONE_REMOTE_DEST}/{sub_dir}/{safe_name}", f"{RCLONE_REMOTE_DEST}/{safe_name}"):
-                    try:
-                        subprocess.run(
-                            ["rclone", "deletefile", remote_path, "--config", RCLONE_CONF_PATH, "--quiet"],
-                            timeout=20,
-                            check=False,
-                        )
-                    except Exception:
-                        pass
             return {"success": True, "deleted_count": deleted_count}
 
     return {"success": False, "error": "Provide filename or all=true"}

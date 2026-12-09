@@ -4,8 +4,6 @@ import path from 'path';
 
 const GDRIVE_CONNECTION_CANDIDATES = [
   'D:\\My Drive\\ComfyUI_Studio\\connection.json',
-  'X:\\ComfyUI_Studio\\connection.json',
-  'G:\\ComfyUI_Studio\\connection.json',
   'G:\\My Drive\\ComfyUI_Studio\\connection.json',
 ];
 
@@ -25,7 +23,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(
     { 
       success: false, 
-      message: 'connection.json not yet synced to Google Drive (D:\\My Drive\\ComfyUI_Studio or G:\\ComfyUI_Studio). Make sure Colab has finished writing it.' 
+      message: 'connection.json not yet synced to Google Drive (D:\\My Drive\\ComfyUI_Studio or G:\\My Drive\\ComfyUI_Studio). Make sure Colab has finished writing it.' 
     },
     { status: 404 }
   );

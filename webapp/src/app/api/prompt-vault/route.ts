@@ -3,9 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 const DRIVE_VAULT_CANDIDATES = [
-  'X:\\ComfyUI_Studio\\prompt_vault.json',
   'D:\\My Drive\\ComfyUI_Studio\\prompt_vault.json',
-  'G:\\ComfyUI_Studio\\prompt_vault.json',
   'G:\\My Drive\\ComfyUI_Studio\\prompt_vault.json',
 ];
 const FALLBACK_LOCAL_VAULT = path.resolve(process.cwd(), '..', 'outputs', 'prompt_vault.json');

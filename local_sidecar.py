@@ -37,9 +37,7 @@ START_TIME = time.time()
 LLM_PORT = int(os.environ.get("LLM_PORT", "8190"))
 LLM_BASE_URL = f"http://127.0.0.1:{LLM_PORT}"
 LOCAL_VAULT_CANDIDATES = [
-    r"X:\ComfyUI_Studio\prompt_vault.json",
     r"D:\My Drive\ComfyUI_Studio\prompt_vault.json",
-    r"G:\ComfyUI_Studio\prompt_vault.json",
     r"G:\My Drive\ComfyUI_Studio\prompt_vault.json",
 ]
 

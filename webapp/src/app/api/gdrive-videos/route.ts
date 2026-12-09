@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-// Primary target: Google Drive via Rclone (Drive X:\) or mounted drive D:\ / G:\
-// Fallback: Local project's "outputs" directory if cloud drive is not mounted
-const X_DRIVE_DIR = 'X:\\ComfyUI_Studio\\outputs';
+// Primary target: Google Drive for Desktop (D:\My Drive or G:\My Drive)
+// Fallback: Local project's "outputs" directory if Google Drive is not mounted
 const D_DRIVE_DIR = 'D:\\My Drive\\ComfyUI_Studio\\outputs';
-const G_DRIVE_DIR = 'G:\\ComfyUI_Studio\\outputs';
+const G_DRIVE_DIR = 'G:\\My Drive\\ComfyUI_Studio\\outputs';
 const FALLBACK_VIDEO_DIR = path.resolve(process.cwd(), '..', 'outputs');
 
 const ALLOWED_EXTS = ['.mp4', '.webm', '.mkv', '.png', '.jpg', '.jpeg', '.webp'];
@@ -14,29 +13,22 @@ const SUBFOLDERS = ['', 'picture', 'video', 'image'];
 
 function resolveVideoDir(): string {
   try {
-    // 1. Check X:\ (Rclone Google Drive mount - 5TB Cloud Drive)
-    if (fs.existsSync('X:\\ComfyUI_Studio') || fs.existsSync('X:\\')) {
-      if (!fs.existsSync(X_DRIVE_DIR)) {
-        fs.mkdirSync(X_DRIVE_DIR, { recursive: true });
-      }
-      return X_DRIVE_DIR;
-    }
-    // 2. Check D:\My Drive (Google Drive for Desktop on D:)
+    // 1. Check D:\My Drive (Google Drive for Desktop on D:)
     if (fs.existsSync('D:\\My Drive\\ComfyUI_Studio') || fs.existsSync('D:\\My Drive')) {
       if (!fs.existsSync(D_DRIVE_DIR)) {
         fs.mkdirSync(D_DRIVE_DIR, { recursive: true });
       }
       return D_DRIVE_DIR;
     }
-    // 3. Check G:\
-    if (fs.existsSync('G:\\ComfyUI_Studio') || fs.existsSync('G:\\')) {
+    // 2. Check G:\My Drive (Default Google Drive for Desktop drive letter)
+    if (fs.existsSync('G:\\My Drive\\ComfyUI_Studio') || fs.existsSync('G:\\My Drive')) {
       if (!fs.existsSync(G_DRIVE_DIR)) {
         fs.mkdirSync(G_DRIVE_DIR, { recursive: true });
       }
       return G_DRIVE_DIR;
     }
   } catch {
-    // Fallback if network drives are inaccessible
+    // Fallback if Google Drive is inaccessible
   }
   return FALLBACK_VIDEO_DIR;
 }
@@ -53,7 +45,7 @@ function ensureOutputDir(dir: string): boolean {
 }
 
 function getAllCandidateDirs(primaryDir: string): string[] {
-  const roots = [primaryDir, FALLBACK_VIDEO_DIR, X_DRIVE_DIR, D_DRIVE_DIR, G_DRIVE_DIR];
+  const roots = [primaryDir, FALLBACK_VIDEO_DIR, D_DRIVE_DIR, G_DRIVE_DIR];
   const seen = new Set<string>();
   const dirs: string[] = [];
 
@@ -209,7 +201,8 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/gdrive-videos
- * Saves a rendered video directly into G:\ComfyUI_Studio\outputs (or skips download if Colab Rclone already synced it there).
+ * Saves a rendered video directly into Google Drive (D:\My Drive\ComfyUI_Studio\outputs),
+ * or skips download if Colab native Google Drive sync already wrote it there.
  */
 export async function POST(req: NextRequest) {
   try {

@@ -173,7 +173,7 @@ export const MergeModal: React.FC<MergeModalProps> = ({
         const directUrl = `${cleanSidecar}${res.url}`;
         let finalUrl = `/api/proxy?targetUrl=${encodeURIComponent(directUrl)}`;
 
-        // Auto-save merged video directly into G:\ComfyUI_Studio\outputs
+        // Auto-save merged video directly into Google Drive (D:\My Drive\ComfyUI_Studio\outputs)
         try {
           const saveRes = await fetch('/api/gdrive-videos', {
             method: 'POST',
