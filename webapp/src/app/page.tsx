@@ -654,8 +654,8 @@ export default function StudioDashboard() {
           cfg: isImage ? 1.0 : 2.0,
           seed: Math.floor(Math.random() * 9007199254740991),
           randomizeSeed: true,
-          turboLoraStrength: 1.0,
-          uncensoredLoraStrength: 0.8,
+          turboLoraStrength: targetMode === 'nsfw_motion' ? 0.9 : 1.0,
+          uncensoredLoraStrength: targetMode === 'nsfw_motion' ? 0.5 : 0.8,
           originalThaiPrompt: p.thaiSummary || entry.inputThai,
         },
       }));
@@ -681,8 +681,8 @@ export default function StudioDashboard() {
           cfg: isImage ? 1.0 : 2.0,
           seed: Math.floor(Math.random() * 9007199254740991),
           randomizeSeed: true,
-          turboLoraStrength: 1.0,
-          uncensoredLoraStrength: 0.8,
+          turboLoraStrength: targetMode === 'nsfw_motion' ? 0.9 : 1.0,
+          uncensoredLoraStrength: targetMode === 'nsfw_motion' ? 0.5 : 0.8,
           originalThaiPrompt: entry.inputThai,
         },
         false

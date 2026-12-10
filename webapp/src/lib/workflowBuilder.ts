@@ -113,12 +113,12 @@ function buildTikTokWorkflow(config: PromptConfig): Record<string, any> {
         "device": "default"
       }
     },
-    // MiniMax H3 Turbo LoRA (8-Step Acceleration)
+    // MiniMax H3 Turbo LoRA v4 Step-600 EMA (Clean 6-8 Step Acceleration, no oil-painting/over-sharpening)
     "134": {
       "class_type": "MiniMaxH3TurboLoRA",
       "inputs": {
         "model": ["127", 0],
-        "lora_name": "minimax_h3_turbo_4step_ema_ckpt850.safetensors",
+        "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
         "strength": config.turboLoraStrength || 1.0,
         "low_vram": false
       }
@@ -217,6 +217,15 @@ function buildTikTokWorkflow(config: PromptConfig): Record<string, any> {
 // -------------------------------------------------------------
 function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
   const { seed, promptText, safeWidth, safeHeight, safeLength } = prepareMiniMaxCommon(config);
+  const hasReferenceVideo = Boolean(config.referenceVideoFilename && config.referenceVideoFilename.trim() !== '');
+  const uncensoredStrength = config.uncensoredLoraStrength ?? 0.5;
+  const useUncensoredLora = uncensoredStrength > 0;
+  const activeModelNode = useUncensoredLora ? "136" : "134";
+  // Pure FL2VA gives vastly cleaner color & skin realism for standard I2V;
+  // only switch to the FL2VA+REF2VA Hybrid checkpoint when a reference video is actually attached.
+  const baseUnetName = hasReferenceVideo
+    ? "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors"
+    : "minimax_h3_fl2va_pruned_int8_convrot.safetensors";
 
   const graph: Record<string, any> = {
     // Video VAE
@@ -249,11 +258,11 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
         "vae": ["119", 0]
       }
     },
-    // Base Checkpoint: smhfacct Hybrid (or fallback to fl2va if single model loaded)
+    // Base Checkpoint: Pure FL2VA for clean I2V color fidelity, Hybrid only when Reference Video is supplied
     "127": {
       "class_type": "UNETLoader",
       "inputs": {
-        "unet_name": "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors",
+        "unet_name": baseUnetName,
         "weight_dtype": "default"
       }
     },
@@ -266,23 +275,14 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
         "device": "default"
       }
     },
-    // Turbo LoRA
+    // Turbo LoRA v4 Step-600 EMA (avoids v1 ckpt850 oil-painting / over-sharpened contrast artifacts)
     "134": {
       "class_type": "MiniMaxH3TurboLoRA",
       "inputs": {
         "model": ["127", 0],
-        "lora_name": "minimax_h3_turbo_4step_ema_ckpt850.safetensors",
-        "strength": config.turboLoraStrength || 1.0,
+        "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
+        "strength": config.turboLoraStrength || (useUncensoredLora ? 0.9 : 1.0),
         "low_vram": false
-      }
-    },
-    // Uncensored / Anatomy Booster LoRA (MysticXXX)
-    "136": {
-      "class_type": "LoraLoaderModelOnly",
-      "inputs": {
-        "model": ["134", 0],
-        "lora_name": "MysticXXX_MMH3-V4.safetensors",
-        "strength_model": config.uncensoredLoraStrength ?? 0.8
       }
     },
     // Joint Conditioning & Latent Generator
@@ -297,11 +297,11 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
         "vae": ["119", 0]
       }
     },
-    // Guider (connected to the chained uncensored model)
+    // Guider (connected to active model node)
     "126": {
       "class_type": "BasicGuider",
       "inputs": {
-        "model": ["136", 0],
+        "model": [activeModelNode, 0],
         "conditioning": ["131", 0]
       }
     },
@@ -324,7 +324,7 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
         "scheduler": "simple",
         "steps": config.steps || 8,
         "denoise": 1.0,
-        "model": ["136", 0]
+        "model": [activeModelNode, 0]
       }
     },
     // Sampler Advanced
@@ -359,6 +359,18 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
       }
     }
   };
+
+  // Uncensored / Anatomy Booster LoRA (MysticXXX) — only attach when strength > 0 to avoid over-baking clean scenes
+  if (useUncensoredLora) {
+    graph["136"] = {
+      "class_type": "LoraLoaderModelOnly",
+      "inputs": {
+        "model": ["134", 0],
+        "lora_name": "MysticXXX_MMH3-V4.safetensors",
+        "strength_model": uncensoredStrength
+      }
+    };
+  }
 
   // Attach Character Reference Image
   if (config.mode === 'i2v' && config.inputImageFilename && config.inputImageFilename.trim() !== '' && config.inputImageFilename !== 'input.png') {
@@ -447,12 +459,12 @@ function buildMusicVideoWorkflow(config: PromptConfig): Record<string, any> {
         "device": "default"
       }
     },
-    // Acceleration (Turbo LoRA / PDD)
+    // Acceleration (Turbo LoRA v4 Step-600 EMA)
     "134": {
       "class_type": "MiniMaxH3TurboLoRA",
       "inputs": {
         "model": ["127", 0],
-        "lora_name": "minimax_h3_turbo_4step_ema_ckpt850.safetensors",
+        "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
         "strength": config.turboLoraStrength || 1.0,
         "low_vram": false
       }

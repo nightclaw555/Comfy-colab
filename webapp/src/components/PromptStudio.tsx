@@ -299,7 +299,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [seed, setSeed] = useState(42);
   const [randomizeSeed, setRandomizeSeed] = useState(true);
   const [turboLoraStrength, setTurboLoraStrength] = useState(1.0);
-  const [uncensoredLoraStrength, setUncensoredLoraStrength] = useState(0.8);
+  const [uncensoredLoraStrength, setUncensoredLoraStrength] = useState(0.5);
   const [imageBatchCount, setImageBatchCount] = useState<number>(1);
 
   // Video Duration & Storyboard States
@@ -464,7 +464,8 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       setAspectRatio('9:16');
       setSteps(8);
       setCfg(2.0);
-      setTurboLoraStrength(1.0);
+      setTurboLoraStrength(0.9);
+      setUncensoredLoraStrength(0.5);
       setPositivePrompt(NSFW_MOTION_PRESETS[0].prompt);
       setAudioPrompt(NSFW_MOTION_PRESETS[0].audio);
     } else if (newTask === 'music_video') {

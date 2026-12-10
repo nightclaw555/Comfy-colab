@@ -43,11 +43,11 @@ MODELS_CONFIG = [
     },
     {
         "category": "loras",
-        "filename": "minimax_h3_turbo_4step_ema_ckpt850.safetensors",
-        "url": "https://huggingface.co/larryvrh/MiniMax-H3-Turbo-Lora/resolve/main/minimax_h3_turbo_4step_ema_ckpt850.safetensors",
-        "expected_gb": 0.74,
+        "filename": "minimax_h3_turbo_v4_step600_ema.safetensors",
+        "url": "https://huggingface.co/larryvrh/MiniMax-H3-Turbo-Lora/resolve/main/minimax_h3_turbo_v4_step600_ema.safetensors",
+        "expected_gb": 0.78,
         "required": True,
-        "description": "Turbo Acceleration LoRA (8-Step Fast Inference)"
+        "description": "Turbo Acceleration LoRA v4 Step-600 EMA (Clean 6-8 Step Inference)"
     },
     {
         "category": "diffusion_models",

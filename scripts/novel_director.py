@@ -255,11 +255,29 @@ CHAPTER_HEADER_RE = re.compile(
     r"|(?:ภาค(?:ที่)?\s*[0-9๐-๙]+.*)"
     r"|(?:บทนำ.*|บทส่งท้าย.*|อารัมภบท.*)"
     r"|(?:Chapter\s+(?:\d+|[IVXLCDM]+)\b.*)"
+    r"|(?:Episode\s+\d+\b.*)"
+    r"|(?:Part\s+(?:\d+|[IVXLCDM]+)\b.*)"
     r"|(?:Prologue\b.*|Epilogue\b.*)"
     r"|(?:EP\.?\s*\d+.*)"
     r")$",
     re.IGNORECASE,
 )
+
+
+def _strip_heading_decorations(line: str) -> str:
+    s = line.strip()
+    s = re.sub(r"^#{1,6}\s+", "", s).strip()
+    prev = None
+    while prev != s:
+        prev = s
+        s = re.sub(r"^(?:\*\*|__|\*|_|~~|`)+", "", s).strip()
+        s = re.sub(r"(?:\*\*|__|\*|_|~~|`)+$", "", s).strip()
+        s = re.sub(r"^[\-—–•▪▫🔹🔸✨📖📕📘📌🔥]+\s*", "", s).strip()
+        s = re.sub(r"\s*[\-—–]+$", "", s).strip()
+        for open_ch, close_ch in (("[", "]"), ("(", ")"), ("【", "】"), ("「", "」"), ("『", "』")):
+            if s.startswith(open_ch) and s.endswith(close_ch) and len(s) > 2:
+                s = s[1:-1].strip()
+    return s
 
 
 def split_into_chapters(full_text: str, is_markdown: bool = False) -> List[Dict[str, Any]]:
@@ -270,11 +288,13 @@ def split_into_chapters(full_text: str, is_markdown: bool = False) -> List[Dict[
         line = raw_line.strip()
         if not line:
             continue
+        cleaned = _strip_heading_decorations(line)
+        if not cleaned:
+            continue
         if is_markdown and re.match(r"^#{1,3}\s+\S+", line):
-            title = re.sub(r"^#{1,3}\s+", "", line).strip()
-            markers.append((idx, title))
-        elif not is_markdown and len(line) <= 100 and CHAPTER_HEADER_RE.match(line):
-            markers.append((idx, line))
+            markers.append((idx, cleaned))
+        elif len(cleaned) <= 120 and CHAPTER_HEADER_RE.match(cleaned):
+            markers.append((idx, cleaned))
 
     chapters: List[Dict[str, Any]] = []
     if len(markers) >= 1:
@@ -289,6 +309,9 @@ def split_into_chapters(full_text: str, is_markdown: bool = False) -> List[Dict[
             end_idx = markers[i + 1][0] if i + 1 < len(markers) else len(lines)
             body = "\n".join(lines[start_idx + 1 : end_idx]).strip()
             if not body:
+                # Skip empty book-title H1 line immediately followed by Chapter 1
+                if i == 0 and len(markers) > 1:
+                    continue
                 body = title
             chapters.append({"title": title[:120], "text": body})
     else:

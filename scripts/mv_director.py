@@ -2103,7 +2103,7 @@ def build_minimax_video_workflow(
             "class_type": "MiniMaxH3TurboLoRA",
             "inputs": {
                 "model": ["127", 0],
-                "lora_name": "minimax_h3_turbo_4step_ema_ckpt850.safetensors",
+                "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
                 "strength": 1.0,
                 "low_vram": low_vram,
             },
