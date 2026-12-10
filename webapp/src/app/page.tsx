@@ -10,6 +10,7 @@ import { ConsoleDrawer } from '../components/ConsoleDrawer';
 import { StoryboardBuilderModal } from '../components/StoryboardBuilderModal';
 import { PromptVaultDrawer } from '../components/PromptVaultDrawer';
 import { MvDirectorStudio } from '../components/MvDirectorStudio';
+import { NovelDirectorStudio } from '../components/NovelDirectorStudio';
 import { ComfyApiClient } from '../lib/comfyApi';
 import { buildComfyPrompt } from '../lib/workflowBuilder';
 import {
@@ -61,7 +62,7 @@ export default function StudioDashboard() {
   });
 
   const [isConnecting, setIsConnecting] = useState(false);
-  const [studioTab, setStudioTab] = useState<'main_studio' | 'mv_director'>('main_studio');
+  const [studioTab, setStudioTab] = useState<'main_studio' | 'mv_director' | 'novel_studio'>('main_studio');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [savedPrompts, setSavedPrompts] = useState<SavedPromptEntry[]>([]);
   const [isStoryboardOpen, setIsStoryboardOpen] = useState(false);
@@ -1292,6 +1293,17 @@ export default function StudioDashboard() {
           >
             🎬 AI Music Video Director (3-Phase Studio)
           </button>
+          <button
+            type="button"
+            onClick={() => setStudioTab('novel_studio')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
+              studioTab === 'novel_studio'
+                ? 'bg-fuchsia-600 text-white shadow'
+                : 'text-gray-400 hover:text-white hover:bg-studio-800/60'
+            }`}
+          >
+            📚 AI Novel Storyboard Studio (PDF/MD → Bible → Images)
+          </button>
         </div>
 
         {studioTab === 'mv_director' ? (
@@ -1308,6 +1320,24 @@ export default function StudioDashboard() {
               )
             }
             onNotify={showNotification}
+          />
+        ) : studioTab === 'novel_studio' ? (
+          <NovelDirectorStudio
+            connection={connection}
+            onRefreshConnection={() =>
+              checkConnections(
+                connection.comfyUrl,
+                connection.sidecarUrl,
+                connection.llmUrl,
+                connection.llmProviderMode,
+                connection.llmApiKey || '',
+                connection.llmModel || ''
+              )
+            }
+            onNotify={showNotification}
+            onSwitchLlmMode={handleSwitchLlmMode}
+            onChangeLlmModel={handleChangeLlmModel}
+            onSendShotToVideoQueue={(item) => handleAddToQueue(item.config, false)}
           />
         ) : (
           <>

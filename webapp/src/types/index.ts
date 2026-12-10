@@ -162,3 +162,135 @@ export interface PromptVaultPayload {
   prompts: SavedPromptEntry[];
   pendingQueue: QueueItem[];
 }
+
+// ---------------------------------------------------------------------------
+// AI Novel Storyboard Studio (Phase 0 -> Phase 1 -> Phase 2 -> Phase 3 Ready)
+// ---------------------------------------------------------------------------
+export type NovelVisualStyle = 'realistic' | 'manga';
+export type NovelImageEngine = 'auto' | 'minimax_h3' | 'qwen21' | 'local_flux';
+export type NovelAspectRatio = '16:9' | '9:16' | '1:1';
+
+export interface NovelCharacterWardrobe {
+  id: string;
+  label_th: string;
+  outfit_en: string;
+}
+
+export interface NovelCharacter {
+  id: string;
+  name: string;
+  role: string;
+  aliases: string[];
+  description_th: string;
+  visual_anchor_en: string;
+  portrait_prompt_en: string;
+  default_outfit_en: string;
+  wardrobe_variants: NovelCharacterWardrobe[];
+  voice_profile_hint?: string;
+  ref_image_rel: string;
+}
+
+export interface NovelLocation {
+  id: string;
+  name: string;
+  description_th: string;
+  visual_prompt_en: string;
+  lighting_lock_en: string;
+  ref_image_rel: string;
+}
+
+export interface NovelBible {
+  title: string;
+  genre: string;
+  logline_th: string;
+  visual_style: NovelVisualStyle;
+  manga_sub_style: MangaSubStyle;
+  visual_style_prompt: string;
+  global_color_palette: string;
+  updated_at?: string;
+  characters: NovelCharacter[];
+  locations: NovelLocation[];
+}
+
+export interface NovelShot {
+  shot_id: number;
+  shot_code: string;
+  chapter_index: number;
+  chapter_title: string;
+  scene_index: number;
+  title: string;
+  thai_story_beat: string;
+  character_ids: string[];
+  wardrobe_map: Record<string, string>;
+  location_id: string;
+  shot_type: string;
+  camera_angle: string;
+  camera_movement: string;
+  mood: string;
+  continuity_mode: 'new_cut' | 'continue_prev';
+  estimated_duration_sec: number;
+  lighting_lock_en: string;
+  keyframe_prompt_en: string;
+  negative_prompt_en: string;
+  motion_prompt_en: string;
+  audio_prompt_en: string;
+  dialogue_or_narration_th: string;
+  panel_image_rel: string;
+  panel_status: 'pending' | 'completed' | 'failed';
+  panel_engine_used?: string | null;
+  video_status: 'pending' | 'completed' | 'failed';
+  video_rel?: string | null;
+}
+
+export interface NovelStoryboard {
+  title: string;
+  visual_style: NovelVisualStyle;
+  manga_sub_style: MangaSubStyle;
+  aspect_ratio: NovelAspectRatio;
+  updated_at?: string;
+  total_shots: number;
+  shots: NovelShot[];
+}
+
+export interface NovelChapterSummary {
+  chapter_index: number;
+  title: string;
+  char_count: number;
+  chunk_count: number;
+  text?: string;
+}
+
+export interface NovelParsedSummary {
+  source_filename: string;
+  parsed_at: string;
+  total_chars: number;
+  total_chapters: number;
+  total_chunks: number;
+  chapters: NovelChapterSummary[];
+}
+
+export interface NovelProjectConfig {
+  slug: string;
+  title: string;
+  visual_style: NovelVisualStyle;
+  manga_sub_style: MangaSubStyle;
+  intensity: PromptIntensity;
+  aspect_ratio: NovelAspectRatio;
+  image_engine: NovelImageEngine;
+  source_filename: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NovelProject {
+  slug: string;
+  project: NovelProjectConfig;
+  parsedSummary: NovelParsedSummary | null;
+  bible: NovelBible | null;
+  storyboard: NovelStoryboard | null;
+  files: {
+    refs: Record<string, { size: number; mtimeMs: number }>;
+    locations: Record<string, { size: number; mtimeMs: number }>;
+    panels: Record<string, { size: number; mtimeMs: number }>;
+  };
+}

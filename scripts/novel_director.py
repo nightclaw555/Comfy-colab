@@ -1,0 +1,2299 @@
+"""
+AI Novel Storyboard Studio Pipeline (Hybrid Local PC + Colab GPU)
+==================================================================
+Phase 0 (Local PC - 0 Credits):
+  - Parse .pdf (PyMuPDF/pypdf) or .md/.txt novels
+  - Split into chapters & smart overlapping chunks safe for Qwen4 context
+
+Phase 1 (Qwen4 Colab L4/T4 or OpenRouter):
+  - Pass 1A: Map-reduce chunk entity & plot extraction (checkpointed per chunk)
+  - Pass 1B: Consolidate Master Character Bible & Location Bible
+  - Pass 1C: Chapter-by-chapter Storyboard breakdown with Phase 3 Long-Video fields
+
+Phase 2 (Colab MiniMax-H3 / Qwen-Image 2.1 or Local FLUX):
+  - Stage 2A: Generate Character Master Portraits & optional Location Refs
+  - Optional Vision Sync: Qwen4 Vision scans generated portraits to lock visual anchors
+  - Stage 2B: Multi-Reference (up to 3 refs) Storyboard Image generation per shot
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import hashlib
+import importlib.util
+import io
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import time
+import urllib.parse
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import requests
+
+# Ensure clean UTF-8 logs on Windows consoles
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+NOVEL_PROJECTS_ROOT = REPO_ROOT / "outputs" / "novel_projects"
+DEFAULT_LOCAL_FLUX_URL = "http://127.0.0.1:8210"
+DEFAULT_LOCAL_FLUX_OUTPUTS = Path(r"C:\Users\Administrator\comfyui-flux2-dashboard\outputs")
+DEFAULT_LLM_URL = "https://sidecar.ayaigaldie.site/llm"
+DEFAULT_LLM_MODEL = "qwen4-35b-a3b-uncensored"
+
+PANEL_ASPECT_PRESETS: Dict[str, Tuple[int, int]] = {
+    "16:9": (1536, 864),
+    "9:16": (864, 1536),
+    "1:1": (1280, 1280),
+}
+
+FLUX_ASPECT_PRESETS: Dict[str, Tuple[int, int]] = {
+    "16:9": (1024, 576),
+    "9:16": (576, 1024),
+    "1:1": (1024, 1024),
+}
+
+MANGA_SUBSTYLE_DIRECTIVES: Dict[str, str] = {
+    "webtoon_color": (
+        "High-budget Korean webtoon / manhwa full-color digital illustration, "
+        "cel-shaded skin gradients, luminous rim lighting, crisp lineart, cinematic framing"
+    ),
+    "seinen_bw": (
+        "Japanese seinen manga illustration, crisp black ink lineart, dramatic screentone shading, "
+        "expressive hatching, high-contrast monochrome black and white comic art"
+    ),
+    "anime_25d": (
+        "Semi-realistic 2.5D anime feature film still, painterly subsurface skin shading, "
+        "expressive detailed eyes, rich atmospheric depth of field, cinematic lighting"
+    ),
+    "dark_fantasy_comic": (
+        "Dark fantasy graphic novel illustration, heavy moody ink shadows, textured brushwork, "
+        "intense dramatic perspective, atmospheric cinematic color grading"
+    ),
+}
+
+QWEN_CLIP_CANDIDATES = [
+    "qwen3vl_8b_abliterated_int8_convrot.safetensors",
+    "qwen3-vl-8b-heretic-1.3.0-int8convrot.safetensors",
+    "qwen3vl_8b_int8_convrot.safetensors",
+]
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def load_dotenv_files() -> None:
+    """Load simple KEY=VALUE entries from .env files without extra dependencies."""
+    candidates = [
+        REPO_ROOT / ".env",
+        REPO_ROOT / "scripts" / ".env",
+        Path.cwd() / ".env",
+    ]
+    for env_path in candidates:
+        if not env_path.is_file():
+            continue
+        try:
+            for raw_line in env_path.read_text(encoding="utf-8-sig").splitlines():
+                line = raw_line.strip().lstrip("\ufeff")
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip().lstrip("\ufeff")
+                v = v.strip().strip('"').strip("'")
+                if k and k not in os.environ:
+                    os.environ[k] = v
+        except Exception as exc:
+            print(f"[Warn] Failed reading {env_path}: {exc}")
+
+
+def has_module(name: str) -> bool:
+    return importlib.util.find_spec(name) is not None
+
+
+def sanitize_slug(raw: str, fallback_prefix: str = "novel") -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", (raw or "").strip()).strip("_").lower()
+    if cleaned:
+        return cleaned[:64]
+    h = hashlib.sha1((raw or str(time.time())).encode("utf-8")).hexdigest()[:8]
+    return f"{fallback_prefix}_{h}"
+
+
+def unique_ascii_id(name: str, prefix: str, existing: set[str]) -> str:
+    ascii_part = re.sub(r"[^a-zA-Z0-9]+", "_", (name or "").strip()).strip("_").lower()
+    if not ascii_part:
+        ascii_part = hashlib.sha1((name or str(len(existing))).encode("utf-8")).hexdigest()[:6]
+    base = f"{prefix}_{ascii_part[:28]}"
+    candidate = base
+    n = 2
+    while candidate in existing:
+        candidate = f"{base}_{n}"
+        n += 1
+    existing.add(candidate)
+    return candidate
+
+
+def read_json(path: Path, default: Any = None) -> Any:
+    if not path.is_file():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def ensure_project_dirs(project_dir: Path) -> None:
+    for sub in ("source", "bible", "bible/refs", "bible/locations", "storyboard", "storyboard/panels", "video"):
+        (project_dir / sub).mkdir(parents=True, exist_ok=True)
+
+
+def load_or_init_project(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]:
+    ensure_project_dirs(project_dir)
+    proj_path = project_dir / "project.json"
+    proj = read_json(proj_path, {}) or {}
+    now = utc_now_iso()
+
+    proj.setdefault("slug", project_dir.name)
+    proj.setdefault("title", getattr(args, "title", None) or project_dir.name)
+    proj.setdefault("visual_style", "realistic")
+    proj.setdefault("manga_sub_style", "webtoon_color")
+    proj.setdefault("intensity", "sfw")
+    proj.setdefault("aspect_ratio", "16:9")
+    proj.setdefault("image_engine", "auto")
+    proj.setdefault("source_filename", "")
+    proj.setdefault("created_at", now)
+    proj["updated_at"] = now
+
+    if getattr(args, "title", None):
+        proj["title"] = args.title
+    if getattr(args, "visual_style", None):
+        proj["visual_style"] = args.visual_style
+    if getattr(args, "manga_sub_style", None):
+        proj["manga_sub_style"] = args.manga_sub_style
+    if getattr(args, "intensity", None):
+        proj["intensity"] = args.intensity
+    if getattr(args, "aspect_ratio", None):
+        proj["aspect_ratio"] = args.aspect_ratio
+    if getattr(args, "image_engine", None):
+        proj["image_engine"] = args.image_engine
+
+    write_json(proj_path, proj)
+    return proj
+
+
+# ---------------------------------------------------------------------------
+# Phase 0: Document Ingestion (.pdf / .md / .txt) & Smart Chunking
+# ---------------------------------------------------------------------------
+def normalize_novel_text(text: str) -> str:
+    text = text.replace("\r\n", "\n").replace("\r", "\n").lstrip("\ufeff")
+    # Collapse excessive spaces inside lines while preserving paragraph breaks
+    lines = []
+    for raw in text.split("\n"):
+        line = re.sub(r"[ \t\u00a0]+", " ", raw).strip()
+        lines.append(line)
+    normalized = "\n".join(lines)
+    normalized = re.sub(r"\n{3,}", "\n\n", normalized)
+    return normalized.strip()
+
+
+def extract_text_from_source(source_path: Path) -> str:
+    ext = source_path.suffix.lower()
+    if ext in (".md", ".markdown", ".txt"):
+        return normalize_novel_text(source_path.read_text(encoding="utf-8-sig", errors="replace"))
+
+    if ext == ".pdf":
+        if has_module("pymupdf") or has_module("fitz"):
+            try:
+                import pymupdf as fitz  # type: ignore
+            except ImportError:
+                import fitz  # type: ignore
+
+            pages: List[str] = []
+            with fitz.open(str(source_path)) as doc:
+                for page in doc:
+                    txt = page.get_text("text") or ""
+                    if txt.strip():
+                        pages.append(txt.strip())
+            return normalize_novel_text("\n\n".join(pages))
+
+        if has_module("pypdf"):
+            from pypdf import PdfReader  # type: ignore
+
+            reader = PdfReader(str(source_path))
+            pages = [(p.extract_text() or "").strip() for p in reader.pages]
+            return normalize_novel_text("\n\n".join([p for p in pages if p]))
+
+        raise RuntimeError(
+            "ไม่พบไลบรารีอ่านไฟล์ PDF (pymupdf / pypdf) กรุณารัน scripts\\install_novel_deps.bat หรือติดตั้งด้วย pip install pymupdf"
+        )
+
+    raise ValueError(f"Unsupported novel file extension: {ext} (supported: .pdf, .md, .txt)")
+
+
+CHAPTER_HEADER_RE = re.compile(
+    r"^(?:"
+    r"(?:#{1,3}\s+.+)"
+    r"|(?:บทที่\s*[0-9๐-๙]+.*)"
+    r"|(?:ตอนที่\s*[0-9๐-๙]+.*)"
+    r"|(?:ภาค(?:ที่)?\s*[0-9๐-๙]+.*)"
+    r"|(?:บทนำ.*|บทส่งท้าย.*|อารัมภบท.*)"
+    r"|(?:Chapter\s+(?:\d+|[IVXLCDM]+)\b.*)"
+    r"|(?:Prologue\b.*|Epilogue\b.*)"
+    r"|(?:EP\.?\s*\d+.*)"
+    r")$",
+    re.IGNORECASE,
+)
+
+
+def split_into_chapters(full_text: str, is_markdown: bool = False) -> List[Dict[str, Any]]:
+    lines = full_text.split("\n")
+    markers: List[Tuple[int, str]] = []
+
+    for idx, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if not line:
+            continue
+        if is_markdown and re.match(r"^#{1,3}\s+\S+", line):
+            title = re.sub(r"^#{1,3}\s+", "", line).strip()
+            markers.append((idx, title))
+        elif not is_markdown and len(line) <= 100 and CHAPTER_HEADER_RE.match(line):
+            markers.append((idx, line))
+
+    chapters: List[Dict[str, Any]] = []
+    if len(markers) >= 1:
+        # Optional preamble before first heading
+        first_idx = markers[0][0]
+        if first_idx > 0:
+            pre_text = "\n".join(lines[:first_idx]).strip()
+            if len(pre_text) >= 200:
+                chapters.append({"title": "บทนำ / Preamble", "text": pre_text})
+
+        for i, (start_idx, title) in enumerate(markers):
+            end_idx = markers[i + 1][0] if i + 1 < len(markers) else len(lines)
+            body = "\n".join(lines[start_idx + 1 : end_idx]).strip()
+            if not body:
+                body = title
+            chapters.append({"title": title[:120], "text": body})
+    else:
+        # Segment evenly into logical chapters (~6,500 chars each) on paragraph boundaries
+        target_chap_chars = 6500
+        paragraphs = [p.strip() for p in re.split(r"\n{2,}", full_text) if p.strip()]
+        if not paragraphs:
+            paragraphs = [full_text]
+        buf: List[str] = []
+        buf_len = 0
+        chap_num = 1
+        for p in paragraphs:
+            if buf and buf_len + len(p) > target_chap_chars:
+                chapters.append({"title": f"บทที่ {chap_num}", "text": "\n\n".join(buf)})
+                chap_num += 1
+                buf = [p]
+                buf_len = len(p)
+            else:
+                buf.append(p)
+                buf_len += len(p) + 2
+        if buf:
+            chapters.append({"title": f"บทที่ {chap_num}", "text": "\n\n".join(buf)})
+
+    # Filter tiny accidental empty chapters & assign 1-based index
+    final_chapters: List[Dict[str, Any]] = []
+    for ch in chapters:
+        txt = ch["text"].strip()
+        if not txt:
+            continue
+        final_chapters.append(
+            {
+                "chapter_index": len(final_chapters) + 1,
+                "title": ch["title"],
+                "char_count": len(txt),
+                "text": txt,
+            }
+        )
+    return final_chapters
+
+
+def chunk_text_smart(text: str, chunk_chars: int = 2400, overlap_chars: int = 180) -> List[str]:
+    clean = text.strip()
+    if len(clean) <= chunk_chars:
+        return [clean] if clean else []
+
+    chunks: List[str] = []
+    start = 0
+    n = len(clean)
+
+    while start < n:
+        end = min(n, start + chunk_chars)
+        if end < n:
+            window_start = max(start + int(chunk_chars * 0.55), start + 1)
+            cut = -1
+            for sep in ("\n\n", "\n", "。", ". ", "! ", "? ", " "):
+                pos = clean.rfind(sep, window_start, end)
+                if pos > cut:
+                    cut = pos + len(sep)
+            if cut > start:
+                end = cut
+
+        piece = clean[start:end].strip()
+        if piece:
+            chunks.append(piece)
+        if end >= n:
+            break
+        next_start = max(start + 1, end - overlap_chars)
+        start = next_start
+
+    return chunks
+
+
+def stage_parse(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]:
+    proj = load_or_init_project(project_dir, args)
+    source_dir = project_dir / "source"
+
+    src_arg = getattr(args, "source", None)
+    if src_arg:
+        src_path = Path(src_arg).expanduser().resolve()
+        if not src_path.is_file():
+            raise FileNotFoundError(f"Source novel file not found: {src_path}")
+        dest_src = source_dir / f"original{src_path.suffix.lower()}"
+        if src_path != dest_src.resolve():
+            shutil.copy2(src_path, dest_src)
+        proj["source_filename"] = src_path.name
+    else:
+        candidates = sorted(source_dir.glob("original.*"))
+        if not candidates:
+            raise FileNotFoundError(f"No --source given and no original.* found in {source_dir}")
+        dest_src = candidates[0]
+        if not proj.get("source_filename"):
+            proj["source_filename"] = dest_src.name
+
+    print(f"[Phase 0: Parse] Extracting text from {dest_src.name}...")
+    full_text = extract_text_from_source(dest_src)
+    if not full_text.strip():
+        raise RuntimeError("Extracted text is empty. If this is a scanned-image PDF, please provide text-based PDF or Markdown.")
+
+    is_md = dest_src.suffix.lower() in (".md", ".markdown")
+    raw_chapters = split_into_chapters(full_text, is_markdown=is_md)
+
+    chunk_chars = max(800, int(getattr(args, "chunk_chars", 2400) or 2400))
+    overlap_chars = max(0, min(chunk_chars // 3, int(getattr(args, "overlap_chars", 180) or 180)))
+
+    total_chunks = 0
+    chapters_out: List[Dict[str, Any]] = []
+    for ch in raw_chapters:
+        ch_idx = ch["chapter_index"]
+        raw_chunks = chunk_text_smart(ch["text"], chunk_chars=chunk_chars, overlap_chars=overlap_chars)
+        chunk_objs = []
+        for c_i, c_txt in enumerate(raw_chunks, start=1):
+            total_chunks += 1
+            chunk_objs.append(
+                {
+                    "chunk_id": f"ch{ch_idx:02d}_ck{c_i:02d}",
+                    "chunk_index": c_i,
+                    "char_count": len(c_txt),
+                    "text": c_txt,
+                }
+            )
+        chapters_out.append(
+            {
+                "chapter_index": ch_idx,
+                "title": ch["title"],
+                "char_count": ch["char_count"],
+                "chunk_count": len(chunk_objs),
+                "text": ch["text"],
+                "chunks": chunk_objs,
+            }
+        )
+
+    parsed_payload = {
+        "source_filename": proj.get("source_filename", dest_src.name),
+        "parsed_at": utc_now_iso(),
+        "total_chars": len(full_text),
+        "total_chapters": len(chapters_out),
+        "total_chunks": total_chunks,
+        "chunk_chars": chunk_chars,
+        "overlap_chars": overlap_chars,
+        "chapters": chapters_out,
+    }
+    write_json(source_dir / "parsed_chapters.json", parsed_payload)
+
+    if proj.get("title") == project_dir.name and chapters_out:
+        proj["title"] = Path(proj["source_filename"]).stem or project_dir.name
+    proj["updated_at"] = utc_now_iso()
+    write_json(project_dir / "project.json", proj)
+
+    print(
+        f"[Phase 0: Parse] Done! {len(chapters_out)} chapters, {total_chunks} chunks, "
+        f"{len(full_text):,} chars -> source/parsed_chapters.json"
+    )
+    return parsed_payload
+
+
+# ---------------------------------------------------------------------------
+# Phase 1: Qwen4 OpenAI-Compatible Client & Robust JSON Parser
+# ---------------------------------------------------------------------------
+def normalize_llm_base_url(llm_url: str) -> str:
+    clean = (llm_url or "").strip().rstrip("/")
+    clean = re.sub(r"/v1/chat/completions$", "", clean, flags=re.IGNORECASE)
+    clean = re.sub(r"/v1$", "", clean, flags=re.IGNORECASE)
+    return clean
+
+
+def extract_json_payload(raw_text: str) -> Optional[Dict[str, Any]]:
+    if not raw_text:
+        return None
+    cleaned = re.sub(r"<think>[\s\S]*?</think>", "", raw_text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"```json\s*", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"```\s*", "", cleaned).strip()
+
+    candidates: List[str] = [cleaned]
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        candidates.append(cleaned[first_brace : last_brace + 1])
+
+    for cand in candidates:
+        for attempt in (cand, re.sub(r",\s*([}\]])", r"\1", cand)):
+            try:
+                parsed = json.loads(attempt)
+                if isinstance(parsed, dict):
+                    return parsed
+            except Exception:
+                continue
+    return None
+
+
+def call_llm_chat(
+    llm_url: str,
+    model: str,
+    messages: List[Dict[str, Any]],
+    api_key: Optional[str] = None,
+    temperature: float = 0.55,
+    max_tokens: int = 2400,
+    timeout_sec: int = 240,
+) -> str:
+    base_url = normalize_llm_base_url(llm_url)
+    if not base_url:
+        raise ValueError("LLM URL is required (--llm-url or LLM_URL env).")
+
+    is_openrouter = "openrouter.ai" in base_url.lower()
+    headers: Dict[str, str] = {
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream, application/json",
+    }
+    if api_key and api_key.strip():
+        headers["Authorization"] = f"Bearer {api_key.strip()}"
+    if is_openrouter:
+        headers["HTTP-Referer"] = "https://comfy.ayaigaldie.site"
+        headers["X-Title"] = "ComfyUI Novel Storyboard Studio"
+
+    payload: Dict[str, Any] = {
+        "model": model or DEFAULT_LLM_MODEL,
+        "messages": messages,
+        "temperature": temperature,
+        "top_p": 0.88,
+        "max_tokens": max_tokens,
+        "stream": True,
+    }
+    if not is_openrouter or "thinking" in (model or "").lower():
+        payload["reasoning_effort"] = "off"
+
+    endpoint = f"{base_url}/v1/chat/completions"
+    with requests.post(
+        endpoint,
+        headers=headers,
+        json=payload,
+        timeout=(20, timeout_sec),
+        stream=True,
+    ) as res:
+        if not res.ok:
+            detail = res.text[:500]
+            try:
+                err_json = res.json()
+                detail = err_json.get("detail") or err_json.get("error", {}).get("message") or detail
+            except Exception:
+                pass
+            raise RuntimeError(f"LLM API error ({res.status_code}) at {endpoint}: {detail}")
+
+        ct = (res.headers.get("content-type") or "").lower()
+        if "text/event-stream" in ct:
+            parts: List[str] = []
+            last_beat = time.time()
+            total_chars = 0
+            for raw_line in res.iter_lines(decode_unicode=True):
+                if not raw_line:
+                    continue
+                line = raw_line.strip()
+                if not line.startswith("data:"):
+                    continue
+                data_str = line[5:].strip()
+                if not data_str or data_str == "[DONE]":
+                    continue
+                try:
+                    chunk_obj = json.loads(data_str)
+                    delta = chunk_obj.get("choices", [{}])[0].get("delta", {}).get("content")
+                    if isinstance(delta, str) and delta:
+                        parts.append(delta)
+                        total_chars += len(delta)
+                        now = time.time()
+                        if now - last_beat >= 12.0:
+                            last_beat = now
+                            print(f"    ...streaming LLM output ({total_chars} chars received)", flush=True)
+                except Exception:
+                    continue
+            content = "".join(parts)
+            if not content.strip():
+                raise RuntimeError("LLM SSE stream ended with empty content.")
+            return content
+
+        data = res.json()
+        content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+        if not isinstance(content, str) or not content.strip():
+            raise RuntimeError(f"LLM returned empty content: {json.dumps(data)[:400]}")
+        return content
+
+
+def call_llm_json(
+    llm_url: str,
+    model: str,
+    messages: List[Dict[str, Any]],
+    api_key: Optional[str] = None,
+    temperature: float = 0.55,
+    max_tokens: int = 2400,
+) -> Dict[str, Any]:
+    raw = call_llm_chat(
+        llm_url=llm_url,
+        model=model,
+        messages=messages,
+        api_key=api_key,
+        temperature=temperature,
+        max_tokens=max_tokens,
+    )
+    parsed = extract_json_payload(raw)
+    if parsed is not None:
+        return parsed
+
+    print("[LLM] JSON parse failed on first pass; retrying with low temperature (0.3)...")
+    retry_messages = list(messages) + [
+        {
+            "role": "user",
+            "content": "Your previous reply was not valid JSON. Return ONLY valid raw JSON matching the exact schema with no markdown fences and no explanation.",
+        }
+    ]
+    raw2 = call_llm_chat(
+        llm_url=llm_url,
+        model=model,
+        messages=retry_messages,
+        api_key=api_key,
+        temperature=0.3,
+        max_tokens=max_tokens,
+    )
+    parsed2 = extract_json_payload(raw2)
+    if parsed2 is not None:
+        return parsed2
+    raise RuntimeError(f"Failed to parse JSON from LLM output. Sample: {raw2[:400]}")
+
+
+def get_novel_style_directive(visual_style: str, manga_sub_style: str) -> str:
+    if visual_style == "manga":
+        sub = MANGA_SUBSTYLE_DIRECTIVES.get(manga_sub_style, MANGA_SUBSTYLE_DIRECTIVES["webtoon_color"])
+        return f"Manga / Webtoon Illustration Style: {sub}"
+    return (
+        "Photorealistic Cinematic Film Style: live-action 35mm cinema still, realistic human skin texture, "
+        "natural fabric folds, volumetric atmospheric lighting, shallow depth of field, high-budget movie production"
+    )
+
+
+def get_intensity_directive(intensity: str, visual_style: str) -> str:
+    if intensity == "explicit":
+        if visual_style == "manga":
+            return (
+                "Mature uncensored adult manga/webtoon storytelling when the novel calls for it: "
+                "depict passionate romance, anatomy, and dramatic framing vividly and faithfully."
+            )
+        return (
+            "Mature uncensored adult cinematic storytelling when the novel calls for it: "
+            "describe sensual/intimate emotion, skin texture, fabric state, and lighting tastefully in photographic prose."
+        )
+    if intensity == "sensual":
+        return "Sensual, romantic, emotionally charged aesthetic; evocative gaze, mood lighting, and physical presence without explicit nudity."
+    return "Keep imagery tasteful and SFW, focusing on drama, action, emotion, composition, and storytelling."
+
+
+# ---------------------------------------------------------------------------
+# Phase 1A + 1B: Analyze Novel -> Chunk Notes -> Master Bible
+# ---------------------------------------------------------------------------
+def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]:
+    proj = load_or_init_project(project_dir, args)
+    parsed_path = project_dir / "source" / "parsed_chapters.json"
+    parsed = read_json(parsed_path)
+    if not parsed or not parsed.get("chapters"):
+        raise FileNotFoundError("parsed_chapters.json not found. Run --stage parse first.")
+
+    llm_url = getattr(args, "llm_url", None) or os.environ.get("LLM_URL") or DEFAULT_LLM_URL
+    llm_model = getattr(args, "llm_model", None) or os.environ.get("LLM_MODEL") or DEFAULT_LLM_MODEL
+    llm_api_key = getattr(args, "llm_api_key", None) or os.environ.get("LLM_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
+    force = bool(getattr(args, "force", False))
+
+    notes_path = project_dir / "bible" / "chunk_notes.json"
+    chunk_notes_data = read_json(notes_path, {"chunks": {}}) or {"chunks": {}}
+    chunk_map: Dict[str, Any] = chunk_notes_data.get("chunks") or {}
+
+    chapters = parsed["chapters"]
+    total_chunks = parsed.get("total_chunks") or sum(len(c.get("chunks", [])) for c in chapters)
+    print(f"[Phase 1A: Analyze] Reading {len(chapters)} chapters ({total_chunks} chunks) via {llm_model}...")
+
+    known_chars: List[str] = []
+    for existing_note in chunk_map.values():
+        for c in existing_note.get("characters_seen") or []:
+            nm = (c.get("name") or "").strip()
+            if nm and nm not in known_chars:
+                known_chars.append(nm)
+
+    processed = 0
+    for ch in chapters:
+        ch_idx = ch["chapter_index"]
+        ch_title = ch["title"]
+        for ck in ch.get("chunks") or []:
+            ck_id = ck["chunk_id"]
+            processed += 1
+            if not force and ck_id in chunk_map:
+                print(f"  [Skip] {ck_id} ({processed}/{total_chunks}) already extracted")
+                continue
+
+            print(f"  [Pass 1A] Extracting {ck_id} ({processed}/{total_chunks})...")
+            known_hint = ", ".join(known_chars[:25]) if known_chars else "(ยังไม่มี)"
+            sys_prompt = (
+                "You are an expert Thai/English Novel Analyst and Visual Continuity Supervisor.\n"
+                "Read the novel excerpt carefully and extract structured story facts for building a Character & Location Bible.\n"
+                "Return ONLY valid JSON (no markdown fences) matching:\n"
+                "{\n"
+                '  "summary_th": "สรุปเหตุการณ์สำคัญในช่วงนี้เป็นภาษาไทย 2-4 ประโยค",\n'
+                '  "characters_seen": [\n'
+                "    {\n"
+                '      "name": "ชื่อหลักของตัวละคร",\n'
+                '      "aliases": ["ชื่อเรียกอื่นหรือฉายา"],\n'
+                '      "role": "protagonist | supporting | antagonist",\n'
+                '      "physical_traits": "อายุ รูปร่าง ใบหน้า สีผม ทรงผม ดวงตา ตำหนิ/จุดเด่น (ระบุตามที่นิยายบอก)",\n'
+                '      "outfits": ["ชุดหรือเครื่องแต่งกายที่ปรากฏในช่วงนี้"],\n'
+                '      "personality": "บุคลิก/น้ำเสียงสั้นๆ"\n'
+                "    }\n"
+                "  ],\n"
+                '  "locations_seen": [\n'
+                "    {\n"
+                '      "name": "ชื่อสถานที่",\n'
+                '      "visual_details": "ลักษณะฉาก สภาพแวดล้อม ของตกแต่ง ช่วงเวลา",\n'
+                '      "mood_lighting": "แสงและบรรยากาศของฉาก"\n'
+                "    }\n"
+                "  ],\n"
+                '  "key_events_th": ["เหตุการณ์ย่อยที่ควรทำเป็นภาพ Storyboard"]\n'
+                "}"
+            )
+            user_prompt = (
+                f"Chapter {ch_idx}: {ch_title} (Chunk {ck_id})\n"
+                f"Previously seen character names (reuse exact canonical names when same person): {known_hint}\n\n"
+                f"Novel excerpt:\n{ck['text']}"
+            )
+            note = call_llm_json(
+                llm_url=llm_url,
+                model=llm_model,
+                messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
+                api_key=llm_api_key,
+                temperature=0.45,
+                max_tokens=1800,
+            )
+            note["chunk_id"] = ck_id
+            note["chapter_index"] = ch_idx
+            note["chapter_title"] = ch_title
+            chunk_map[ck_id] = note
+
+            for c in note.get("characters_seen") or []:
+                nm = (c.get("name") or "").strip()
+                if nm and nm not in known_chars:
+                    known_chars.append(nm)
+
+            write_json(notes_path, {"updated_at": utc_now_iso(), "chunks": chunk_map})
+
+    # Pass 1B: Consolidate into Master Bible
+    print("[Phase 1B: Consolidate] Synthesizing Master Character & Location Bible...")
+    visual_style = proj.get("visual_style", "realistic")
+    manga_sub = proj.get("manga_sub_style", "webtoon_color")
+    intensity = proj.get("intensity", "sfw")
+    style_dir = get_novel_style_directive(visual_style, manga_sub)
+    intensity_dir = get_intensity_directive(intensity, visual_style)
+
+    # Condense notes so prefill stays fast and safely within 8K context
+    ordered_notes = [chunk_map[ck["chunk_id"]] for ch in chapters for ck in (ch.get("chunks") or []) if ck["chunk_id"] in chunk_map]
+    condensed_lines: List[str] = []
+    total_budget_chars = 8000
+    used_chars = 0
+    for n in ordered_notes:
+        chars_str = "; ".join(
+            f"{c.get('name', '?')} ({', '.join(c.get('aliases') or [])}): {c.get('physical_traits', '')} | outfits: {', '.join(c.get('outfits') or [])}"
+            for c in (n.get("characters_seen") or [])[:6]
+        )
+        locs_str = "; ".join(
+            f"{l.get('name', '?')}: {l.get('visual_details', '')} ({l.get('mood_lighting', '')})"
+            for l in (n.get("locations_seen") or [])[:4]
+        )
+        entry = f"[{n.get('chunk_id')}] {n.get('summary_th', '')}\n  Chars: {chars_str}\n  Locs: {locs_str}"
+        if used_chars + len(entry) > total_budget_chars:
+            # Compact fallback for long novels
+            entry = f"[{n.get('chunk_id')}] {str(n.get('summary_th', ''))[:160]} | Chars: {', '.join(c.get('name','') for c in (n.get('characters_seen') or [])[:4])}"
+        if used_chars + len(entry) <= total_budget_chars + 1500:
+            condensed_lines.append(entry)
+            used_chars += len(entry)
+
+    bible_sys = (
+        "You are an elite Visual Director & Character Designer.\n"
+        "Merge the extracted chapter notes into a single unified Master Character & Location Bible.\n"
+        "IMPORTANT RULES:\n"
+        "1. Merge duplicate character entries/aliases/nicknames into ONE canonical character entry. Include at most the TOP 8 most important characters and TOP 10 recurring locations so the JSON stays concise and never truncates.\n"
+        "2. All visual prompts (`visual_anchor_en`, `portrait_prompt_en`, `default_outfit_en`, `visual_prompt_en`, `lighting_lock_en`) MUST be concise, concrete English ready for image generation (max 1-2 sentences per field, max 2 wardrobe_variants per character).\n"
+        "3. `portrait_prompt_en` must describe a clean head-and-shoulders or half-body portrait facing camera against a simple neutral background (for clean identity locking).\n"
+        "4. `visual_anchor_en` must be a tight 25-40 word English physical anchor (ethnicity/age, face shape, eyes, hair style & color, build, signature marks) to paste consistently into every storyboard shot.\n"
+        f"5. Visual Style Target: {style_dir}\n"
+        f"6. Content Tone: {intensity_dir}\n\n"
+        "Return ONLY valid JSON matching:\n"
+        "{\n"
+        '  "title": "ชื่อเรื่องนิยาย",\n'
+        '  "genre": "แนวนิยาย",\n'
+        '  "logline_th": "เรื่องย่อแก่นเรื่องภาษาไทย 2-3 ประโยค",\n'
+        '  "visual_style_prompt": "Consistent English art style & rendering directive for the entire project",\n'
+        '  "global_color_palette": "Dominant color palette and mood notes",\n'
+        '  "characters": [\n'
+        "    {\n"
+        '      "name": "ชื่อตัวละคร",\n'
+        '      "role": "protagonist | supporting | antagonist",\n'
+        '      "aliases": ["ชื่อเรียกอื่น"],\n'
+        '      "description_th": "คำอธิบายตัวละครและบทบาทภาษาไทย",\n'
+        '      "visual_anchor_en": "25-40 words fixed physical identity description in English",\n'
+        '      "portrait_prompt_en": "Detailed English portrait prompt on clean neutral studio background, facing camera",\n'
+        '      "default_outfit_en": "Primary outfit description in English",\n'
+        '      "wardrobe_variants": [\n'
+        '        {"id": "outfit_default", "label_th": "ชุดหลัก", "outfit_en": "..."}\n'
+        "      ],\n"
+        '      "voice_profile_hint": "Thai voice tone/age hint for future Phase 3 TTS"\n'
+        "    }\n"
+        "  ],\n"
+        '  "locations": [\n'
+        "    {\n"
+        '      "name": "ชื่อสถานที่",\n'
+        '      "description_th": "รายละเอียดสถานที่ภาษาไทย",\n'
+        '      "visual_prompt_en": "Detailed English environment prompt without characters",\n'
+        '      "lighting_lock_en": "Consistent lighting and color temperature keywords for this location"\n'
+        "    }\n"
+        "  ]\n"
+        "}"
+    )
+
+    raw_bible = call_llm_json(
+        llm_url=llm_url,
+        model=llm_model,
+        messages=[
+            {"role": "system", "content": bible_sys},
+            {
+                "role": "user",
+                "content": f"Novel Title: {proj.get('title', project_dir.name)}\n\nExtracted Notes:\n" + "\n".join(condensed_lines),
+            },
+        ],
+        api_key=llm_api_key,
+        temperature=0.5,
+        max_tokens=4800,
+    )
+
+    bible_path = project_dir / "bible" / "novel_bible.json"
+    old_bible = read_json(bible_path, {}) or {}
+    old_chars_by_name = {str(c.get("name", "")).strip().lower(): c for c in (old_bible.get("characters") or [])}
+    old_locs_by_name = {str(l.get("name", "")).strip().lower(): l for l in (old_bible.get("locations") or [])}
+
+    used_char_ids: set[str] = set()
+    characters_out: List[Dict[str, Any]] = []
+    for c in raw_bible.get("characters") or []:
+        cname = str(c.get("name") or "Character").strip()
+        prev = old_chars_by_name.get(cname.lower())
+        cid = prev["id"] if prev and prev.get("id") and prev["id"] not in used_char_ids else unique_ascii_id(cname, "char", used_char_ids)
+        used_char_ids.add(cid)
+
+        existing_ref = f"bible/refs/{cid}.png"
+        ref_rel = existing_ref if (project_dir / existing_ref).is_file() else (prev.get("ref_image_rel") if prev else existing_ref)
+        wardrobes = c.get("wardrobe_variants") or []
+        if not wardrobes:
+            wardrobes = [{"id": "outfit_default", "label_th": "ชุดหลัก", "outfit_en": str(c.get("default_outfit_en") or "")}]
+
+        characters_out.append(
+            {
+                "id": cid,
+                "name": cname,
+                "role": str(c.get("role") or "supporting"),
+                "aliases": c.get("aliases") if isinstance(c.get("aliases"), list) else [],
+                "description_th": str(c.get("description_th") or ""),
+                "visual_anchor_en": str(c.get("visual_anchor_en") or ""),
+                "portrait_prompt_en": str(c.get("portrait_prompt_en") or c.get("visual_anchor_en") or ""),
+                "default_outfit_en": str(c.get("default_outfit_en") or ""),
+                "wardrobe_variants": wardrobes,
+                "voice_profile_hint": str(c.get("voice_profile_hint") or ""),
+                "ref_image_rel": ref_rel,
+            }
+        )
+
+    used_loc_ids: set[str] = set()
+    locations_out: List[Dict[str, Any]] = []
+    for l in raw_bible.get("locations") or []:
+        lname = str(l.get("name") or "Location").strip()
+        prev = old_locs_by_name.get(lname.lower())
+        lid = prev["id"] if prev and prev.get("id") and prev["id"] not in used_loc_ids else unique_ascii_id(lname, "loc", used_loc_ids)
+        used_loc_ids.add(lid)
+        existing_loc_ref = f"bible/locations/{lid}.png"
+        loc_ref_rel = existing_loc_ref if (project_dir / existing_loc_ref).is_file() else (prev.get("ref_image_rel") if prev else existing_loc_ref)
+
+        locations_out.append(
+            {
+                "id": lid,
+                "name": lname,
+                "description_th": str(l.get("description_th") or ""),
+                "visual_prompt_en": str(l.get("visual_prompt_en") or ""),
+                "lighting_lock_en": str(l.get("lighting_lock_en") or "natural balanced cinematic lighting"),
+                "ref_image_rel": loc_ref_rel,
+            }
+        )
+
+    bible = {
+        "title": str(raw_bible.get("title") or proj.get("title") or project_dir.name),
+        "genre": str(raw_bible.get("genre") or "Drama"),
+        "logline_th": str(raw_bible.get("logline_th") or ""),
+        "visual_style": visual_style,
+        "manga_sub_style": manga_sub,
+        "visual_style_prompt": str(raw_bible.get("visual_style_prompt") or style_dir),
+        "global_color_palette": str(raw_bible.get("global_color_palette") or ""),
+        "updated_at": utc_now_iso(),
+        "characters": characters_out,
+        "locations": locations_out,
+    }
+    write_json(bible_path, bible)
+
+    proj["title"] = bible["title"]
+    proj["updated_at"] = utc_now_iso()
+    write_json(project_dir / "project.json", proj)
+
+    print(
+        f"[Phase 1B: Consolidate] Saved bible/novel_bible.json: "
+        f"{len(characters_out)} characters, {len(locations_out)} locations."
+    )
+    return bible
+
+
+# ---------------------------------------------------------------------------
+# Phase 1C: Chapter-by-Chapter Storyboard Breakdown (Phase 3 Video-Ready)
+# ---------------------------------------------------------------------------
+def build_empty_shot(
+    shot_id: int,
+    chapter_index: int,
+    chapter_title: str,
+    raw: Dict[str, Any],
+    valid_char_ids: set[str],
+    valid_loc_ids: set[str],
+) -> Dict[str, Any]:
+    char_ids = [str(c) for c in (raw.get("character_ids") or []) if str(c) in valid_char_ids][:2]
+    loc_id = str(raw.get("location_id") or "")
+    if loc_id not in valid_loc_ids:
+        loc_id = next(iter(valid_loc_ids), "")
+
+    cont = str(raw.get("continuity_mode") or "new_cut")
+    if cont not in ("new_cut", "continue_prev"):
+        cont = "new_cut"
+
+    dur = raw.get("estimated_duration_sec")
+    try:
+        dur_int = int(dur)
+    except Exception:
+        dur_int = 5
+    if dur_int not in (3, 5, 10):
+        dur_int = 5
+
+    wardrobe_map = raw.get("wardrobe_map") if isinstance(raw.get("wardrobe_map"), dict) else {}
+
+    return {
+        "shot_id": shot_id,
+        "shot_code": f"ch{chapter_index:02d}_sh{shot_id:03d}",
+        "chapter_index": chapter_index,
+        "chapter_title": chapter_title,
+        "scene_index": int(raw.get("scene_index") or 1),
+        "title": str(raw.get("title") or f"Shot {shot_id}").strip(),
+        "thai_story_beat": str(raw.get("thai_story_beat") or "").strip(),
+        "character_ids": char_ids,
+        "wardrobe_map": wardrobe_map,
+        "location_id": loc_id,
+        "shot_type": str(raw.get("shot_type") or "Medium Shot").strip(),
+        "camera_angle": str(raw.get("camera_angle") or "Eye-level").strip(),
+        "camera_movement": str(raw.get("camera_movement") or "slow push-in").strip(),
+        "mood": str(raw.get("mood") or "Cinematic").strip(),
+        "continuity_mode": cont,
+        "estimated_duration_sec": dur_int,
+        "lighting_lock_en": str(raw.get("lighting_lock_en") or "consistent cinematic lighting").strip(),
+        "keyframe_prompt_en": str(raw.get("keyframe_prompt_en") or "").strip(),
+        "negative_prompt_en": str(
+            raw.get("negative_prompt_en")
+            or "blurry, deformed anatomy, extra fingers, distorted face, watermark, text, low quality"
+        ).strip(),
+        "motion_prompt_en": str(raw.get("motion_prompt_en") or "").strip(),
+        "audio_prompt_en": str(raw.get("audio_prompt_en") or "subtle cinematic ambient atmosphere").strip(),
+        "dialogue_or_narration_th": str(raw.get("dialogue_or_narration_th") or "").strip(),
+        "panel_image_rel": f"storyboard/panels/shot_{shot_id:03d}.png",
+        "panel_status": "pending",
+        "panel_engine_used": None,
+        "video_status": "pending",
+        "video_rel": None,
+    }
+
+
+def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]:
+    proj = load_or_init_project(project_dir, args)
+    parsed = read_json(project_dir / "source" / "parsed_chapters.json")
+    bible = read_json(project_dir / "bible" / "novel_bible.json")
+    if not parsed or not bible:
+        raise FileNotFoundError("parsed_chapters.json and novel_bible.json are required. Run parse and analyze first.")
+
+    llm_url = getattr(args, "llm_url", None) or os.environ.get("LLM_URL") or DEFAULT_LLM_URL
+    llm_model = getattr(args, "llm_model", None) or os.environ.get("LLM_MODEL") or DEFAULT_LLM_MODEL
+    llm_api_key = getattr(args, "llm_api_key", None) or os.environ.get("LLM_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
+
+    target_chapter = getattr(args, "chapter", None)
+    shots_per_chapter = max(2, min(16, int(getattr(args, "shots_per_chapter", 6) or 6)))
+    force = bool(getattr(args, "force", False))
+
+    sb_path = project_dir / "storyboard" / "storyboard.json"
+    existing_sb = read_json(sb_path, {}) or {}
+    existing_shots: List[Dict[str, Any]] = list(existing_sb.get("shots") or [])
+
+    visual_style = proj.get("visual_style", "realistic")
+    manga_sub = proj.get("manga_sub_style", "webtoon_color")
+    intensity = proj.get("intensity", "sfw")
+    style_dir = bible.get("visual_style_prompt") or get_novel_style_directive(visual_style, manga_sub)
+    intensity_dir = get_intensity_directive(intensity, visual_style)
+
+    characters = bible.get("characters") or []
+    locations = bible.get("locations") or []
+    valid_char_ids = {c["id"] for c in characters if c.get("id")}
+    valid_loc_ids = {l["id"] for l in locations if l.get("id")}
+
+    compact_chars = json.dumps(
+        [
+            {
+                "id": c["id"],
+                "name": c["name"],
+                "visual_anchor_en": c.get("visual_anchor_en", ""),
+                "default_outfit_en": c.get("default_outfit_en", ""),
+                "wardrobes": c.get("wardrobe_variants", [])[:3],
+            }
+            for c in characters[:16]
+        ],
+        ensure_ascii=False,
+    )
+    compact_locs = json.dumps(
+        [
+            {
+                "id": l["id"],
+                "name": l["name"],
+                "visual_prompt_en": l.get("visual_prompt_en", ""),
+                "lighting_lock_en": l.get("lighting_lock_en", ""),
+            }
+            for l in locations[:12]
+        ],
+        ensure_ascii=False,
+    )
+
+    chapters = parsed["chapters"]
+    if target_chapter is not None:
+        chapters_to_run = [c for c in chapters if int(c["chapter_index"]) == int(target_chapter)]
+        if not chapters_to_run:
+            raise ValueError(f"Chapter {target_chapter} not found in parsed_chapters.json")
+    else:
+        chapters_to_run = chapters
+
+    # Determine chapters already generated if resuming
+    done_chapters = {int(s["chapter_index"]) for s in existing_shots if s.get("chapter_index") is not None}
+
+    for ch in chapters_to_run:
+        ch_idx = int(ch["chapter_index"])
+        ch_title = ch["title"]
+
+        if not force and ch_idx in done_chapters:
+            print(f"[Phase 1C: Storyboard] Skipping Chapter {ch_idx} (already has shots; pass --force to regenerate)")
+            continue
+
+        # Remove old shots for this chapter if regenerating
+        existing_shots = [s for s in existing_shots if int(s.get("chapter_index", -1)) != ch_idx]
+        next_shot_id = max([int(s.get("shot_id", 0)) for s in existing_shots], default=0) + 1
+
+        ch_text = ch.get("text") or ""
+        if len(ch_text) <= 4500:
+            segments = [(ch_text, shots_per_chapter)]
+        else:
+            sub_chunks = [ck["text"] for ck in (ch.get("chunks") or [])] or chunk_text_smart(ch_text, 3000, 180)
+            n_sub = len(sub_chunks)
+            base_q, rem = divmod(shots_per_chapter, n_sub)
+            segments = []
+            for idx_s, txt_s in enumerate(sub_chunks):
+                cnt = max(1, base_q + (1 if idx_s < rem else 0))
+                segments.append((txt_s, cnt))
+
+        prev_continuity = "Opening of this chapter."
+        if existing_shots:
+            last_s = sorted(existing_shots, key=lambda x: int(x.get("shot_id", 0)))[-1]
+            prev_continuity = f"Previous shot: {last_s.get('thai_story_beat', '')} (Mood: {last_s.get('mood', '')})"
+
+        print(f"[Phase 1C: Storyboard] Breaking down Chapter {ch_idx}: {ch_title} ({shots_per_chapter} shots)...")
+        for seg_idx, (seg_text, seg_shot_count) in enumerate(segments, start=1):
+            sys_prompt = (
+                "You are an elite Storyboard Director, Cinematographer, and Prompt Architect.\n"
+                f"Break the provided novel excerpt into EXACTLY {seg_shot_count} cohesive visual storyboard shots.\n"
+                "CRITICAL RULES:\n"
+                "1. Use ONLY valid `character_ids` (max 2 main characters per shot) and `location_id` from the Master Bible provided.\n"
+                "2. Embed each featured character's `visual_anchor_en` and current outfit naturally into `keyframe_prompt_en` (80-130 words English). Do NOT insert `<Picture 1>` or `<image1>` tokens — those are added dynamically by the renderer.\n"
+                "3. Keep `lighting_lock_en` consistent across consecutive shots in the same scene/location so colors never drift.\n"
+                "4. Populate Phase 3 Long-Video fields (`motion_prompt_en`, `audio_prompt_en`, `camera_movement`, `continuity_mode`, `estimated_duration_sec`, `dialogue_or_narration_th`) for every shot.\n"
+                f"5. Visual Style: {style_dir}\n"
+                f"6. Content Tone: {intensity_dir}\n\n"
+                "Return ONLY valid JSON matching:\n"
+                "{\n"
+                '  "shots": [\n'
+                "    {\n"
+                '      "scene_index": 1,\n'
+                '      "title": "Short shot title",\n'
+                '      "thai_story_beat": "สรุปเหตุการณ์ในช่องนี้เป็นภาษาไทย 1-2 ประโยค",\n'
+                '      "character_ids": ["char_id_1"],\n'
+                '      "wardrobe_map": {"char_id_1": "outfit_default"},\n'
+                '      "location_id": "loc_id_1",\n'
+                '      "shot_type": "Wide Establishing | Medium Shot | Close-up | Over-the-Shoulder | Low Angle",\n'
+                '      "camera_angle": "Eye-level | Low-angle | High-angle | Dutch angle",\n'
+                '      "camera_movement": "static | slow push-in | pan left | tracking shot | subtle orbit",\n'
+                '      "mood": "Tense | Romantic | Dramatic | Melancholic",\n'
+                '      "continuity_mode": "new_cut | continue_prev",\n'
+                '      "estimated_duration_sec": 5,\n'
+                '      "lighting_lock_en": "consistent scene lighting description",\n'
+                '      "keyframe_prompt_en": "80-130 words English still-frame prompt with character anchor, outfit, pose, expression, location, lighting, style",\n'
+                '      "negative_prompt_en": "blurry, deformed anatomy, extra fingers, watermark, low quality",\n'
+                '      "motion_prompt_en": "English video motion choreography starting from keyframe",\n'
+                '      "audio_prompt_en": "English ambient sound, foley, and subtle score",\n'
+                '      "dialogue_or_narration_th": "บทพูดหรือเสียงบรรยายภาษาไทยสั้นๆ ประจำช็อต (ถ้ามี)"\n'
+                "    }\n"
+                "  ]\n"
+                "}"
+            )
+            user_prompt = (
+                f"Novel Title: {bible.get('title')}\n"
+                f"Chapter {ch_idx}: {ch_title} (Part {seg_idx}/{len(segments)})\n"
+                f"Continuity from before: {prev_continuity}\n\n"
+                f"Master Characters:\n{compact_chars}\n\n"
+                f"Master Locations:\n{compact_locs}\n\n"
+                f"Novel Excerpt:\n{seg_text}"
+            )
+            res_json = call_llm_json(
+                llm_url=llm_url,
+                model=llm_model,
+                messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
+                api_key=llm_api_key,
+                temperature=0.65,
+                max_tokens=min(6000, 700 + seg_shot_count * 450),
+            )
+            raw_shots = res_json.get("shots") or []
+            if not isinstance(raw_shots, list) or not raw_shots:
+                raise RuntimeError(f"LLM returned empty shots list for Chapter {ch_idx} part {seg_idx}")
+
+            for rs in raw_shots[:seg_shot_count]:
+                shot_obj = build_empty_shot(
+                    shot_id=next_shot_id,
+                    chapter_index=ch_idx,
+                    chapter_title=ch_title,
+                    raw=rs,
+                    valid_char_ids=valid_char_ids,
+                    valid_loc_ids=valid_loc_ids,
+                )
+                existing_shots.append(shot_obj)
+                next_shot_id += 1
+                prev_continuity = f"{shot_obj['thai_story_beat']} (Location: {shot_obj['location_id']}, Lighting: {shot_obj['lighting_lock_en']})"
+
+        # Sort & renumber shot_id cleanly only if full story or keep sequential
+        existing_shots.sort(key=lambda x: (int(x.get("chapter_index", 1)), int(x.get("shot_id", 1))))
+        storyboard_payload = {
+            "title": bible.get("title") or proj.get("title"),
+            "visual_style": visual_style,
+            "manga_sub_style": manga_sub,
+            "aspect_ratio": proj.get("aspect_ratio", "16:9"),
+            "updated_at": utc_now_iso(),
+            "total_shots": len(existing_shots),
+            "shots": existing_shots,
+        }
+        write_json(sb_path, storyboard_payload)
+        print(f"  [Saved] Chapter {ch_idx} committed -> storyboard/storyboard.json (total {len(existing_shots)} shots)")
+
+    return read_json(sb_path, {}) or {}
+
+
+# ---------------------------------------------------------------------------
+# Phase 2: ComfyUI / Local FLUX Multi-Reference Image Generation
+# ---------------------------------------------------------------------------
+def is_local_flux_online(flux_url: str) -> bool:
+    try:
+        r = requests.get(f"{flux_url.rstrip('/')}/api/status", timeout=2.5)
+        return r.status_code == 200
+    except Exception:
+        return False
+
+
+def _open_local_flux_session(flux_url: str, flux_password: Optional[str] = None) -> requests.Session:
+    base = flux_url.rstrip("/")
+    session = requests.Session()
+    if flux_password:
+        try:
+            auth_r = session.post(f"{base}/api/gallery/auth/login", json={"password": flux_password}, timeout=5)
+            if auth_r.ok and auth_r.json().get("token"):
+                session.headers["Authorization"] = f"Bearer {auth_r.json()['token']}"
+        except Exception as exc:
+            print(f"[Warn] FLUX Hub auth warning: {exc}")
+
+    try:
+        st_r = session.get(f"{base}/api/status", timeout=5)
+        if st_r.ok and not st_r.json().get("comfyui", {}).get("port_active", False):
+            print("[LocalFLUX] Starting local ComfyUI backend via /api/comfyui/start...")
+            session.post(f"{base}/api/comfyui/start", json={"low_vram": True}, timeout=15)
+            for _ in range(45):
+                time.sleep(2.0)
+                chk = session.get(f"{base}/api/status", timeout=5)
+                if chk.ok and chk.json().get("comfyui", {}).get("port_active", False):
+                    print("[LocalFLUX] Local ComfyUI backend READY on port 8188!")
+                    break
+    except Exception as exc:
+        print(f"[Warn] Local FLUX status check warning: {exc}")
+    return session
+
+
+def generate_image_with_local_flux(
+    flux_url: str,
+    full_prompt: str,
+    negative_prompt: str,
+    width: int,
+    height: int,
+    out_path: Path,
+    flux_password: Optional[str] = None,
+    session: Optional[requests.Session] = None,
+    steps: int = 4,
+    label: str = "Image",
+) -> Path:
+    base = flux_url.rstrip("/")
+    sess = session or _open_local_flux_session(flux_url, flux_password)
+    fw = max(512, (width // 16) * 16)
+    fh = max(512, (height // 16) * 16)
+    payload = {
+        "prompt": full_prompt,
+        "negative_prompt": negative_prompt,
+        "width": fw,
+        "height": fh,
+        "batch_size": 1,
+        "steps": steps,
+        "cfg": 1.0,
+        "seed": -1,
+    }
+    print(f"[LocalFLUX] Generating {label} ({fw}x{fh})...")
+    r = sess.post(f"{base}/api/generate", json=payload, timeout=15)
+    r.raise_for_status()
+
+    filename: Optional[str] = None
+    deadline = time.time() + 180
+    while time.time() < deadline:
+        sr = sess.get(f"{base}/api/generate/status", timeout=5)
+        sr.raise_for_status()
+        st = sr.json()
+        state = st.get("status")
+        if state == "completed":
+            imgs = st.get("result_images") or []
+            if imgs:
+                filename = imgs[0]
+            break
+        if state in ("error", "cancelled"):
+            raise RuntimeError(f"Local FLUX error: {st.get('error_msg')}")
+        time.sleep(1.0)
+
+    try:
+        sess.post(f"{base}/api/generate/acknowledge", timeout=5)
+    except Exception:
+        pass
+
+    if not filename:
+        raise RuntimeError("Local FLUX completed without returning an image filename.")
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    dl = sess.get(f"{base}/outputs/{urllib.parse.quote(filename)}", timeout=20)
+    if dl.ok and len(dl.content) > 1000:
+        out_path.write_bytes(dl.content)
+        return out_path
+
+    local_disk = DEFAULT_LOCAL_FLUX_OUTPUTS / filename
+    if local_disk.is_file():
+        shutil.copy2(local_disk, out_path)
+        return out_path
+
+    raise RuntimeError(f"Generated {filename} on Local FLUX, but failed to download from /outputs/{filename}.")
+
+
+def comfy_get_node_choices(comfy_url: str, node_name: str, field_name: str) -> List[str]:
+    try:
+        r = requests.get(f"{comfy_url.rstrip('/')}/object_info/{node_name}", timeout=10)
+        if r.ok:
+            data = r.json()
+            choices = data.get(node_name, {}).get("input", {}).get("required", {}).get(field_name, [[]])[0]
+            if isinstance(choices, list):
+                return [str(x) for x in choices]
+    except Exception:
+        pass
+    return []
+
+
+def upload_image_to_comfy(comfy_url: str, image_path: Path) -> str:
+    base = comfy_url.rstrip("/")
+    with open(image_path, "rb") as f:
+        res = requests.post(
+            f"{base}/upload/image",
+            files={"image": (image_path.name, f, "image/png")},
+            data={"overwrite": "true"},
+            timeout=60,
+        )
+    if not res.ok:
+        raise RuntimeError(f"ComfyUI /upload/image failed ({res.status_code}): {res.text[:300]}")
+    data = res.json()
+    return str(data.get("name") or image_path.name)
+
+
+def comfy_submit_and_download(
+    comfy_url: str,
+    sidecar_url: Optional[str],
+    workflow: Dict[str, Any],
+    out_path: Path,
+    timeout_sec: int = 420,
+) -> Path:
+    base = comfy_url.rstrip("/")
+    client_id = f"novel_director_{uuid.uuid4().hex[:8]}"
+    res = requests.post(f"{base}/prompt", json={"prompt": workflow, "client_id": client_id}, timeout=30)
+    if not res.ok:
+        raise RuntimeError(f"ComfyUI /prompt rejected ({res.status_code}): {res.text[:500]}")
+    prompt_id = res.json()["prompt_id"]
+    print(f"[ComfyUI] Queued prompt_id={prompt_id}")
+
+    deadline = time.time() + timeout_sec
+    last_log = 0.0
+    media_info: Optional[Dict[str, str]] = None
+
+    while time.time() < deadline:
+        time.sleep(3.0)
+        try:
+            hr = requests.get(f"{base}/history/{prompt_id}", timeout=15)
+            if hr.ok:
+                hist = hr.json()
+                entry = hist.get(prompt_id)
+                if entry:
+                    status_obj = entry.get("status", {})
+                    if status_obj.get("status_str") == "error":
+                        raise RuntimeError(f"ComfyUI execution error: {json.dumps(status_obj)[:500]}")
+
+                    outputs = entry.get("outputs", {})
+                    for _nid, node_out in outputs.items():
+                        for key in ("images", "gifs", "videos"):
+                            items = node_out.get(key)
+                            if items and isinstance(items, list):
+                                first = items[0]
+                                if isinstance(first, dict) and first.get("filename"):
+                                    media_info = {
+                                        "filename": first["filename"],
+                                        "subfolder": first.get("subfolder", ""),
+                                        "type": first.get("type", "output"),
+                                    }
+                                    break
+                        if media_info:
+                            break
+                    if media_info:
+                        break
+        except RuntimeError:
+            raise
+        except Exception as exc:
+            print(f"[Warn] Polling /history warning: {exc}")
+
+        now = time.time()
+        if now - last_log > 20.0:
+            last_log = now
+            print(f"  ...rendering ({int(timeout_sec - (deadline - now))}s elapsed)")
+
+    if not media_info:
+        raise TimeoutError(f"Timed out after {timeout_sec}s waiting for prompt_id={prompt_id}")
+
+    params = urllib.parse.urlencode(media_info)
+    dl = requests.get(f"{base}/view?{params}", timeout=120, stream=True)
+    if not dl.ok and sidecar_url:
+        dl = requests.get(
+            f"{sidecar_url.rstrip('/')}/outputs/{urllib.parse.quote(media_info['filename'])}",
+            timeout=120,
+            stream=True,
+        )
+    dl.raise_for_status()
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "wb") as f:
+        for chunk in dl.iter_content(chunk_size=1024 * 256):
+            if chunk:
+                f.write(chunk)
+    return out_path
+
+
+def resolve_image_engine(
+    requested_engine: str,
+    visual_style: str,
+    comfy_url: Optional[str],
+    flux_url: str,
+) -> Tuple[str, Dict[str, Any]]:
+    """Return (resolved_engine, capabilities_dict) where engine in {'minimax_h3', 'qwen21', 'local_flux'}."""
+    caps: Dict[str, Any] = {"unets": [], "clips": [], "loras": []}
+    comfy_ok = False
+    if comfy_url:
+        try:
+            r = requests.get(f"{comfy_url.rstrip('/')}/system_stats", timeout=8)
+            if r.status_code == 200:
+                comfy_ok = True
+                caps["unets"] = comfy_get_node_choices(comfy_url, "UNETLoader", "unet_name")
+                caps["clips"] = comfy_get_node_choices(comfy_url, "CLIPLoader", "clip_name")
+                caps["loras"] = comfy_get_node_choices(comfy_url, "LoraLoaderModelOnly", "lora_name")
+        except Exception:
+            comfy_ok = False
+
+    if requested_engine == "local_flux":
+        if not is_local_flux_online(flux_url):
+            raise RuntimeError(f"Local FLUX Hub at {flux_url} is offline.")
+        return "local_flux", caps
+
+    if requested_engine in ("minimax_h3", "qwen21"):
+        if not comfy_ok:
+            raise RuntimeError(f"ComfyUI at {comfy_url or '(empty)'} is offline. Connect Colab/ComfyUI or switch to local_flux.")
+        return requested_engine, caps
+
+    # Auto selection
+    if comfy_ok:
+        unets = caps["unets"]
+        has_qwen21 = any("qwen-image-2.1" in u.lower() for u in unets)
+        has_minimax = any("minimax_h3_image" in u.lower() for u in unets)
+        if visual_style == "manga" and has_qwen21:
+            return "qwen21", caps
+        if visual_style == "realistic" and has_minimax:
+            return "minimax_h3", caps
+        if has_minimax:
+            return "minimax_h3", caps
+        if has_qwen21:
+            return "qwen21", caps
+        return ("qwen21" if visual_style == "manga" else "minimax_h3"), caps
+
+    if is_local_flux_online(flux_url):
+        return "local_flux", caps
+
+    raise RuntimeError("Neither ComfyUI nor Local FLUX Hub is reachable.")
+
+
+def select_minimax_unet(unets: List[str]) -> str:
+    for cand in (
+        "minimax_h3_image_pruned_bf16.safetensors",
+        "minimax_h3_image_pruned_int8_convrot.safetensors",
+        "minimax_h3_image_auto.safetensors",
+    ):
+        if cand in unets:
+            return cand
+    return "minimax_h3_image_pruned_int8_convrot.safetensors"
+
+
+def select_qwen_clip(clips: List[str]) -> str:
+    for cand in QWEN_CLIP_CANDIDATES:
+        if cand in clips:
+            return cand
+    return "qwen3vl_8b_int8_convrot.safetensors"
+
+
+def build_minimax_image_workflow(
+    prompt: str,
+    width: int,
+    height: int,
+    unet_name: str,
+    seed: int,
+    prefix: str,
+    ref_images: Optional[List[str]] = None,
+    use_nsfw_lora: bool = False,
+) -> Dict[str, Any]:
+    safe_w = max(512, min(4096, (width // 32) * 32))
+    safe_h = max(512, min(4096, (height // 32) * 32))
+    active_model_node = "12_lora" if use_nsfw_lora else "12"
+
+    graph: Dict[str, Any] = {
+        "10": {"class_type": "VAELoader", "inputs": {"vae_name": "minimax_h3_image_vae_fp16.safetensors"}},
+        "11": {
+            "class_type": "CLIPLoader",
+            "inputs": {"clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors", "type": "minimax", "device": "default"},
+        },
+        "12": {"class_type": "UNETLoader", "inputs": {"unet_name": unet_name, "weight_dtype": "default"}},
+        "13": {
+            "class_type": "MiniMaxH3ImageConditioning",
+            "inputs": {"prompt": prompt, "width": safe_w, "height": safe_h, "clip": ["11", 0], "vae": ["10", 0]},
+        },
+        "14": {"class_type": "BasicGuider", "inputs": {"model": [active_model_node, 0], "conditioning": ["13", 0]}},
+        "15": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
+        "16": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
+        "17": {
+            "class_type": "BasicScheduler",
+            "inputs": {"scheduler": "simple", "steps": 6, "denoise": 1.0, "model": [active_model_node, 0]},
+        },
+        "18": {
+            "class_type": "SamplerCustomAdvanced",
+            "inputs": {
+                "noise": ["16", 0],
+                "guider": ["14", 0],
+                "sampler": ["15", 0],
+                "sigmas": ["17", 0],
+                "latent_image": ["13", 1],
+            },
+        },
+        "19": {"class_type": "VAEDecode", "inputs": {"samples": ["18", 0], "vae": ["10", 0]}},
+        "20": {"class_type": "SaveImage", "inputs": {"filename_prefix": prefix, "images": ["19", 0]}},
+    }
+
+    if use_nsfw_lora:
+        graph["12_lora"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {
+                "model": ["12", 0],
+                "lora_name": "MysticXXX_MMH3-V4.safetensors",
+                "strength_model": 0.85,
+            },
+        }
+
+    for idx, img_name in enumerate((ref_images or [])[:3], start=1):
+        if img_name:
+            nid = str(20 + idx)
+            graph[nid] = {"class_type": "LoadImage", "inputs": {"image": img_name}}
+            graph["13"]["inputs"][f"images.image_{idx}"] = [nid, 0]
+
+    return graph
+
+
+def build_qwen21_image_workflow(
+    prompt: str,
+    negative_prompt: str,
+    width: int,
+    height: int,
+    clip_name: str,
+    seed: int,
+    prefix: str,
+    ref_images: Optional[List[str]] = None,
+    use_turbo_lora: bool = True,
+) -> Dict[str, Any]:
+    safe_w = max(512, min(2048, (width // 32) * 32))
+    safe_h = max(512, min(2048, (height // 32) * 32))
+    valid_refs = [r for r in (ref_images or [])[:3] if r]
+    has_refs = len(valid_refs) > 0
+    edit_resolution = 768 if has_refs else 1024
+
+    graph: Dict[str, Any] = {
+        "3": {
+            "class_type": "CLIPLoader",
+            "inputs": {"clip_name": clip_name, "type": "qwen_image", "device": "default"},
+        },
+        "4": {
+            "class_type": "VAELoader",
+            "inputs": {"vae_name": "qwen_image_2.1_vae_bf16.safetensors"},
+        },
+        "5": {
+            "class_type": "TextEncodeQwenImage21",
+            "inputs": {
+                "clip": ["3", 0],
+                "prompt": prompt,
+                "negative_prompt": "",
+                "resolution": edit_resolution,
+            },
+        },
+        "9": {
+            "class_type": "EmptyLatentImage",
+            "inputs": {"width": safe_w, "height": safe_h, "batch_size": 1},
+        },
+        "10": {
+            "class_type": "UNETLoader",
+            "inputs": {
+                "unet_name": "qwen-image-2.1-step90000-INT8-ConvRot-comfy.safetensors",
+                "weight_dtype": "default",
+            },
+        },
+        "12": {
+            "class_type": "QwenImage21Cache",
+            "inputs": {"model": ["11" if use_turbo_lora else "10", 0], "device": "auto", "dtype": "default"},
+        },
+        "13": {
+            "class_type": "ModelSamplingFlux",
+            "inputs": {
+                "model": ["12", 0],
+                "max_shift": 0.6935483870967742,
+                "base_shift": 0.5,
+                "width": safe_w,
+                "height": safe_h,
+            },
+        },
+        "14": {
+            "class_type": "KSampler",
+            "inputs": {
+                "model": ["13", 0],
+                "positive": ["5", 0],
+                "negative": ["5", 1],
+                "latent_image": ["9", 0],
+                "seed": seed,
+                "steps": 8,
+                "cfg": 1.0,
+                "sampler_name": "euler",
+                "scheduler": "simple",
+                "denoise": 1.0,
+            },
+        },
+        "15": {"class_type": "VAEDecode", "inputs": {"samples": ["14", 0], "vae": ["4", 0]}},
+        "16": {"class_type": "SaveImage", "inputs": {"filename_prefix": prefix, "images": ["15", 0]}},
+    }
+
+    if use_turbo_lora:
+        graph["11"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {
+                "model": ["10", 0],
+                "lora_name": "chatrlabs-omni-turbo-8step-fp32.safetensors",
+                "strength_model": 1.0,
+            },
+        }
+
+    if has_refs:
+        graph["5"]["inputs"]["vae"] = ["4", 0]
+        for idx, img_name in enumerate(valid_refs, start=1):
+            load_id = str(30 + idx * 2 - 1)
+            join_id = str(30 + idx * 2)
+            graph[load_id] = {"class_type": "LoadImage", "inputs": {"image": img_name}}
+            graph[join_id] = {
+                "class_type": "JoinImageWithAlpha",
+                "inputs": {"image": [load_id, 0], "alpha": [load_id, 1]},
+            }
+            graph["5"]["inputs"][f"images.image_{idx}"] = [join_id, 0]
+
+    return graph
+
+
+def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
+    proj = load_or_init_project(project_dir, args)
+    bible_path = project_dir / "bible" / "novel_bible.json"
+    bible = read_json(bible_path)
+    if not bible:
+        raise FileNotFoundError("bible/novel_bible.json not found. Run --stage analyze first.")
+
+    comfy_url = getattr(args, "comfy_url", None) or os.environ.get("COMFY_URL")
+    sidecar_url = getattr(args, "sidecar_url", None) or os.environ.get("SIDECAR_URL")
+    flux_url = getattr(args, "flux_url", None) or os.environ.get("FLUX_URL") or DEFAULT_LOCAL_FLUX_URL
+    flux_password = getattr(args, "flux_password", None) or os.environ.get("FLUX_PASSWORD")
+
+    visual_style = proj.get("visual_style", "realistic")
+    manga_sub = proj.get("manga_sub_style", "webtoon_color")
+    intensity = proj.get("intensity", "sfw")
+    req_engine = getattr(args, "image_engine", None) or proj.get("image_engine", "auto")
+    force = bool(getattr(args, "force", False))
+    target_char_id = getattr(args, "char_id", None)
+    target_loc_id = getattr(args, "location_id", None)
+    include_locations = bool(getattr(args, "include_locations", False)) or bool(target_loc_id)
+
+    engine, caps = resolve_image_engine(req_engine, visual_style, comfy_url, flux_url)
+    print(f"[Phase 2A: GenRefs] Engine={engine}, Style={visual_style}")
+
+    style_dir = bible.get("visual_style_prompt") or get_novel_style_directive(visual_style, manga_sub)
+    unet_name = select_minimax_unet(caps["unets"])
+    clip_name = select_qwen_clip(caps["clips"])
+    has_turbo = "chatrlabs-omni-turbo-8step-fp32.safetensors" in caps["loras"] or not caps["loras"]
+    has_mystic = "MysticXXX_MMH3-V4.safetensors" in caps["loras"]
+
+    flux_session = _open_local_flux_session(flux_url, flux_password) if engine == "local_flux" else None
+
+    # Character Master Portraits
+    if not target_loc_id:
+        for char in bible.get("characters") or []:
+            cid = char["id"]
+            if target_char_id and cid != target_char_id:
+                continue
+            out_path = project_dir / "bible" / "refs" / f"{cid}.png"
+            char["ref_image_rel"] = f"bible/refs/{cid}.png"
+            if not force and out_path.is_file() and out_path.stat().st_size > 5000:
+                print(f"  [Skip] Character ref exists: {out_path.name}")
+                continue
+
+            base_prompt = char.get("portrait_prompt_en") or char.get("visual_anchor_en") or char.get("name", "character")
+            outfit = char.get("default_outfit_en") or ""
+            full_prompt = (
+                f"{style_dir}. {base_prompt}. Wearing {outfit}. "
+                "Upper-body character reference sheet portrait facing camera, clear facial features, "
+                "clean neutral soft studio background, balanced even lighting."
+            )
+            neg = "multiple people, crowd, blurry, deformed face, extra fingers, text, watermark"
+            seed = int(time.time() * 1000) % 2147483647
+
+            print(f"  [CharRef] Generating {cid} ({char.get('name')})...")
+            if engine == "local_flux":
+                generate_image_with_local_flux(
+                    flux_url=flux_url,
+                    full_prompt=full_prompt,
+                    negative_prompt=neg,
+                    width=768,
+                    height=1024,
+                    out_path=out_path,
+                    flux_password=flux_password,
+                    session=flux_session,
+                    label=f"char {cid}",
+                )
+            elif engine == "qwen21":
+                wf = build_qwen21_image_workflow(
+                    prompt=full_prompt,
+                    negative_prompt=neg,
+                    width=1024,
+                    height=1280,
+                    clip_name=clip_name,
+                    seed=seed,
+                    prefix=f"Novel_Ref_{cid}",
+                    use_turbo_lora=has_turbo,
+                )
+                comfy_submit_and_download(comfy_url, sidecar_url, wf, out_path, timeout_sec=360)
+            else:
+                wf = build_minimax_image_workflow(
+                    prompt=full_prompt,
+                    width=1024,
+                    height=1280,
+                    unet_name=unet_name,
+                    seed=seed,
+                    prefix=f"Novel_Ref_{cid}",
+                    use_nsfw_lora=(intensity == "explicit" and has_mystic),
+                )
+                comfy_submit_and_download(comfy_url, sidecar_url, wf, out_path, timeout_sec=360)
+
+            write_json(bible_path, bible)
+
+    # Optional Location References
+    if include_locations:
+        aspect = proj.get("aspect_ratio", "16:9")
+        lw, lh = (FLUX_ASPECT_PRESETS if engine == "local_flux" else PANEL_ASPECT_PRESETS).get(aspect, (1536, 864))
+        for loc in bible.get("locations") or []:
+            lid = loc["id"]
+            if target_loc_id and lid != target_loc_id:
+                continue
+            out_path = project_dir / "bible" / "locations" / f"{lid}.png"
+            loc["ref_image_rel"] = f"bible/locations/{lid}.png"
+            if not force and out_path.is_file() and out_path.stat().st_size > 5000:
+                print(f"  [Skip] Location ref exists: {out_path.name}")
+                continue
+
+            full_prompt = (
+                f"{style_dir}. {loc.get('visual_prompt_en', '')}. "
+                f"Lighting: {loc.get('lighting_lock_en', '')}. Empty establishing environment shot, no people."
+            )
+            neg = "people, characters, crowd, text, watermark, blurry"
+            seed = int(time.time() * 1000) % 2147483647
+
+            print(f"  [LocRef] Generating {lid} ({loc.get('name')})...")
+            if engine == "local_flux":
+                generate_image_with_local_flux(
+                    flux_url=flux_url,
+                    full_prompt=full_prompt,
+                    negative_prompt=neg,
+                    width=lw,
+                    height=lh,
+                    out_path=out_path,
+                    flux_password=flux_password,
+                    session=flux_session,
+                    label=f"loc {lid}",
+                )
+            elif engine == "qwen21":
+                wf = build_qwen21_image_workflow(
+                    prompt=full_prompt,
+                    negative_prompt=neg,
+                    width=lw,
+                    height=lh,
+                    clip_name=clip_name,
+                    seed=seed,
+                    prefix=f"Novel_Loc_{lid}",
+                    use_turbo_lora=has_turbo,
+                )
+                comfy_submit_and_download(comfy_url, sidecar_url, wf, out_path, timeout_sec=360)
+            else:
+                wf = build_minimax_image_workflow(
+                    prompt=full_prompt,
+                    width=lw,
+                    height=lh,
+                    unet_name=unet_name,
+                    seed=seed,
+                    prefix=f"Novel_Loc_{lid}",
+                )
+                comfy_submit_and_download(comfy_url, sidecar_url, wf, out_path, timeout_sec=360)
+
+            write_json(bible_path, bible)
+
+    if engine == "local_flux":
+        try:
+            requests.post(f"{flux_url.rstrip('/')}/api/comfyui/free-memory", timeout=10)
+        except Exception:
+            pass
+
+    print("[Phase 2A: GenRefs] Completed.")
+
+
+# ---------------------------------------------------------------------------
+# Phase 2A-Vision: Qwen4 Vision scans generated portrait -> updates visual_anchor_en
+# ---------------------------------------------------------------------------
+def image_to_resized_data_url(img_path: Path, max_dim: int = 768) -> str:
+    from PIL import Image  # type: ignore
+
+    with Image.open(img_path) as im:
+        rgb = im.convert("RGB")
+        w, h = rgb.size
+        scale = min(1.0, max_dim / max(w, h))
+        if scale < 1.0:
+            rgb = rgb.resize((max(64, int(w * scale)), max(64, int(h * scale))), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        rgb.save(buf, format="JPEG", quality=85)
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+    return f"data:image/jpeg;base64,{b64}"
+
+
+def stage_vision_sync(project_dir: Path, args: argparse.Namespace) -> None:
+    bible_path = project_dir / "bible" / "novel_bible.json"
+    bible = read_json(bible_path)
+    if not bible:
+        raise FileNotFoundError("bible/novel_bible.json not found.")
+
+    llm_url = getattr(args, "llm_url", None) or os.environ.get("LLM_URL") or DEFAULT_LLM_URL
+    llm_model = getattr(args, "llm_model", None) or os.environ.get("LLM_MODEL") or DEFAULT_LLM_MODEL
+    llm_api_key = getattr(args, "llm_api_key", None) or os.environ.get("LLM_API_KEY") or os.environ.get("OPENROUTER_API_KEY")
+    target_char_id = getattr(args, "char_id", None)
+
+    updated = 0
+    for char in bible.get("characters") or []:
+        cid = char["id"]
+        if target_char_id and cid != target_char_id:
+            continue
+        ref_rel = char.get("ref_image_rel") or f"bible/refs/{cid}.png"
+        ref_path = project_dir / ref_rel
+        if not ref_path.is_file():
+            print(f"  [Skip] No reference portrait found for {cid} ({ref_rel})")
+            continue
+
+        print(f"[Vision Sync] Inspecting {ref_path.name} with Qwen4 Vision...")
+        data_url = image_to_resized_data_url(ref_path, max_dim=768)
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Inspect the character reference portrait carefully and write a tight, exact 30-45 word English "
+                    "`visual_anchor_en` describing their exact facial features, skin tone, eye shape/color, "
+                    "hair length/style/color, build, and distinctive features so future storyboard panels stay 100% consistent.\n"
+                    'Return ONLY valid JSON: {"visual_anchor_en": "...", "default_outfit_en": "..."}'
+                ),
+            },
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                    {
+                        "type": "text",
+                        "text": f"Character name: {char.get('name')}\nExisting anchor: {char.get('visual_anchor_en', '')}",
+                    },
+                ],
+            },
+        ]
+        res_json = call_llm_json(
+            llm_url=llm_url,
+            model=llm_model,
+            messages=messages,
+            api_key=llm_api_key,
+            temperature=0.35,
+            max_tokens=600,
+        )
+        if res_json.get("visual_anchor_en"):
+            char["visual_anchor_en"] = str(res_json["visual_anchor_en"]).strip()
+        if res_json.get("default_outfit_en"):
+            char["default_outfit_en"] = str(res_json["default_outfit_en"]).strip()
+        updated += 1
+        write_json(bible_path, bible)
+        print(f"  [Updated] {cid} visual_anchor_en locked from portrait.")
+
+    print(f"[Vision Sync] Completed ({updated} character(s) updated).")
+
+
+# ---------------------------------------------------------------------------
+# Phase 2B: Multi-Reference Storyboard Panel Batch Render
+# ---------------------------------------------------------------------------
+def build_panel_prompt_with_refs(
+    engine: str,
+    shot: Dict[str, Any],
+    char_map: Dict[str, Dict[str, Any]],
+    style_dir: str,
+    attached_char_refs: List[Tuple[str, str]],  # [(char_id, uploaded_name)]
+    has_loc_ref: bool,
+) -> str:
+    raw_prompt = (shot.get("keyframe_prompt_en") or "").strip()
+    lighting = (shot.get("lighting_lock_en") or "").strip()
+
+    if engine == "qwen21":
+        ref_parts: List[str] = []
+        for idx, (cid, _) in enumerate(attached_char_refs, start=1):
+            cname = char_map.get(cid, {}).get("name") or cid
+            ref_parts.append(f"<image{idx}> as {cname}")
+        loc_tag_idx = len(attached_char_refs) + 1
+        prefix = ""
+        if ref_parts and not re.search(r"<image\s*\d+>", raw_prompt, re.IGNORECASE):
+            prefix += (
+                f"Using {' and '.join(ref_parts)}, preserving their exact faces, hair, and identity "
+                "while rendering the new pose, outfits, and scene: "
+            )
+        if has_loc_ref and f"<image{loc_tag_idx}>" not in raw_prompt:
+            prefix += f"Use the environment and atmosphere from <image{loc_tag_idx}>. "
+        combined = f"{prefix}{style_dir}. {raw_prompt}"
+    elif engine == "minimax_h3":
+        ref_parts = []
+        for idx, (cid, _) in enumerate(attached_char_refs, start=1):
+            cname = char_map.get(cid, {}).get("name") or cid
+            ref_parts.append(f"{cname} from <Picture {idx}>")
+        loc_tag_idx = len(attached_char_refs) + 1
+        prefix = ""
+        if ref_parts and not re.search(r"<Picture\s+\d+>", raw_prompt, re.IGNORECASE):
+            prefix += f"Keep exact face, hair, and identity of {' and '.join(ref_parts)}. "
+        if has_loc_ref and f"<Picture {loc_tag_idx}>" not in raw_prompt:
+            prefix += f"Use the setting and lighting atmosphere from <Picture {loc_tag_idx}>. "
+        combined = f"{prefix}{style_dir}. {raw_prompt}"
+    else:
+        anchors = [
+            f"{char_map[cid].get('name', cid)}: {char_map[cid].get('visual_anchor_en', '')}"
+            for cid in (shot.get("character_ids") or [])
+            if cid in char_map and char_map[cid].get("visual_anchor_en")
+        ]
+        anchor_prefix = ("Characters: " + "; ".join(anchors) + ". ") if anchors else ""
+        combined = f"{style_dir}. {anchor_prefix}{raw_prompt}"
+
+    if lighting and lighting.lower() not in combined.lower():
+        combined += f" Lighting: {lighting}."
+    return combined.strip()
+
+
+def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
+    proj = load_or_init_project(project_dir, args)
+    bible = read_json(project_dir / "bible" / "novel_bible.json")
+    sb_path = project_dir / "storyboard" / "storyboard.json"
+    sb = read_json(sb_path)
+    if not bible or not sb or not sb.get("shots"):
+        raise FileNotFoundError("novel_bible.json and storyboard.json are required. Run analyze and storyboard first.")
+
+    comfy_url = getattr(args, "comfy_url", None) or os.environ.get("COMFY_URL")
+    sidecar_url = getattr(args, "sidecar_url", None) or os.environ.get("SIDECAR_URL")
+    flux_url = getattr(args, "flux_url", None) or os.environ.get("FLUX_URL") or DEFAULT_LOCAL_FLUX_URL
+    flux_password = getattr(args, "flux_password", None) or os.environ.get("FLUX_PASSWORD")
+
+    visual_style = proj.get("visual_style", "realistic")
+    manga_sub = proj.get("manga_sub_style", "webtoon_color")
+    intensity = proj.get("intensity", "sfw")
+    aspect = proj.get("aspect_ratio", "16:9")
+    req_engine = getattr(args, "image_engine", None) or proj.get("image_engine", "auto")
+
+    target_shot_id = getattr(args, "shot_id", None)
+    target_chapter = getattr(args, "chapter", None)
+    max_panels = getattr(args, "max_panels", None)
+    use_loc_ref = bool(getattr(args, "use_location_ref", False))
+    force = bool(getattr(args, "force", False))
+    auto_disconnect = bool(getattr(args, "auto_disconnect", False))
+
+    engine, caps = resolve_image_engine(req_engine, visual_style, comfy_url, flux_url)
+    w, h = (FLUX_ASPECT_PRESETS if engine == "local_flux" else PANEL_ASPECT_PRESETS).get(aspect, (1536, 864))
+    style_dir = bible.get("visual_style_prompt") or get_novel_style_directive(visual_style, manga_sub)
+
+    unet_name = select_minimax_unet(caps["unets"])
+    clip_name = select_qwen_clip(caps["clips"])
+    has_turbo = "chatrlabs-omni-turbo-8step-fp32.safetensors" in caps["loras"] or not caps["loras"]
+    has_mystic = "MysticXXX_MMH3-V4.safetensors" in caps["loras"]
+
+    char_map = {c["id"]: c for c in (bible.get("characters") or []) if c.get("id")}
+    loc_map = {l["id"]: l for l in (bible.get("locations") or []) if l.get("id")}
+
+    flux_session = _open_local_flux_session(flux_url, flux_password) if engine == "local_flux" else None
+    uploaded_cache: Dict[str, str] = {}
+
+    print(f"[Phase 2B: GenPanels] Engine={engine}, Aspect={aspect} ({w}x{h}), LocationRef={use_loc_ref}")
+
+    rendered_count = 0
+    rendered_colab = 0
+    shots: List[Dict[str, Any]] = sb.get("shots") or []
+
+    for shot in shots:
+        sid = int(shot["shot_id"])
+        if target_shot_id is not None and sid != int(target_shot_id):
+            continue
+        if target_chapter is not None and int(shot.get("chapter_index", 0)) != int(target_chapter):
+            continue
+        if max_panels is not None and rendered_count >= int(max_panels):
+            print(f"[Phase 2B] Reached --max-panels={max_panels}. Stopping batch.")
+            break
+
+        out_rel = shot.get("panel_image_rel") or f"storyboard/panels/shot_{sid:03d}.png"
+        shot["panel_image_rel"] = out_rel
+        out_path = project_dir / out_rel
+
+        if not force and shot.get("panel_status") == "completed" and out_path.is_file() and out_path.stat().st_size > 5000:
+            print(f"  [Skip] Shot #{sid:03d} panel already exists")
+            continue
+
+        # Collect up to 2 character refs + optional 1 location ref (max 3 total)
+        attached_char_refs: List[Tuple[str, str]] = []
+        ref_names_for_graph: List[str] = []
+
+        if engine != "local_flux":
+            for cid in (shot.get("character_ids") or [])[:2]:
+                c_obj = char_map.get(cid)
+                if not c_obj:
+                    continue
+                ref_rel = c_obj.get("ref_image_rel") or f"bible/refs/{cid}.png"
+                ref_file = project_dir / ref_rel
+                if ref_file.is_file():
+                    cache_key = f"char:{cid}"
+                    if cache_key not in uploaded_cache:
+                        uploaded_cache[cache_key] = upload_image_to_comfy(comfy_url, ref_file)
+                    up_name = uploaded_cache[cache_key]
+                    attached_char_refs.append((cid, up_name))
+                    ref_names_for_graph.append(up_name)
+
+            has_loc_ref = False
+            if use_loc_ref and len(ref_names_for_graph) < 3:
+                lid = shot.get("location_id") or ""
+                l_obj = loc_map.get(lid)
+                if l_obj:
+                    l_rel = l_obj.get("ref_image_rel") or f"bible/locations/{lid}.png"
+                    l_file = project_dir / l_rel
+                    if l_file.is_file():
+                        cache_key = f"loc:{lid}"
+                        if cache_key not in uploaded_cache:
+                            uploaded_cache[cache_key] = upload_image_to_comfy(comfy_url, l_file)
+                        ref_names_for_graph.append(uploaded_cache[cache_key])
+                        has_loc_ref = True
+        else:
+            has_loc_ref = False
+
+        prompt = build_panel_prompt_with_refs(
+            engine=engine,
+            shot=shot,
+            char_map=char_map,
+            style_dir=style_dir,
+            attached_char_refs=attached_char_refs,
+            has_loc_ref=has_loc_ref,
+        )
+        neg = shot.get("negative_prompt_en") or "blurry, deformed anatomy, extra fingers, watermark, text"
+        seed = int(time.time() * 1000 + sid * 97) % 2147483647
+
+        print(f"  [Render] Shot #{sid:03d} ({shot.get('title', '')}) | refs={len(ref_names_for_graph)}...")
+        if engine == "local_flux":
+            generate_image_with_local_flux(
+                flux_url=flux_url,
+                full_prompt=prompt,
+                negative_prompt=neg,
+                width=w,
+                height=h,
+                out_path=out_path,
+                flux_password=flux_password,
+                session=flux_session,
+                label=f"shot #{sid:03d}",
+            )
+        elif engine == "qwen21":
+            wf = build_qwen21_image_workflow(
+                prompt=prompt,
+                negative_prompt=neg,
+                width=w,
+                height=h,
+                clip_name=clip_name,
+                seed=seed,
+                prefix=f"Novel_Panel_{sid:03d}",
+                ref_images=ref_names_for_graph,
+                use_turbo_lora=has_turbo,
+            )
+            comfy_submit_and_download(comfy_url, sidecar_url, wf, out_path, timeout_sec=360)
+            rendered_colab += 1
+        else:
+            wf = build_minimax_image_workflow(
+                prompt=prompt,
+                width=w,
+                height=h,
+                unet_name=unet_name,
+                seed=seed,
+                prefix=f"Novel_Panel_{sid:03d}",
+                ref_images=ref_names_for_graph,
+                use_nsfw_lora=(intensity == "explicit" and has_mystic),
+            )
+            comfy_submit_and_download(comfy_url, sidecar_url, wf, out_path, timeout_sec=360)
+            rendered_colab += 1
+
+        shot["panel_status"] = "completed"
+        shot["panel_engine_used"] = engine
+        rendered_count += 1
+        sb["updated_at"] = utc_now_iso()
+        write_json(sb_path, sb)
+
+    if engine == "local_flux":
+        try:
+            requests.post(f"{flux_url.rstrip('/')}/api/comfyui/free-memory", timeout=10)
+        except Exception:
+            pass
+
+    if auto_disconnect and sidecar_url and rendered_colab > 0:
+        print("[Auto-Disconnect] Sending POST /auto-disconnect to Colab Sidecar...")
+        try:
+            requests.post(f"{sidecar_url.rstrip('/')}/auto-disconnect", timeout=15)
+        except Exception as exc:
+            print(f"[Warn] Auto-disconnect request failed: {exc}")
+
+    print(f"[Phase 2B: GenPanels] Done! Rendered {rendered_count} panel(s).")
+
+
+# ---------------------------------------------------------------------------
+# Self-Test Suite
+# ---------------------------------------------------------------------------
+def run_self_test() -> None:
+    print("=== Running Novel Director Self-Test ===")
+    try:
+        import pymupdf as fitz  # type: ignore
+    except ImportError:
+        import fitz  # type: ignore
+
+    with tempfile.TemporaryDirectory(prefix="novel_selftest_") as tmp_str:
+        tmp_dir = Path(tmp_str)
+        proj_dir = tmp_dir / "proj_md"
+        md_file = tmp_dir / "sample_novel.md"
+        md_file.write_text(
+            "# บทที่ 1: คืนฝนพรำ\n\n"
+            "ภาคินยืนมองสายฝนที่ตกลงมาหน้าตึกสูงในกรุงเทพฯ เขาสวมสูทสีดำเรียบหรู\n\n"
+            "รินเดินถือร่มสีแดงเข้ามาหาด้วยสีหน้ากังวล\n\n"
+            "# บทที่ 2: คำสารภาพ\n\n"
+            "ทั้งคู่ยืนคุยกันใต้แสงไฟสีส้มริมแม่น้ำเจ้าพระยา เสียงเรือแล่นผ่านเบาๆ\n",
+            encoding="utf-8",
+        )
+
+        ns = argparse.Namespace(
+            source=str(md_file),
+            title="Test Thai Novel",
+            visual_style="realistic",
+            manga_sub_style="webtoon_color",
+            intensity="sensual",
+            aspect_ratio="16:9",
+            image_engine="auto",
+            chunk_chars=900,
+            overlap_chars=80,
+        )
+        parsed_md = stage_parse(proj_dir, ns)
+        assert parsed_md["total_chapters"] == 2, f"Expected 2 MD chapters, got {parsed_md['total_chapters']}"
+        assert parsed_md["total_chunks"] >= 2
+        print("[PASS] Markdown parse & Thai chapter splitting")
+
+        # Test PDF creation + Thai extraction via PyMuPDF
+        pdf_file = tmp_dir / "sample_novel.pdf"
+        doc = fitz.open()
+        p1 = doc.new_page()
+        p1.insert_text((72, 72), "Chapter 1: Rainy Night\n\nPakin waited under the neon lights.")
+        p2 = doc.new_page()
+        p2.insert_text((72, 72), "Chapter 2: Rooftop\n\nRin arrived in a red silk dress.")
+        doc.save(str(pdf_file))
+        doc.close()
+
+        proj_pdf = tmp_dir / "proj_pdf"
+        ns_pdf = argparse.Namespace(
+            source=str(pdf_file),
+            title="Test PDF Novel",
+            visual_style="manga",
+            manga_sub_style="webtoon_color",
+            intensity="sfw",
+            aspect_ratio="9:16",
+            image_engine="qwen21",
+            chunk_chars=900,
+            overlap_chars=80,
+        )
+        parsed_pdf = stage_parse(proj_pdf, ns_pdf)
+        assert parsed_pdf["total_chapters"] == 2, f"Expected 2 PDF chapters, got {parsed_pdf['total_chapters']}"
+        print("[PASS] PDF parse via PyMuPDF & chapter splitting")
+
+        # Test JSON repair
+        noisy = '<think>reasoning...</think>\n```json\n{"title": "OK", "items": [1, 2,],}\n```'
+        repaired = extract_json_payload(noisy)
+        assert repaired == {"title": "OK", "items": [1, 2]}, f"JSON repair failed: {repaired}"
+        print("[PASS] JSON extraction & <think>/trailing-comma repair")
+
+        # Test MiniMax-H3 multi-ref (3 refs) graph wiring
+        mm_wf = build_minimax_image_workflow(
+            prompt="Keep exact face of A from <Picture 1> and B from <Picture 2> at <Picture 3>.",
+            width=1536,
+            height=864,
+            unet_name="minimax_h3_image_pruned_bf16.safetensors",
+            seed=12345,
+            prefix="Test_MM",
+            ref_images=["char_a.png", "char_b.png", "loc_1.png"],
+            use_nsfw_lora=True,
+        )
+        assert mm_wf["13"]["inputs"]["images.image_1"] == ["21", 0]
+        assert mm_wf["13"]["inputs"]["images.image_2"] == ["22", 0]
+        assert mm_wf["13"]["inputs"]["images.image_3"] == ["23", 0]
+        assert mm_wf["14"]["inputs"]["model"] == ["12_lora", 0]
+        print("[PASS] MiniMax-H3 multi-ref (3 refs + LoRA) graph wiring")
+
+        # Test Qwen-Image 2.1 multi-ref (3 refs + JoinImageWithAlpha + VAE) graph wiring
+        qw_wf = build_qwen21_image_workflow(
+            prompt="Using <image1> as A and <image2> as B at <image3>.",
+            negative_prompt="",
+            width=864,
+            height=1536,
+            clip_name="qwen3vl_8b_abliterated_int8_convrot.safetensors",
+            seed=67890,
+            prefix="Test_QW",
+            ref_images=["char_a.png", "char_b.png", "loc_1.png"],
+            use_turbo_lora=True,
+        )
+        assert qw_wf["5"]["inputs"]["resolution"] == 768
+        assert qw_wf["5"]["inputs"]["vae"] == ["4", 0]
+        assert qw_wf["5"]["inputs"]["images.image_1"] == ["32", 0]
+        assert qw_wf["5"]["inputs"]["images.image_2"] == ["34", 0]
+        assert qw_wf["5"]["inputs"]["images.image_3"] == ["36", 0]
+        assert qw_wf["32"]["class_type"] == "JoinImageWithAlpha"
+        print("[PASS] Qwen-Image 2.1 multi-ref (3 refs + JoinImageWithAlpha + VAE) graph wiring")
+
+        # Test Phase 3-ready shot schema
+        shot_obj = build_empty_shot(
+            shot_id=1,
+            chapter_index=1,
+            chapter_title="บทที่ 1",
+            raw={
+                "title": "Rain Arrival",
+                "thai_story_beat": "ภาคินยืนรอท่ามกลางสายฝน",
+                "character_ids": ["char_pakin", "char_unknown"],
+                "location_id": "loc_rooftop",
+                "continuity_mode": "new_cut",
+                "estimated_duration_sec": 5,
+                "lighting_lock_en": "amber neon night rain",
+                "keyframe_prompt_en": "cinematic medium shot in rain",
+                "motion_prompt_en": "slow push-in as rain falls",
+                "audio_prompt_en": "steady rain and city hum",
+                "dialogue_or_narration_th": "ทำไมยังไม่มาอีกนะ",
+            },
+            valid_char_ids={"char_pakin"},
+            valid_loc_ids={"loc_rooftop"},
+        )
+        for req_key in (
+            "shot_code",
+            "continuity_mode",
+            "estimated_duration_sec",
+            "lighting_lock_en",
+            "keyframe_prompt_en",
+            "motion_prompt_en",
+            "audio_prompt_en",
+            "dialogue_or_narration_th",
+            "panel_status",
+            "video_status",
+        ):
+            assert req_key in shot_obj, f"Missing key {req_key}"
+        assert shot_obj["character_ids"] == ["char_pakin"]
+        print("[PASS] Phase 3-ready storyboard shot schema")
+
+    print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="AI Novel Storyboard Studio Pipeline")
+    parser.add_argument(
+        "--stage",
+        choices=["parse", "analyze", "storyboard", "gen-refs", "vision-sync", "gen-panels"],
+        help="Pipeline stage to execute",
+    )
+    parser.add_argument("--project", help="Project slug under outputs/novel_projects/")
+    parser.add_argument("--source", help="Path to source .pdf / .md / .txt file (Phase 0)")
+    parser.add_argument("--title", help="Project title")
+    parser.add_argument("--visual-style", choices=["realistic", "manga"])
+    parser.add_argument(
+        "--manga-sub-style",
+        choices=["webtoon_color", "seinen_bw", "anime_25d", "dark_fantasy_comic"],
+    )
+    parser.add_argument("--intensity", choices=["sfw", "sensual", "explicit"])
+    parser.add_argument("--aspect-ratio", choices=["16:9", "9:16", "1:1"])
+    parser.add_argument("--image-engine", choices=["auto", "minimax_h3", "qwen21", "local_flux"])
+
+    parser.add_argument("--chunk-chars", type=int, default=2400)
+    parser.add_argument("--overlap-chars", type=int, default=180)
+    parser.add_argument("--chapter", type=int, help="Target chapter index")
+    parser.add_argument("--shots-per-chapter", type=int, default=6)
+    parser.add_argument("--shot-id", type=int, help="Render specific shot ID only")
+    parser.add_argument("--char-id", help="Target specific character ID")
+    parser.add_argument("--location-id", help="Target specific location ID")
+    parser.add_argument("--include-locations", action="store_true")
+    parser.add_argument("--use-location-ref", action="store_true")
+    parser.add_argument("--max-panels", type=int, help="Max panels to render in this batch")
+    parser.add_argument("--force", action="store_true")
+    parser.add_argument("--auto-disconnect", action="store_true")
+
+    parser.add_argument("--llm-url", help="OpenAI-compatible LLM base URL (Qwen4 / OpenRouter)")
+    parser.add_argument("--llm-model", help="LLM model name/id")
+    parser.add_argument("--llm-api-key", help="Optional LLM API key")
+    parser.add_argument("--comfy-url", help="ComfyUI server URL")
+    parser.add_argument("--sidecar-url", help="Colab Sidecar URL")
+    parser.add_argument("--flux-url", help="Local FLUX Hub URL (default http://127.0.0.1:8210)")
+    parser.add_argument("--flux-password", help="Optional Local FLUX Hub password")
+
+    parser.add_argument("--self-test", action="store_true", help="Run offline verification suite")
+    return parser.parse_args()
+
+
+def main() -> int:
+    load_dotenv_files()
+    args = parse_args()
+
+    if args.self_test:
+        run_self_test()
+        return 0
+
+    if not args.stage:
+        print("Error: --stage or --self-test is required.", file=sys.stderr)
+        return 2
+
+    slug = sanitize_slug(args.project or (Path(args.source).stem if args.source else ""), fallback_prefix="novel")
+    project_dir = NOVEL_PROJECTS_ROOT / slug
+
+    if args.stage == "parse":
+        stage_parse(project_dir, args)
+    elif args.stage == "analyze":
+        stage_analyze(project_dir, args)
+    elif args.stage == "storyboard":
+        stage_storyboard(project_dir, args)
+    elif args.stage == "gen-refs":
+        stage_gen_refs(project_dir, args)
+    elif args.stage == "vision-sync":
+        stage_vision_sync(project_dir, args)
+    elif args.stage == "gen-panels":
+        stage_gen_panels(project_dir, args)
+    else:
+        print(f"Unknown stage: {args.stage}", file=sys.stderr)
+        return 2
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
