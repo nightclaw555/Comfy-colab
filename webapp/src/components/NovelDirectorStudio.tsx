@@ -43,6 +43,7 @@ import {
   QueueItem,
 } from '../types';
 import { OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
+import { triggerStudioAlert } from '../lib/studioAlerts';
 
 interface NovelDirectorStudioProps {
   connection: ConnectionConfig;
@@ -119,8 +120,8 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [activeJob, setActiveJob] = useState<ActiveJob | null>(null);
   const logEndRef = useRef<HTMLDivElement | null>(null);
 
-  const loadProjects = useCallback(async () => {
-    setLoadingProjects(true);
+  const loadProjects = useCallback(async (silent = false) => {
+    if (!silent) setLoadingProjects(true);
     try {
       const res = await fetch('/api/novel/projects', { cache: 'no-store' });
       const data = await res.json();
@@ -135,9 +136,9 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         setSelectedSlug('');
       }
     } catch (e: any) {
-      onNotify(`โหลดโปรเจกต์นิยายไม่สำเร็จ: ${e.message}`, 'warn');
+      if (!silent) onNotify(`โหลดโปรเจกต์นิยายไม่สำเร็จ: ${e.message}`, 'warn');
     } finally {
-      setLoadingProjects(false);
+      if (!silent) setLoadingProjects(false);
     }
   }, [onNotify]);
 
@@ -173,11 +174,13 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   }, [activeJob?.logs.length]);
 
-  // Poll active job
+  // Poll active job + live auto-refresh newly generated images/shots every ~6s
   useEffect(() => {
     if (!activeJob || activeJob.status !== 'running') return;
+    let tickCount = 0;
     const timer = setInterval(async () => {
       try {
+        tickCount += 1;
         const res = await fetch(`/api/novel/run?jobId=${encodeURIComponent(activeJob.id)}`, {
           cache: 'no-store',
         });
@@ -186,13 +189,26 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         setActiveJob(jobData);
         if (jobData.status !== 'running') {
           await loadProjects();
+          const playSound =
+            typeof window !== 'undefined' && localStorage.getItem('studio_sound_alert_v1') !== 'false';
           if (jobData.status === 'completed') {
             onNotify(`งาน ${jobData.stage.toUpperCase()} เสร็จสมบูรณ์!`, 'success');
+            triggerStudioAlert({
+              title: `✅ Novel Studio: ${jobData.stage.toUpperCase()} เสร็จแล้ว!`,
+              body: `โปรเจกต์ ${jobData.project} ประมวลผลเสร็จสมบูรณ์`,
+              soundKind: 'render_done',
+              playSound,
+            });
             if (jobData.stage === 'analyze') setPhase(1);
             if (jobData.stage === 'storyboard') setPhase(2);
           } else if (jobData.status === 'failed') {
             onNotify(`งาน ${jobData.stage.toUpperCase()} ล้มเหลว (ดูรายละเอียดใน Log)`, 'warn');
           }
+        } else if (
+          tickCount % 3 === 0 &&
+          ['gen-refs', 'gen-panels', 'storyboard'].includes(jobData.stage)
+        ) {
+          await loadProjects(true);
         }
       } catch {
         // ignore transient poll errors
@@ -564,7 +580,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
           <button
             type="button"
-            onClick={loadProjects}
+            onClick={() => loadProjects(false)}
             disabled={loadingProjects}
             className="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-200 text-xs flex items-center space-x-1"
             title="รีเฟรชโปรเจกต์"
@@ -1542,10 +1558,10 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                       const currentIds = shot.character_ids || [];
                       if (currentIds.includes(cid)) {
                         updateDraft({ character_ids: currentIds.filter((x) => x !== cid) });
-                      } else if (currentIds.length < 2) {
+                      } else if (currentIds.length < 3) {
                         updateDraft({ character_ids: [...currentIds, cid] });
                       } else {
-                        updateDraft({ character_ids: [currentIds[1], cid] });
+                        updateDraft({ character_ids: [...currentIds.slice(1), cid] });
                       }
                     };
 
@@ -1624,7 +1640,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                         {/* Character Lock Pills */}
                         {characters.length > 0 && (
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] text-gray-400">ล็อกตัวละคร (สูงสุด 2):</span>
+                            <span className="text-[10px] text-gray-400">ล็อกตัวละคร (สูงสุด 3):</span>
                             {characters.map((c) => {
                               const idxInShot = (shot.character_ids || []).indexOf(c.id);
                               const active = idxInShot >= 0;

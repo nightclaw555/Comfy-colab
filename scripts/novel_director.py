@@ -514,58 +514,87 @@ def call_llm_chat(
         payload["reasoning_effort"] = "off"
 
     endpoint = f"{base_url}/v1/chat/completions"
-    with requests.post(
-        endpoint,
-        headers=headers,
-        json=payload,
-        timeout=(20, timeout_sec),
-        stream=True,
-    ) as res:
-        if not res.ok:
-            detail = res.text[:500]
-            try:
-                err_json = res.json()
-                detail = err_json.get("detail") or err_json.get("error", {}).get("message") or detail
-            except Exception:
-                pass
-            raise RuntimeError(f"LLM API error ({res.status_code}) at {endpoint}: {detail}")
+    retryable_statuses = {429, 500, 502, 503, 504, 520, 522, 524}
+    max_attempts = 3
+    last_err: Optional[Exception] = None
 
-        ct = (res.headers.get("content-type") or "").lower()
-        if "text/event-stream" in ct:
-            parts: List[str] = []
-            last_beat = time.time()
-            total_chars = 0
-            for raw_line in res.iter_lines(decode_unicode=True):
-                if not raw_line:
-                    continue
-                line = raw_line.strip()
-                if not line.startswith("data:"):
-                    continue
-                data_str = line[5:].strip()
-                if not data_str or data_str == "[DONE]":
-                    continue
-                try:
-                    chunk_obj = json.loads(data_str)
-                    delta = chunk_obj.get("choices", [{}])[0].get("delta", {}).get("content")
-                    if isinstance(delta, str) and delta:
-                        parts.append(delta)
-                        total_chars += len(delta)
-                        now = time.time()
-                        if now - last_beat >= 12.0:
-                            last_beat = now
-                            print(f"    ...streaming LLM output ({total_chars} chars received)", flush=True)
-                except Exception:
-                    continue
-            content = "".join(parts)
-            if not content.strip():
-                raise RuntimeError("LLM SSE stream ended with empty content.")
-            return content
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with requests.post(
+                endpoint,
+                headers=headers,
+                json=payload,
+                timeout=(20, timeout_sec),
+                stream=True,
+            ) as res:
+                if not res.ok:
+                    detail = res.text[:500]
+                    try:
+                        err_json = res.json()
+                        detail = err_json.get("detail") or err_json.get("error", {}).get("message") or detail
+                    except Exception:
+                        pass
+                    if res.status_code in retryable_statuses and attempt < max_attempts:
+                        wait_s = attempt * 4
+                        print(
+                            f"    [Warn] Transient HTTP {res.status_code} (attempt {attempt}/{max_attempts}); retrying in {wait_s}s...",
+                            flush=True,
+                        )
+                        time.sleep(wait_s)
+                        continue
+                    raise RuntimeError(f"LLM API error ({res.status_code}) at {endpoint}: {detail}")
 
-        data = res.json()
-        content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
-        if not isinstance(content, str) or not content.strip():
-            raise RuntimeError(f"LLM returned empty content: {json.dumps(data)[:400]}")
-        return content
+                ct = (res.headers.get("content-type") or "").lower()
+                if "text/event-stream" in ct:
+                    parts: List[str] = []
+                    last_beat = time.time()
+                    total_chars = 0
+                    for raw_line in res.iter_lines(decode_unicode=True):
+                        if not raw_line:
+                            continue
+                        line = raw_line.strip()
+                        if not line.startswith("data:"):
+                            continue
+                        data_str = line[5:].strip()
+                        if not data_str or data_str == "[DONE]":
+                            continue
+                        try:
+                            chunk_obj = json.loads(data_str)
+                            delta = chunk_obj.get("choices", [{}])[0].get("delta", {}).get("content")
+                            if isinstance(delta, str) and delta:
+                                parts.append(delta)
+                                total_chars += len(delta)
+                                now = time.time()
+                                if now - last_beat >= 12.0:
+                                    last_beat = now
+                                    print(f"    ...streaming LLM output ({total_chars} chars received)", flush=True)
+                        except Exception:
+                            continue
+                    content = "".join(parts)
+                    if not content.strip():
+                        raise RuntimeError("LLM SSE stream ended with empty content.")
+                    return content
+
+                data = res.json()
+                content = data.get("choices", [{}])[0].get("message", {}).get("content", "")
+                if not isinstance(content, str) or not content.strip():
+                    raise RuntimeError(f"LLM returned empty content: {json.dumps(data)[:400]}")
+                return content
+        except (requests.exceptions.ChunkedEncodingError, requests.exceptions.ConnectionError, requests.exceptions.Timeout) as exc:
+            last_err = exc
+            if attempt < max_attempts:
+                wait_s = attempt * 4
+                print(
+                    f"    [Warn] Transient stream/network error ({type(exc).__name__}, attempt {attempt}/{max_attempts}); retrying in {wait_s}s...",
+                    flush=True,
+                )
+                time.sleep(wait_s)
+                continue
+            raise
+
+    if last_err:
+        raise last_err
+    raise RuntimeError("LLM call failed after retries.")
 
 
 def call_llm_json(
@@ -909,7 +938,7 @@ def build_empty_shot(
     valid_char_ids: set[str],
     valid_loc_ids: set[str],
 ) -> Dict[str, Any]:
-    char_ids = [str(c) for c in (raw.get("character_ids") or []) if str(c) in valid_char_ids][:2]
+    char_ids = [str(c) for c in (raw.get("character_ids") or []) if str(c) in valid_char_ids][:4]
     loc_id = str(raw.get("location_id") or "")
     if loc_id not in valid_loc_ids:
         loc_id = next(iter(valid_loc_ids), "")
@@ -1064,12 +1093,14 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 "You are an elite Storyboard Director, Cinematographer, and Prompt Architect.\n"
                 f"Break the provided novel excerpt into EXACTLY {seg_shot_count} cohesive visual storyboard shots.\n"
                 "CRITICAL RULES:\n"
-                "1. Use ONLY valid `character_ids` (max 2 main characters per shot) and `location_id` from the Master Bible provided.\n"
-                "2. Embed each featured character's `visual_anchor_en` and current outfit naturally into `keyframe_prompt_en` (80-130 words English). Do NOT insert `<Picture 1>` or `<image1>` tokens — those are added dynamically by the renderer.\n"
+                "1. Use valid `character_ids` from the Master Bible for ALL characters present in the scene (can be 1, 2, 3, or more characters; do NOT omit a 3rd character or group if they appear in the novel!).\n"
+                "2. Embed each featured character's `visual_anchor_en` naturally into `keyframe_prompt_en` (80-140 words English). Describe their EXACT current clothing state for THIS specific beat (if the novel says they are partially undressed, in lingerie, or nude, describe that accurately — NEVER copy their `default_outfit_en` into undressed/intimate scenes!). Whenever a scene happens in a public/crowded place (club, bar, street, restaurant, campus, party), explicitly describe the surrounding crowd, bystanders, patrons, or passersby in the midground and background. Do NOT insert `<Picture 1>` or `<image1>` tokens — those are added dynamically by the renderer.\n"
                 "3. Keep `lighting_lock_en` consistent across consecutive shots in the same scene/location so colors never drift.\n"
                 "4. Populate Phase 3 Long-Video fields (`motion_prompt_en`, `audio_prompt_en`, `camera_movement`, `continuity_mode`, `estimated_duration_sec`, `dialogue_or_narration_th`) for every shot.\n"
                 f"5. Visual Style: {style_dir}\n"
-                f"6. Content Tone: {intensity_dir}\n\n"
+                f"6. Content Tone: {intensity_dir}\n"
+                "7. STRICT CANDID ACTING RULE: Characters must NEVER look at the camera, face the lens, or pose like a photoshoot. ALWAYS describe their exact natural gaze target (looking at each other, glancing downward, eyes closed in emotion, head turned sideways, looking off-frame, or seen from behind/profile).\n"
+                "8. DYNAMIC CAMERA VARIETY: Actively vary `shot_type` and `camera_angle` across consecutive shots — mix High-angle looking down, Low-angle looking up, Over-the-Shoulder (OTS), Side Profile, Three-quarter rear view, Bird's-eye/Overhead, Dutch tilt, and Wide environmental shots. Avoid repeating flat eye-level frontal framing.\n\n"
                 "Return ONLY valid JSON matching:\n"
                 "{\n"
                 '  "shots": [\n'
@@ -1484,7 +1515,7 @@ def build_minimax_image_workflow(
             },
         }
 
-    for idx, img_name in enumerate((ref_images or [])[:3], start=1):
+    for idx, img_name in enumerate((ref_images or [])[:4], start=1):
         if img_name:
             nid = str(20 + idx)
             graph[nid] = {"class_type": "LoadImage", "inputs": {"image": img_name}}
@@ -1506,7 +1537,7 @@ def build_qwen21_image_workflow(
 ) -> Dict[str, Any]:
     safe_w = max(512, min(2048, (width // 32) * 32))
     safe_h = max(512, min(2048, (height // 32) * 32))
-    valid_refs = [r for r in (ref_images or [])[:3] if r]
+    valid_refs = [r for r in (ref_images or [])[:4] if r]
     has_refs = len(valid_refs) > 0
     edit_resolution = 768 if has_refs else 1024
 
@@ -1852,7 +1883,41 @@ def build_panel_prompt_with_refs(
     has_loc_ref: bool,
 ) -> str:
     raw_prompt = (shot.get("keyframe_prompt_en") or "").strip()
+    # Strip accidental camera-staring phrases so subjects act naturally in-scene
+    raw_prompt = re.sub(
+        r"\b(?:looking\s+(?:directly\s+)?at\s+(?:the\s+)?(?:camera|viewer|lens)|direct\s+eye\s+contact\s+with\s+(?:the\s+)?(?:camera|viewer)|facing\s+(?:the\s+)?camera)\b",
+        "immersed in the scene looking away from the camera",
+        raw_prompt,
+        flags=re.IGNORECASE,
+    )
     lighting = (shot.get("lighting_lock_en") or "").strip()
+    shot_type = (shot.get("shot_type") or "").strip()
+    camera_angle = (shot.get("camera_angle") or "").strip()
+
+    framing_parts = [p for p in (shot_type, camera_angle) if p]
+    framing_prefix = (
+        f"Candid unposed movie frame, {', '.join(framing_parts)} camera perspective. "
+        if framing_parts
+        else "Candid unposed movie frame, dynamic cinematic camera angle. "
+    )
+
+    candid_tail = (
+        "Authentic film still captured mid-action, subjects completely unaware of the camera, "
+        "natural off-camera gaze directed at each other or their surroundings, never looking at the lens, unposed natural body language. "
+        "Include all other people, extra characters, and background crowds or bystanders naturally as described in the scene without restricting the frame to only the referenced subjects."
+    )
+
+    attached_cids = {cid for cid, _ in attached_char_refs}
+    unattached_anchors = [
+        f"{char_map[cid].get('name', cid)} ({char_map[cid].get('visual_anchor_en', '')})"
+        for cid in (shot.get("character_ids") or [])
+        if cid not in attached_cids and cid in char_map and char_map[cid].get("visual_anchor_en")
+    ]
+    extra_chars_note = (
+        f"Also clearly show these additional characters in the scene: {'; '.join(unattached_anchors)}. "
+        if unattached_anchors
+        else ""
+    )
 
     if engine == "qwen21":
         ref_parts: List[str] = []
@@ -1863,12 +1928,14 @@ def build_panel_prompt_with_refs(
         prefix = ""
         if ref_parts and not re.search(r"<image\s*\d+>", raw_prompt, re.IGNORECASE):
             prefix += (
-                f"Using {' and '.join(ref_parts)}, preserving their exact faces, hair, and identity "
-                "while rendering the new pose, outfits, and scene: "
+                f"Using {', '.join(ref_parts)} strictly for facial identity and hair ONLY "
+                "(completely discard and replace the reference portraits' original clothing/outfit, front-facing pose, framing, and camera eye contact; "
+                "strictly follow the exact state of dress, undressing, or nudity described in the scene, and freely include other characters and background crowds), "
+                "render a candid cinematic scene: "
             )
         if has_loc_ref and f"<image{loc_tag_idx}>" not in raw_prompt:
             prefix += f"Use the environment and atmosphere from <image{loc_tag_idx}>. "
-        combined = f"{prefix}{style_dir}. {raw_prompt}"
+        combined = f"{prefix}{extra_chars_note}{framing_prefix}{style_dir}. {raw_prompt} {candid_tail}"
     elif engine == "minimax_h3":
         ref_parts = []
         for idx, (cid, _) in enumerate(attached_char_refs, start=1):
@@ -1877,10 +1944,14 @@ def build_panel_prompt_with_refs(
         loc_tag_idx = len(attached_char_refs) + 1
         prefix = ""
         if ref_parts and not re.search(r"<Picture\s+\d+>", raw_prompt, re.IGNORECASE):
-            prefix += f"Keep exact face, hair, and identity of {' and '.join(ref_parts)}. "
+            prefix += (
+                f"Keep ONLY the facial identity and hair of {', '.join(ref_parts)} "
+                "(completely discard the original clothing/outfit, front-facing pose, and camera eye contact from the reference portraits; "
+                "strictly follow the exact state of dress, undressing, or nudity described in the scene, and naturally include any other people or background crowds). "
+            )
         if has_loc_ref and f"<Picture {loc_tag_idx}>" not in raw_prompt:
             prefix += f"Use the setting and lighting atmosphere from <Picture {loc_tag_idx}>. "
-        combined = f"{prefix}{style_dir}. {raw_prompt}"
+        combined = f"{prefix}{extra_chars_note}{framing_prefix}{style_dir}. {raw_prompt} {candid_tail}"
     else:
         anchors = [
             f"{char_map[cid].get('name', cid)}: {char_map[cid].get('visual_anchor_en', '')}"
@@ -1888,7 +1959,7 @@ def build_panel_prompt_with_refs(
             if cid in char_map and char_map[cid].get("visual_anchor_en")
         ]
         anchor_prefix = ("Characters: " + "; ".join(anchors) + ". ") if anchors else ""
-        combined = f"{style_dir}. {anchor_prefix}{raw_prompt}"
+        combined = f"{framing_prefix}{style_dir}. {anchor_prefix}{raw_prompt} {candid_tail}"
 
     if lighting and lighting.lower() not in combined.lower():
         combined += f" Lighting: {lighting}."
@@ -1960,12 +2031,12 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
             print(f"  [Skip] Shot #{sid:03d} panel already exists")
             continue
 
-        # Collect up to 2 character refs + optional 1 location ref (max 3 total)
+        # Collect up to 3 character refs + optional 1 location ref (max 4 total)
         attached_char_refs: List[Tuple[str, str]] = []
         ref_names_for_graph: List[str] = []
 
         if engine != "local_flux":
-            for cid in (shot.get("character_ids") or [])[:2]:
+            for cid in (shot.get("character_ids") or [])[:3]:
                 c_obj = char_map.get(cid)
                 if not c_obj:
                     continue
@@ -1980,7 +2051,7 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                     ref_names_for_graph.append(up_name)
 
             has_loc_ref = False
-            if use_loc_ref and len(ref_names_for_graph) < 3:
+            if use_loc_ref and len(ref_names_for_graph) < 4:
                 lid = shot.get("location_id") or ""
                 l_obj = loc_map.get(lid)
                 if l_obj:
