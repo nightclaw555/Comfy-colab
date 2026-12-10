@@ -118,12 +118,19 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
   // Running job tracking
   const [activeJob, setActiveJob] = useState<ActiveJob | null>(null);
-  const logEndRef = useRef<HTMLDivElement | null>(null);
+  const [autoScrollLog, setAutoScrollLog] = useState(true);
+  const logBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // Keep latest onNotify in a ref so loadProjects & polling intervals never reset on parent re-renders
+  const onNotifyRef = useRef(onNotify);
+  useEffect(() => {
+    onNotifyRef.current = onNotify;
+  }, [onNotify]);
 
   const loadProjects = useCallback(async (silent = false) => {
     if (!silent) setLoadingProjects(true);
     try {
-      const res = await fetch('/api/novel/projects', { cache: 'no-store' });
+      const res = await fetch(`/api/novel/projects?_t=${Date.now()}`, { cache: 'no-store' });
       const data = await res.json();
       const list: NovelProject[] = data.projects || [];
       setProjects(list);
@@ -136,14 +143,37 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         setSelectedSlug('');
       }
     } catch (e: any) {
-      if (!silent) onNotify(`โหลดโปรเจกต์นิยายไม่สำเร็จ: ${e.message}`, 'warn');
+      if (!silent) onNotifyRef.current(`โหลดโปรเจกต์นิยายไม่สำเร็จ: ${e.message}`, 'warn');
     } finally {
       if (!silent) setLoadingProjects(false);
     }
-  }, [onNotify]);
+  }, []);
 
   useEffect(() => {
     loadProjects();
+    // Re-attach to any still-running background job (e.g. after tab switch or page reload)
+    (async () => {
+      try {
+        const res = await fetch(`/api/novel/run?_t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        const running = (data.jobs || []).find((j: ActiveJob) => j.status === 'running');
+        if (running) setActiveJob(running);
+      } catch {
+        // ignore
+      }
+    })();
+  }, [loadProjects]);
+
+  // Refresh images automatically when user returns to this browser tab
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadProjects(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
   }, [loadProjects]);
 
   const currentProject = projects.find((p) => p.slug === selectedSlug) || null;
@@ -168,31 +198,32 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   }, [currentProject?.slug, currentProject?.storyboard?.updated_at, currentProject?.storyboard?.total_shots]);
 
+  // Scroll ONLY inside the log box (never scroll the outer page)
   useEffect(() => {
-    if (logEndRef.current) {
-      logEndRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
-  }, [activeJob?.logs.length]);
+    const box = logBoxRef.current;
+    if (!box || !autoScrollLog) return;
+    box.scrollTop = box.scrollHeight;
+  }, [activeJob?.logs.length, autoScrollLog]);
 
-  // Poll active job + live auto-refresh newly generated images/shots every ~6s
+  // Poll active job status/logs every 2s (stable dependencies so interval never resets)
+  const activeJobId = activeJob?.id;
+  const activeJobStatus = activeJob?.status;
   useEffect(() => {
-    if (!activeJob || activeJob.status !== 'running') return;
-    let tickCount = 0;
+    if (!activeJobId || activeJobStatus !== 'running') return;
     const timer = setInterval(async () => {
       try {
-        tickCount += 1;
-        const res = await fetch(`/api/novel/run?jobId=${encodeURIComponent(activeJob.id)}`, {
+        const res = await fetch(`/api/novel/run?jobId=${encodeURIComponent(activeJobId)}&_t=${Date.now()}`, {
           cache: 'no-store',
         });
         if (!res.ok) return;
         const jobData: ActiveJob = await res.json();
         setActiveJob(jobData);
         if (jobData.status !== 'running') {
-          await loadProjects();
+          await loadProjects(true);
           const playSound =
             typeof window !== 'undefined' && localStorage.getItem('studio_sound_alert_v1') !== 'false';
           if (jobData.status === 'completed') {
-            onNotify(`งาน ${jobData.stage.toUpperCase()} เสร็จสมบูรณ์!`, 'success');
+            onNotifyRef.current(`งาน ${jobData.stage.toUpperCase()} เสร็จสมบูรณ์!`, 'success');
             triggerStudioAlert({
               title: `✅ Novel Studio: ${jobData.stage.toUpperCase()} เสร็จแล้ว!`,
               body: `โปรเจกต์ ${jobData.project} ประมวลผลเสร็จสมบูรณ์`,
@@ -202,20 +233,24 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             if (jobData.stage === 'analyze') setPhase(1);
             if (jobData.stage === 'storyboard') setPhase(2);
           } else if (jobData.status === 'failed') {
-            onNotify(`งาน ${jobData.stage.toUpperCase()} ล้มเหลว (ดูรายละเอียดใน Log)`, 'warn');
+            onNotifyRef.current(`งาน ${jobData.stage.toUpperCase()} ล้มเหลว (ดูรายละเอียดใน Log)`, 'warn');
           }
-        } else if (
-          tickCount % 3 === 0 &&
-          ['gen-refs', 'gen-panels', 'storyboard'].includes(jobData.stage)
-        ) {
-          await loadProjects(true);
         }
       } catch {
         // ignore transient poll errors
       }
     }, 2000);
     return () => clearInterval(timer);
-  }, [activeJob, loadProjects, onNotify]);
+  }, [activeJobId, activeJobStatus, loadProjects]);
+
+  // Dedicated auto-refresh timer for newly generated images every 3s while any job is running
+  useEffect(() => {
+    if (activeJobStatus !== 'running') return;
+    const imgTimer = setInterval(() => {
+      loadProjects(true);
+    }, 3000);
+    return () => clearInterval(imgTimer);
+  }, [activeJobStatus, loadProjects]);
 
   const mediaUrl = (relPath: string, mtimeMs?: number) => {
     if (!currentProject || !relPath) return '';
@@ -1827,27 +1862,70 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 Novel Pipeline [{activeJob.stage.toUpperCase()}] — {activeJob.status.toUpperCase()}
               </span>
             </div>
-            {activeJob.status === 'running' && (
-              <button
-                type="button"
-                onClick={cancelActiveJob}
-                className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center space-x-1"
-              >
-                <Square className="w-3 h-3" />
-                <span>ยกเลิก</span>
-              </button>
-            )}
+            <div className="flex items-center space-x-2">
+              <label className="flex items-center space-x-1.5 text-[11px] text-gray-400 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={autoScrollLog}
+                  onChange={(e) => setAutoScrollLog(e.target.checked)}
+                  className="rounded accent-fuchsia-500 w-3 h-3"
+                />
+                <span>เลื่อนเฉพาะในกล่อง Log</span>
+              </label>
+              {activeJob.status === 'running' && (
+                <button
+                  type="button"
+                  onClick={cancelActiveJob}
+                  className="px-2.5 py-1 rounded bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center space-x-1"
+                >
+                  <Square className="w-3 h-3" />
+                  <span>ยกเลิก</span>
+                </button>
+              )}
+            </div>
           </div>
-          <div className="bg-studio-950 border border-studio-800 rounded-lg p-2.5 max-h-48 overflow-y-auto font-mono text-[11px] text-gray-300 space-y-0.5">
+          <div
+            ref={logBoxRef}
+            className="bg-studio-950 border border-studio-800 rounded-lg p-2.5 max-h-48 overflow-y-auto font-mono text-[11px] text-gray-300 space-y-0.5"
+          >
             {activeJob.logs.map((line, i) => (
               <div key={i} className="whitespace-pre-wrap break-all">
                 {line}
               </div>
             ))}
-            <div ref={logEndRef} />
           </div>
         </div>
       )}
+
+      {/* Floating Quick Refresh & Scroll-Top Bar (always reachable without scrolling up) */}
+      <div className="fixed bottom-4 left-4 z-40 flex items-center space-x-2 bg-studio-900/95 border border-studio-700/90 backdrop-blur-md rounded-xl px-2.5 py-1.5 shadow-2xl">
+        <button
+          type="button"
+          onClick={() => loadProjects(false)}
+          disabled={loadingProjects}
+          className="px-3 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-60 text-white text-xs font-bold flex items-center space-x-1.5 transition"
+          title="รีเฟรชรูปที่เจนเสร็จแล้วทันทีโดยไม่ต้องเลื่อนขึ้นบน"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${loadingProjects ? 'animate-spin' : ''}`} />
+          <span>{loadingProjects ? 'กำลังอัปเดต...' : 'อัปเดตรูป'}</span>
+        </button>
+
+        {activeJob?.status === 'running' && (
+          <span className="px-2 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-500/30 text-[11px] text-fuchsia-300 font-medium flex items-center space-x-1">
+            <Loader2 className="w-3 h-3 animate-spin" />
+            <span>{activeJob.stage}</span>
+          </span>
+        )}
+
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="p-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-300 hover:text-white transition"
+          title="เลื่อนขึ้นบนสุด"
+        >
+          <ChevronUp className="w-4 h-4" />
+        </button>
+      </div>
 
       {/* Lightbox Modal */}
       {lightboxUrl && (

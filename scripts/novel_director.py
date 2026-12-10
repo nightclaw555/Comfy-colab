@@ -454,6 +454,51 @@ def normalize_llm_base_url(llm_url: str) -> str:
     return clean
 
 
+def _repair_truncated_json(text: str) -> Optional[Dict[str, Any]]:
+    """Best-effort recovery when LLM output is truncated mid-JSON by max_tokens."""
+    start = text.find("{")
+    if start == -1:
+        return None
+    s = text[start:].rstrip()
+    # Try progressively trimming back to last comma/quote/brace and closing open structures
+    for trim_end in (len(s), s.rfind(","), s.rfind("}"), s.rfind("]")):
+        if trim_end <= 1:
+            continue
+        sub = s[:trim_end].rstrip().rstrip(",")
+        in_str = False
+        esc = False
+        stack: List[str] = []
+        for ch in sub:
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            else:
+                if ch == '"':
+                    in_str = True
+                elif ch == "{":
+                    stack.append("}")
+                elif ch == "[":
+                    stack.append("]")
+                elif ch in ("}", "]") and stack and stack[-1] == ch:
+                    stack.pop()
+        if in_str:
+            sub += '"'
+        sub = re.sub(r",\s*$", "", sub)
+        closed = sub + "".join(reversed(stack))
+        closed = re.sub(r",\s*([}\]])", r"\1", closed)
+        try:
+            obj = json.loads(closed)
+            if isinstance(obj, dict):
+                return obj
+        except Exception:
+            continue
+    return None
+
+
 def extract_json_payload(raw_text: str) -> Optional[Dict[str, Any]]:
     if not raw_text:
         return None
@@ -475,7 +520,8 @@ def extract_json_payload(raw_text: str) -> Optional[Dict[str, Any]]:
                     return parsed
             except Exception:
                 continue
-    return None
+
+    return _repair_truncated_json(cleaned)
 
 
 def call_llm_chat(
@@ -486,6 +532,7 @@ def call_llm_chat(
     temperature: float = 0.55,
     max_tokens: int = 2400,
     timeout_sec: int = 240,
+    json_mode: bool = False,
 ) -> str:
     base_url = normalize_llm_base_url(llm_url)
     if not base_url:
@@ -507,11 +554,14 @@ def call_llm_chat(
         "messages": messages,
         "temperature": temperature,
         "top_p": 0.88,
+        "frequency_penalty": 0.15,
         "max_tokens": max_tokens,
         "stream": True,
     }
     if not is_openrouter or "thinking" in (model or "").lower():
         payload["reasoning_effort"] = "off"
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
 
     endpoint = f"{base_url}/v1/chat/completions"
     retryable_statuses = {429, 500, 502, 503, 504, 520, 522, 524}
@@ -612,6 +662,7 @@ def call_llm_json(
         api_key=api_key,
         temperature=temperature,
         max_tokens=max_tokens,
+        json_mode=True,
     )
     parsed = extract_json_payload(raw)
     if parsed is not None:
@@ -621,7 +672,7 @@ def call_llm_json(
     retry_messages = list(messages) + [
         {
             "role": "user",
-            "content": "Your previous reply was not valid JSON. Return ONLY valid raw JSON matching the exact schema with no markdown fences and no explanation.",
+            "content": "Your previous reply was not valid JSON or got truncated. Return ONLY concise, valid raw JSON matching the exact schema with no markdown fences and no explanation.",
         }
     ]
     raw2 = call_llm_chat(
@@ -631,6 +682,7 @@ def call_llm_json(
         api_key=api_key,
         temperature=0.3,
         max_tokens=max_tokens,
+        json_mode=True,
     )
     parsed2 = extract_json_payload(raw2)
     if parsed2 is not None:
@@ -653,11 +705,14 @@ def get_intensity_directive(intensity: str, visual_style: str) -> str:
         if visual_style == "manga":
             return (
                 "Mature uncensored adult manga/webtoon storytelling when the novel calls for it: "
-                "depict passionate romance, anatomy, and dramatic framing vividly and faithfully."
+                "depict passionate romance, explicit nudity, bare bodies, anatomy, and dramatic framing vividly and faithfully — "
+                "NEVER keep everyday clothes on characters during sexual intercourse or undressed scenes."
             )
         return (
             "Mature uncensored adult cinematic storytelling when the novel calls for it: "
-            "describe sensual/intimate emotion, skin texture, fabric state, and lighting tastefully in photographic prose."
+            "depict explicit intimate/sexual scenes faithfully in photorealistic cinema prose — "
+            "when characters are having sex, oral sex, or undressed in the novel, explicitly describe them as completely naked / fully nude "
+            "with bare skin, bare breasts, and unclothed bodies (NEVER leave their default shirts, dresses, or swimsuits on during sex)."
         )
     if intensity == "sensual":
         return "Sensual, romantic, emotionally charged aesthetic; evocative gaze, mood lighting, and physical presence without explicit nudity."
@@ -744,7 +799,7 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
                 messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
                 api_key=llm_api_key,
                 temperature=0.45,
-                max_tokens=1800,
+                max_tokens=2600,
             )
             note["chunk_id"] = ck_id
             note["chapter_index"] = ch_idx
@@ -766,27 +821,87 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
     style_dir = get_novel_style_directive(visual_style, manga_sub)
     intensity_dir = get_intensity_directive(intensity, visual_style)
 
-    # Condense notes so prefill stays fast and safely within 8K context
+    # Pre-aggregate characters and locations across chunks to eliminate repetition and keep prefill compact
     ordered_notes = [chunk_map[ck["chunk_id"]] for ch in chapters for ck in (ch.get("chunks") or []) if ck["chunk_id"] in chunk_map]
-    condensed_lines: List[str] = []
-    total_budget_chars = 8000
-    used_chars = 0
+
+    agg_chars: Dict[str, Dict[str, Any]] = {}
+    agg_locs: Dict[str, Dict[str, Any]] = {}
+    summary_lines: List[str] = []
+
     for n in ordered_notes:
-        chars_str = "; ".join(
-            f"{c.get('name', '?')} ({', '.join(c.get('aliases') or [])}): {c.get('physical_traits', '')} | outfits: {', '.join(c.get('outfits') or [])}"
-            for c in (n.get("characters_seen") or [])[:6]
-        )
-        locs_str = "; ".join(
-            f"{l.get('name', '?')}: {l.get('visual_details', '')} ({l.get('mood_lighting', '')})"
-            for l in (n.get("locations_seen") or [])[:4]
-        )
-        entry = f"[{n.get('chunk_id')}] {n.get('summary_th', '')}\n  Chars: {chars_str}\n  Locs: {locs_str}"
-        if used_chars + len(entry) > total_budget_chars:
-            # Compact fallback for long novels
-            entry = f"[{n.get('chunk_id')}] {str(n.get('summary_th', ''))[:160]} | Chars: {', '.join(c.get('name','') for c in (n.get('characters_seen') or [])[:4])}"
-        if used_chars + len(entry) <= total_budget_chars + 1500:
-            condensed_lines.append(entry)
-            used_chars += len(entry)
+        s_th = str(n.get("summary_th") or "").strip()
+        if s_th:
+            summary_lines.append(f"[{n.get('chunk_id')}] {s_th[:220]}")
+        for c in (n.get("characters_seen") or []):
+            cname = str(c.get("name") or "").strip()
+            if not cname:
+                continue
+            key = cname.lower()
+            rec = agg_chars.setdefault(
+                key,
+                {"name": cname, "role": "", "aliases": [], "traits": [], "outfits": [], "count": 0},
+            )
+            rec["count"] += 1
+            if not rec["role"] and c.get("role"):
+                rec["role"] = str(c.get("role")).strip()
+            for a in (c.get("aliases") or []):
+                a_s = str(a).strip()
+                if a_s and a_s not in rec["aliases"] and len(rec["aliases"]) < 4:
+                    rec["aliases"].append(a_s)
+            pt = str(c.get("physical_traits") or "").strip()
+            if pt and pt not in rec["traits"] and len(rec["traits"]) < 3:
+                rec["traits"].append(pt[:160])
+            for o in (c.get("outfits") or []):
+                o_s = str(o).strip()
+                if o_s and o_s not in rec["outfits"] and len(rec["outfits"]) < 3:
+                    rec["outfits"].append(o_s[:100])
+
+        for l in (n.get("locations_seen") or []):
+            lname = str(l.get("name") or "").strip()
+            if not lname:
+                continue
+            key = lname.lower()
+            rec = agg_locs.setdefault(
+                key,
+                {"name": lname, "details": [], "lighting": [], "count": 0},
+            )
+            rec["count"] += 1
+            vd = str(l.get("visual_details") or "").strip()
+            if vd and vd not in rec["details"] and len(rec["details"]) < 2:
+                rec["details"].append(vd[:150])
+            ml = str(l.get("mood_lighting") or "").strip()
+            if ml and ml not in rec["lighting"] and len(rec["lighting"]) < 2:
+                rec["lighting"].append(ml[:80])
+
+    top_chars = sorted(agg_chars.values(), key=lambda x: -x["count"])[:14]
+    top_locs = sorted(agg_locs.values(), key=lambda x: -x["count"])[:14]
+
+    condensed_lines: List[str] = ["=== Story Summaries ==="]
+    used_chars = 0
+    for sl in summary_lines:
+        if used_chars + len(sl) > 2200:
+            break
+        condensed_lines.append(sl)
+        used_chars += len(sl)
+
+    condensed_lines.append("\n=== Extracted Characters (deduplicated) ===")
+    for rec in top_chars:
+        alias_txt = f" ({', '.join(rec['aliases'])})" if rec["aliases"] else ""
+        trait_txt = " / ".join(rec["traits"])
+        outfit_txt = ", ".join(rec["outfits"])
+        line = f"- {rec['name']}{alias_txt} [{rec['role'] or 'supporting'}, x{rec['count']}]: {trait_txt}"
+        if outfit_txt:
+            line += f" | outfits: {outfit_txt}"
+        condensed_lines.append(line[:380])
+
+    condensed_lines.append("\n=== Extracted Locations (deduplicated) ===")
+    for rec in top_locs:
+        det_txt = " / ".join(rec["details"])
+        lt_txt = ", ".join(rec["lighting"])
+        line = f"- {rec['name']} [x{rec['count']}]: {det_txt}"
+        if lt_txt:
+            line += f" ({lt_txt})"
+        condensed_lines.append(line[:280])
 
     bible_sys = (
         "You are an elite Visual Director & Character Designer.\n"
@@ -843,7 +958,7 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
         ],
         api_key=llm_api_key,
         temperature=0.5,
-        max_tokens=4800,
+        max_tokens=3600,
     )
 
     bible_path = project_dir / "bible" / "novel_bible.json"
@@ -1094,7 +1209,10 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 f"Break the provided novel excerpt into EXACTLY {seg_shot_count} cohesive visual storyboard shots.\n"
                 "CRITICAL RULES:\n"
                 "1. Use valid `character_ids` from the Master Bible for ALL characters present in the scene (can be 1, 2, 3, or more characters; do NOT omit a 3rd character or group if they appear in the novel!).\n"
-                "2. Embed each featured character's `visual_anchor_en` naturally into `keyframe_prompt_en` (80-140 words English). Describe their EXACT current clothing state for THIS specific beat (if the novel says they are partially undressed, in lingerie, or nude, describe that accurately — NEVER copy their `default_outfit_en` into undressed/intimate scenes!). Whenever a scene happens in a public/crowded place (club, bar, street, restaurant, campus, party), explicitly describe the surrounding crowd, bystanders, patrons, or passersby in the midground and background. Do NOT insert `<Picture 1>` or `<image1>` tokens — those are added dynamically by the renderer.\n"
+                "2. INLINE CHARACTER TAGS & ACCURATE WARDROBE/NUDITY: In `keyframe_prompt_en` (80-140 words English), tag EVERY character using their exact bracketed ID like `[char_id]` right before their brief physical traits (e.g., `[char_965c6d] (lean young Thai man with messy black hair)`). The renderer converts `[char_id]` into `<image1>`, `<image2>`, `<image3>` so multi-character scenes NEVER swap faces! Do NOT write `<Picture 1>` or `<image1>` yourself.\n"
+                "   - WARDROBE MUST MATCH THE LOCATION & TIME: NEVER put swimwear/swim trunks in an indoor club, bar, restaurant, or nighttime scene — switch to appropriate `wardrobes` or scene-appropriate attire!\n"
+                "   - EXPLICIT / INTIMATE / UNDRESSED SCENES: Whenever the novel depicts sexual intercourse, oral sex, undressing, or nudity, set their `wardrobe_map` value to `\"nude\"` (or `\"undressed\"`) and explicitly describe the actively intimate characters as completely naked / fully nude (bare breasts, bare skin, unclothed bodies, clothes discarded off-body). NEVER copy `default_outfit_en` onto characters having sex!\n"
+                "   - CROWDED PUBLIC PLACES: Whenever a scene happens in a public/crowded place (club, bar, street, restaurant, campus, party), explicitly describe surrounding patrons/bystanders in the midground and background.\n"
                 "3. Keep `lighting_lock_en` consistent across consecutive shots in the same scene/location so colors never drift.\n"
                 "4. Populate Phase 3 Long-Video fields (`motion_prompt_en`, `audio_prompt_en`, `camera_movement`, `continuity_mode`, `estimated_duration_sec`, `dialogue_or_narration_th`) for every shot.\n"
                 f"5. Visual Style: {style_dir}\n"
@@ -1109,7 +1227,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 '      "title": "Short shot title",\n'
                 '      "thai_story_beat": "สรุปเหตุการณ์ในช่องนี้เป็นภาษาไทย 1-2 ประโยค",\n'
                 '      "character_ids": ["char_id_1"],\n'
-                '      "wardrobe_map": {"char_id_1": "outfit_default"},\n'
+                '      "wardrobe_map": {"char_id_1": "outfit_default | outfit_night | outfit_intimate | nude"},\n'
                 '      "location_id": "loc_id_1",\n'
                 '      "shot_type": "Wide Establishing | Medium Shot | Close-up | Over-the-Shoulder | Low Angle",\n'
                 '      "camera_angle": "Eye-level | Low-angle | High-angle | Dutch angle",\n'
@@ -1118,7 +1236,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 '      "continuity_mode": "new_cut | continue_prev",\n'
                 '      "estimated_duration_sec": 5,\n'
                 '      "lighting_lock_en": "consistent scene lighting description",\n'
-                '      "keyframe_prompt_en": "80-130 words English still-frame prompt with character anchor, outfit, pose, expression, location, lighting, style",\n'
+                '      "keyframe_prompt_en": "80-130 words English still-frame prompt tagging each character with [char_id], accurate scene-specific clothing or full nudity, pose, expression, location, lighting, style",\n'
                 '      "negative_prompt_en": "blurry, deformed anatomy, extra fingers, watermark, low quality",\n'
                 '      "motion_prompt_en": "English video motion choreography starting from keyframe",\n'
                 '      "audio_prompt_en": "English ambient sound, foley, and subtle score",\n'
@@ -1135,19 +1253,61 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 f"Master Locations:\n{compact_locs}\n\n"
                 f"Novel Excerpt:\n{seg_text}"
             )
+            seg_max_tokens = min(8000, 1000 + seg_shot_count * 650)
             res_json = call_llm_json(
                 llm_url=llm_url,
                 model=llm_model,
                 messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
                 api_key=llm_api_key,
                 temperature=0.65,
-                max_tokens=min(6000, 700 + seg_shot_count * 450),
+                max_tokens=seg_max_tokens,
             )
             raw_shots = res_json.get("shots") or []
             if not isinstance(raw_shots, list) or not raw_shots:
                 raise RuntimeError(f"LLM returned empty shots list for Chapter {ch_idx} part {seg_idx}")
 
+            # Detect truncated/empty keyframe_prompt_en or repetition loops and retry once cleanly
+            def _has_broken_shots(shots_list: List[Dict[str, Any]]) -> bool:
+                for item in shots_list[:seg_shot_count]:
+                    kp = str(item.get("keyframe_prompt_en") or "").strip()
+                    bt = str(item.get("thai_story_beat") or "").strip()
+                    if len(kp) < 40:
+                        return True
+                    if re.search(r"(\b\w+\b)(?:\s+\1){5,}", bt, re.IGNORECASE) or re.search(
+                        r"(\b\w+\b)(?:\s+\1){5,}", kp, re.IGNORECASE
+                    ):
+                        return True
+                return False
+
+            if _has_broken_shots(raw_shots):
+                print(
+                    f"  [Warn] Chapter {ch_idx} part {seg_idx} had empty/truncated prompt or repetition loop; retrying once..."
+                )
+                retry_res = call_llm_json(
+                    llm_url=llm_url,
+                    model=llm_model,
+                    messages=[
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": user_prompt},
+                        {
+                            "role": "user",
+                            "content": "Ensure EVERY shot has a complete non-empty `keyframe_prompt_en` (80-120 words) with `[char_id]` tags and NO repeated words.",
+                        },
+                    ],
+                    api_key=llm_api_key,
+                    temperature=0.45,
+                    max_tokens=seg_max_tokens,
+                )
+                retry_shots = retry_res.get("shots") or []
+                if isinstance(retry_shots, list) and retry_shots:
+                    raw_shots = retry_shots
+
             for rs in raw_shots[:seg_shot_count]:
+                # Scrub any residual repetition loop in thai_story_beat
+                if isinstance(rs.get("thai_story_beat"), str):
+                    rs["thai_story_beat"] = re.sub(
+                        r"(\b\w+\b)(?:\s+\1){4,}", r"\1", rs["thai_story_beat"], flags=re.IGNORECASE
+                    ).strip()
                 shot_obj = build_empty_shot(
                     shot_id=next_shot_id,
                     chapter_index=ch_idx,
@@ -1673,11 +1833,13 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                 continue
 
             base_prompt = char.get("portrait_prompt_en") or char.get("visual_anchor_en") or char.get("name", "character")
-            outfit = char.get("default_outfit_en") or ""
+            # Tight head-and-shoulders neutral portrait (plain neutral top, NOT default_outfit_en)
+            # so Qwen-Image 2.1 / MiniMax-H3 VAE reference latents lock ONLY face & hair and never bleed outfits into scenes.
             full_prompt = (
-                f"{style_dir}. {base_prompt}. Wearing {outfit}. "
-                "Upper-body character reference sheet portrait facing camera, clear facial features, "
-                "clean neutral soft studio background, balanced even lighting."
+                f"{style_dir}. Tight head-and-shoulders facial identity portrait: {base_prompt}. "
+                "Wearing a plain simple neutral charcoal-grey collarless crew-neck t-shirt (minimalist plain neckline only). "
+                "Close-up face and hair reference portrait, clear facial features, "
+                "clean neutral soft studio grey background, balanced even studio lighting."
             )
             neg = "multiple people, crowd, blurry, deformed face, extra fingers, text, watermark"
             seed = int(time.time() * 1000) % 2147483647
@@ -1874,6 +2036,133 @@ def stage_vision_sync(project_dir: Path, args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 # Phase 2B: Multi-Reference Storyboard Panel Batch Render
 # ---------------------------------------------------------------------------
+EXPLICIT_BEAT_RE = re.compile(
+    r"ร่วมเพศ|เย็ด|สอดใส่|กระแทก|ซอย|ขย่ม|รุม|แตกใน|เลีย|ดูด.*?(?:นม|ถัน|หี|ควย|ยอด)|รูหี|ท่อนเอ็น|ทวาร|เปลือย|แก้ผ้า|ถอดเสื้อผ้า|ครวญคราง|เสียวซ่าน",
+    re.IGNORECASE,
+)
+NUDE_PROMPT_RE = re.compile(
+    r"\b(?:fully\s+nude|completely\s+(?:naked|nude|unclothed)|naked\s+(?:body|bodies|skin|woman|man|couple)|nude\s+(?:body|bodies|woman|man|couple)|unclothed|bare\s+breasts|bare\s+buttocks|topless)\b",
+    re.IGNORECASE,
+)
+CLOTHING_CLAUSE_RE = re.compile(
+    r"(?:,?\s*(?:wearing|clad\s+in|dressed\s+in)\s+(?:an?\s+)?[^,.;]*(?:shirt|dress|swimsuit|trunks|shorts|trousers|polo|lingerie|negligee|tank\s+top)[^,.;]*)"
+    r"|(?:,?\s*(?:his|her)?\s*(?:unbuttoned\s+white\s+linen(?:\s+short-sleeve)?\s+shirt|dark\s+navy\s+swim\s+trunks|open-collar\s+dark\s+floral\s+silk\s+resort\s+shirt|white\s+tailored\s+(?:chino\s+)?shorts|crimson\s+red\s+(?:one-piece\s+)?swimsuit(?:\s+top)?|flowing\s+white\s+linen\s+wrap\s+dress|white\s+linen\s+wrap\s+dress)[^,.;]*)",
+    re.IGNORECASE,
+)
+
+
+def _extract_char_role_and_traits(char_obj: Dict[str, Any]) -> Tuple[str, str, List[str]]:
+    """Return (gender_noun, concise_english_brief, distinctive_match_phrases) from a character bible entry."""
+    anchor = (char_obj.get("visual_anchor_en") or "").strip()
+    lower = anchor.lower()
+    if re.search(r"\b(?:female|woman|girl|mother|lady)\b", lower):
+        gender_noun = "woman"
+    elif re.search(r"\b(?:male|man|boy|fisherman|husband)\b", lower):
+        gender_noun = "man"
+    else:
+        gender_noun = "person"
+
+    # Split anchor into comma clauses, drop clothing/attire clauses so ref header stays face/hair/body only
+    raw_clauses = [c.strip() for c in anchor.split(",") if c.strip()]
+    clean_clauses = [
+        c
+        for c in raw_clauses
+        if not re.search(r"\b(?:attire|shirt|dress|swimsuit|shorts|trousers|wearing|clothing|outfit)\b", c, re.IGNORECASE)
+    ]
+    brief = ", ".join(clean_clauses[:5]) if clean_clauses else f"{gender_noun} character"
+
+    # Build distinctive English phrases (length >= 8) to locate this character inside existing English prompts
+    phrases: List[str] = []
+    for cl in clean_clauses:
+        cl_norm = cl.strip()
+        if len(cl_norm) >= 8 and cl_norm.lower() not in (
+            "thai male",
+            "thai female",
+            "early 20s",
+            "mid-20s",
+            "late 20s",
+            "30s-40s",
+            "no facial hair",
+            "graceful posture",
+            "full lips",
+        ):
+            phrases.append(cl_norm)
+            # Also add shorter 2-3 word core noun phrases (e.g., "lean angular face", "buzzed undercut", "beauty mark")
+            for sub in re.split(r"\bwith\b|\band\b", cl_norm, flags=re.IGNORECASE):
+                sub_s = sub.strip(" -")
+                if len(sub_s) >= 10:
+                    phrases.append(sub_s)
+
+    # Include ASCII name/aliases if any (e.g., "Din", "Win", "Rada", "Neuy")
+    for candidate_name in [char_obj.get("name", "")] + list(char_obj.get("aliases") or []):
+        cn = str(candidate_name or "").strip()
+        if cn and re.fullmatch(r"[A-Za-z][A-Za-z0-9 _-]{1,24}", cn):
+            phrases.append(cn)
+
+    # Deduplicate preserving longest-first priority
+    seen: set[str] = set()
+    uniq: List[str] = []
+    for p in sorted(phrases, key=len, reverse=True):
+        k = p.lower()
+        if k not in seen:
+            seen.add(k)
+            uniq.append(p)
+    return gender_noun, brief, uniq
+
+
+def _inject_inline_ref_tags(
+    raw_prompt: str,
+    attached_char_refs: List[Tuple[str, str]],
+    char_map: Dict[str, Dict[str, Any]],
+    engine: str,
+) -> Tuple[str, set[str]]:
+    """Bind <imageN> (or <Picture N>) tags directly inline next to each character in the English scene prompt."""
+    text = raw_prompt
+    bound_cids: set[str] = set()
+    if not attached_char_refs:
+        return text, bound_cids
+
+    def make_tag(idx: int) -> str:
+        return f"<image{idx}>" if engine == "qwen21" else f"<Picture {idx}>"
+
+    # Precompute phrases for all attached chars so we only match phrases unique to one character
+    char_meta: Dict[str, Tuple[int, str, str, List[str]]] = {}
+    phrase_owner_count: Dict[str, int] = {}
+    for idx, (cid, _) in enumerate(attached_char_refs, start=1):
+        c_obj = char_map.get(cid, {})
+        g_noun, brief, phrases = _extract_char_role_and_traits(c_obj)
+        char_meta[cid] = (idx, g_noun, brief, phrases)
+        for p in phrases:
+            pl = p.lower()
+            phrase_owner_count[pl] = phrase_owner_count.get(pl, 0) + 1
+
+    # Pass 1: Explicit [char_id] or {char_id} placeholders written by Phase 1C
+    for cid, (idx, g_noun, _, _) in char_meta.items():
+        tag = make_tag(idx)
+        placeholder_re = re.compile(rf"[\[\{{]\s*{re.escape(cid)}\s*[\]\}}]", re.IGNORECASE)
+        if placeholder_re.search(text):
+            text = placeholder_re.sub(f"the {g_noun} from {tag}", text)
+            bound_cids.add(cid)
+
+    # Pass 2: For existing storyboards without [char_id], bind via unique English visual traits
+    for cid, (idx, g_noun, _, phrases) in char_meta.items():
+        tag = make_tag(idx)
+        if cid in bound_cids or tag.lower() in text.lower():
+            bound_cids.add(cid)
+            continue
+        for phrase in phrases:
+            if phrase_owner_count.get(phrase.lower(), 0) > 1:
+                continue
+            m = re.search(re.escape(phrase), text, flags=re.IGNORECASE)
+            if m:
+                insert_pos = m.end()
+                text = text[:insert_pos] + f" (the {g_noun} from {tag})" + text[insert_pos:]
+                bound_cids.add(cid)
+                break
+
+    return text, bound_cids
+
+
 def build_panel_prompt_with_refs(
     engine: str,
     shot: Dict[str, Any],
@@ -1881,8 +2170,45 @@ def build_panel_prompt_with_refs(
     style_dir: str,
     attached_char_refs: List[Tuple[str, str]],  # [(char_id, uploaded_name)]
     has_loc_ref: bool,
+    intensity: str = "sfw",
+    loc_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> str:
     raw_prompt = (shot.get("keyframe_prompt_en") or "").strip()
+    beat_th = (shot.get("thai_story_beat") or "").strip()
+    wardrobe_map = shot.get("wardrobe_map") if isinstance(shot.get("wardrobe_map"), dict) else {}
+
+    # Detect explicit sexual/undressed scene context
+    wardrobe_vals = " ".join(str(v or "") for v in wardrobe_map.values()).lower()
+    is_explicit_beat = (
+        intensity == "explicit"
+        and (
+            bool(re.search(r"\b(?:nude|naked|undressed|unclothed|topless)\b", wardrobe_vals))
+            or bool(EXPLICIT_BEAT_RE.search(beat_th))
+        )
+    )
+
+    # Fallback synthesis if keyframe_prompt_en was empty or truncated (e.g., LLM max_tokens cutoff)
+    if len(raw_prompt) < 35:
+        loc_obj = (loc_map or {}).get(shot.get("location_id") or "", {})
+        loc_desc = (loc_obj.get("visual_prompt_en") or "cinematic interior location").strip()
+        char_descs: List[str] = []
+        for idx, (cid, _) in enumerate(attached_char_refs, start=1):
+            g_noun, brief, _ = _extract_char_role_and_traits(char_map.get(cid, {}))
+            tag = f"<image{idx}>" if engine == "qwen21" else f"<Picture {idx}>"
+            char_descs.append(f"the {g_noun} from {tag} ({brief})")
+        if not char_descs:
+            for cid in (shot.get("character_ids") or [])[:4]:
+                if cid in char_map:
+                    _, brief, _ = _extract_char_role_and_traits(char_map[cid])
+                    char_descs.append(brief)
+        subj_str = ", ".join(char_descs) if char_descs else "characters in the scene"
+        state_str = (
+            "completely naked and unclothed in an intense passionate intimate embrace, bare skin glistening with sweat, raw emotion"
+            if is_explicit_beat
+            else f"immersed in a dramatic {shot.get('mood') or 'cinematic'} moment"
+        )
+        raw_prompt = f"{shot.get('title') or 'Scene'}: {subj_str}, {state_str}. Setting: {loc_desc}."
+
     # Strip accidental camera-staring phrases so subjects act naturally in-scene
     raw_prompt = re.sub(
         r"\b(?:looking\s+(?:directly\s+)?at\s+(?:the\s+)?(?:camera|viewer|lens)|direct\s+eye\s+contact\s+with\s+(?:the\s+)?(?:camera|viewer)|facing\s+(?:the\s+)?camera)\b",
@@ -1890,6 +2216,21 @@ def build_panel_prompt_with_refs(
         raw_prompt,
         flags=re.IGNORECASE,
     )
+
+    # Explicit sex-scene clothing safeguard: if the beat is an explicit sex act but the LLM pasted
+    # default_outfit_en (shirts/swimsuits/dresses) without nudity, strip leftover default clothing clauses
+    # for 1-2 character intimate scenes and add clear affirmative nudity direction.
+    nudity_directive = ""
+    if is_explicit_beat:
+        if len(shot.get("character_ids") or []) <= 2 and not NUDE_PROMPT_RE.search(raw_prompt):
+            raw_prompt = CLOTHING_CLAUSE_RE.sub("", raw_prompt)
+            raw_prompt = re.sub(r"\s{2,}", " ", raw_prompt).replace(" ,", ",").strip()
+        if not NUDE_PROMPT_RE.search(raw_prompt):
+            nudity_directive = (
+                "Explicit unclothed intimate scene: the actively intimate characters are completely naked and fully nude, "
+                "bare skin, bare breasts and unclothed bodies with zero clothing worn during the act. "
+            )
+
     lighting = (shot.get("lighting_lock_en") or "").strip()
     shot_type = (shot.get("shot_type") or "").strip()
     camera_angle = (shot.get("camera_angle") or "").strip()
@@ -1903,63 +2244,49 @@ def build_panel_prompt_with_refs(
 
     candid_tail = (
         "Authentic film still captured mid-action, subjects completely unaware of the camera, "
-        "natural off-camera gaze directed at each other or their surroundings, never looking at the lens, unposed natural body language. "
-        "Include all other people, extra characters, and background crowds or bystanders naturally as described in the scene without restricting the frame to only the referenced subjects."
+        "natural off-camera gaze directed at each other or their surroundings, unposed natural body language."
     )
 
     attached_cids = {cid for cid, _ in attached_char_refs}
     unattached_anchors = [
-        f"{char_map[cid].get('name', cid)} ({char_map[cid].get('visual_anchor_en', '')})"
+        _extract_char_role_and_traits(char_map[cid])[1]
         for cid in (shot.get("character_ids") or [])
         if cid not in attached_cids and cid in char_map and char_map[cid].get("visual_anchor_en")
     ]
     extra_chars_note = (
-        f"Also clearly show these additional characters in the scene: {'; '.join(unattached_anchors)}. "
+        f"Additional characters in the scene: {'; '.join(unattached_anchors)}. "
         if unattached_anchors
         else ""
     )
 
-    if engine == "qwen21":
+    if engine in ("qwen21", "minimax_h3"):
+        raw_prompt, _bound_cids = _inject_inline_ref_tags(raw_prompt, attached_char_refs, char_map, engine)
         ref_parts: List[str] = []
         for idx, (cid, _) in enumerate(attached_char_refs, start=1):
-            cname = char_map.get(cid, {}).get("name") or cid
-            ref_parts.append(f"<image{idx}> as {cname}")
+            g_noun, brief, _ = _extract_char_role_and_traits(char_map.get(cid, {}))
+            tag = f"<image{idx}>" if engine == "qwen21" else f"<Picture {idx}>"
+            ref_parts.append(f"{tag} = {g_noun} ({brief})")
         loc_tag_idx = len(attached_char_refs) + 1
+        loc_tag = f"<image{loc_tag_idx}>" if engine == "qwen21" else f"<Picture {loc_tag_idx}>"
+
         prefix = ""
-        if ref_parts and not re.search(r"<image\s*\d+>", raw_prompt, re.IGNORECASE):
+        if ref_parts:
             prefix += (
-                f"Using {', '.join(ref_parts)} strictly for facial identity and hair ONLY "
-                "(completely discard and replace the reference portraits' original clothing/outfit, front-facing pose, framing, and camera eye contact; "
-                "strictly follow the exact state of dress, undressing, or nudity described in the scene, and freely include other characters and background crowds), "
-                "render a candid cinematic scene: "
+                "Character Reference Mapping (match ONLY each person's face, facial structure, and hair; "
+                "generate fresh pose, camera framing, and exact scene wardrobe or nudity as written below): "
+                f"{'; '.join(ref_parts)}. "
             )
-        if has_loc_ref and f"<image{loc_tag_idx}>" not in raw_prompt:
-            prefix += f"Use the environment and atmosphere from <image{loc_tag_idx}>. "
-        combined = f"{prefix}{extra_chars_note}{framing_prefix}{style_dir}. {raw_prompt} {candid_tail}"
-    elif engine == "minimax_h3":
-        ref_parts = []
-        for idx, (cid, _) in enumerate(attached_char_refs, start=1):
-            cname = char_map.get(cid, {}).get("name") or cid
-            ref_parts.append(f"{cname} from <Picture {idx}>")
-        loc_tag_idx = len(attached_char_refs) + 1
-        prefix = ""
-        if ref_parts and not re.search(r"<Picture\s+\d+>", raw_prompt, re.IGNORECASE):
-            prefix += (
-                f"Keep ONLY the facial identity and hair of {', '.join(ref_parts)} "
-                "(completely discard the original clothing/outfit, front-facing pose, and camera eye contact from the reference portraits; "
-                "strictly follow the exact state of dress, undressing, or nudity described in the scene, and naturally include any other people or background crowds). "
-            )
-        if has_loc_ref and f"<Picture {loc_tag_idx}>" not in raw_prompt:
-            prefix += f"Use the setting and lighting atmosphere from <Picture {loc_tag_idx}>. "
-        combined = f"{prefix}{extra_chars_note}{framing_prefix}{style_dir}. {raw_prompt} {candid_tail}"
+        if has_loc_ref and loc_tag.lower() not in raw_prompt.lower():
+            prefix += f"Environment and lighting atmosphere from {loc_tag}. "
+        combined = f"{prefix}{nudity_directive}{extra_chars_note}{framing_prefix}{style_dir}. {raw_prompt} {candid_tail}"
     else:
         anchors = [
-            f"{char_map[cid].get('name', cid)}: {char_map[cid].get('visual_anchor_en', '')}"
+            _extract_char_role_and_traits(char_map[cid])[1]
             for cid in (shot.get("character_ids") or [])
             if cid in char_map and char_map[cid].get("visual_anchor_en")
         ]
         anchor_prefix = ("Characters: " + "; ".join(anchors) + ". ") if anchors else ""
-        combined = f"{framing_prefix}{style_dir}. {anchor_prefix}{raw_prompt} {candid_tail}"
+        combined = f"{nudity_directive}{framing_prefix}{style_dir}. {anchor_prefix}{raw_prompt} {candid_tail}"
 
     if lighting and lighting.lower() not in combined.lower():
         combined += f" Lighting: {lighting}."
@@ -2066,6 +2393,9 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
         else:
             has_loc_ref = False
 
+        if len((shot.get("keyframe_prompt_en") or "").strip()) < 35:
+            print(f"  [Warn] Shot #{sid:03d} had empty/short keyframe_prompt_en -> synthesizing fallback scene prompt")
+
         prompt = build_panel_prompt_with_refs(
             engine=engine,
             shot=shot,
@@ -2073,11 +2403,23 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
             style_dir=style_dir,
             attached_char_refs=attached_char_refs,
             has_loc_ref=has_loc_ref,
+            intensity=intensity,
+            loc_map=loc_map,
         )
         neg = shot.get("negative_prompt_en") or "blurry, deformed anatomy, extra fingers, watermark, text"
         seed = int(time.time() * 1000 + sid * 97) % 2147483647
 
-        print(f"  [Render] Shot #{sid:03d} ({shot.get('title', '')}) | refs={len(ref_names_for_graph)}...")
+        ref_map_log = ", ".join(
+            f"<image{i}>={char_map.get(cid, {}).get('name', cid)}"
+            for i, (cid, _) in enumerate(attached_char_refs, start=1)
+        )
+        if has_loc_ref:
+            ref_map_log = (ref_map_log + ", " if ref_map_log else "") + f"<image{len(attached_char_refs) + 1}>=Location"
+        print(
+            f"  [Render] Shot #{sid:03d} ({shot.get('title', '')}) | refs={len(ref_names_for_graph)}"
+            + (f" [{ref_map_log}]" if ref_map_log else "")
+            + "..."
+        )
         if engine == "local_flux":
             generate_image_with_local_flux(
                 flux_url=flux_url,
@@ -2284,6 +2626,72 @@ def run_self_test() -> None:
             assert req_key in shot_obj, f"Missing key {req_key}"
         assert shot_obj["character_ids"] == ["char_pakin"]
         print("[PASS] Phase 3-ready storyboard shot schema")
+
+        # Test Qwen-Image 2.1 inline character ref binding, nudity safeguard, and empty-prompt fallback
+        test_char_map = {
+            "char_din": {
+                "id": "char_din",
+                "name": "ดิน",
+                "visual_anchor_en": "Thai male, early 20s, lean angular face, short messy black hair, slim athletic build",
+            },
+            "char_neuy": {
+                "id": "char_neuy",
+                "name": "เนย",
+                "visual_anchor_en": "Thai female, early 20s, heart-shaped face, long wavy dark brown hair, beauty mark near left lip",
+            },
+        }
+        test_loc_map = {
+            "loc_bed": {"id": "loc_bed", "visual_prompt_en": "Luxury bedroom with rumpled white sheets"}
+        }
+        # (a) Existing storyboard without [char_id] + explicit sex beat with accidental clothes
+        p_explicit = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot={
+                "title": "Intimate Scene",
+                "thai_story_beat": "ดินจับสะโพกเนยและกระแทกอย่างหนักหน่วง เนยครวญครางเสียวซ่าน",
+                "character_ids": ["char_din", "char_neuy"],
+                "wardrobe_map": {"char_din": "outfit_default", "char_neuy": "outfit_default"},
+                "location_id": "loc_bed",
+                "shot_type": "Medium Shot",
+                "camera_angle": "Low-angle",
+                "keyframe_prompt_en": (
+                    "Low-angle shot of a Thai male with lean angular face and short messy black hair, "
+                    "wearing an unbuttoned white linen short-sleeve shirt, gripping a Thai female with heart-shaped face "
+                    "and long wavy dark brown hair wearing a crimson red swimsuit on a bed."
+                ),
+            },
+            char_map=test_char_map,
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_din", "din.png"), ("char_neuy", "neuy.png")],
+            has_loc_ref=False,
+            intensity="explicit",
+            loc_map=test_loc_map,
+        )
+        assert "<image1>" in p_explicit and "<image2>" in p_explicit
+        assert "ดิน" not in p_explicit and "เนย" not in p_explicit, "Thai names should not leak into Qwen21 ref header"
+        assert "the man from <image1>" in p_explicit and "the woman from <image2>" in p_explicit
+        assert "completely naked" in p_explicit.lower()
+        assert "crimson red swimsuit" not in p_explicit.lower()
+        # (b) Empty keyframe_prompt_en fallback
+        p_empty = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot={
+                "title": "Missing Prompt Shot",
+                "thai_story_beat": "ทั้งสองคนร่วมเพศกันกลางหาด",
+                "character_ids": ["char_din", "char_neuy"],
+                "location_id": "loc_bed",
+                "keyframe_prompt_en": "",
+            },
+            char_map=test_char_map,
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_din", "din.png"), ("char_neuy", "neuy.png")],
+            has_loc_ref=False,
+            intensity="explicit",
+            loc_map=test_loc_map,
+        )
+        assert "the man from <image1>" in p_empty and "the woman from <image2>" in p_empty
+        assert "completely naked" in p_empty.lower()
+        print("[PASS] Qwen-Image 2.1 inline ref binding, nudity safeguard & empty-prompt fallback")
 
     print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
 

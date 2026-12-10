@@ -98,10 +98,11 @@ export const ConsoleDrawer: React.FC<ConsoleDrawerProps> = ({
     return () => clearInterval(timer);
   }, [sidecarUrl, isSidecarConnected, autoRefresh, isRendering, isOpen]);
 
-  // Scroll to bottom when logs update
+  // Scroll ONLY inside the terminal container (never pull outer page)
   useEffect(() => {
-    if (autoScroll && isOpen && terminalEndRef.current) {
-      terminalEndRef.current.scrollIntoView({ behavior: 'smooth' });
+    if (autoScroll && isOpen && terminalEndRef.current?.parentElement) {
+      const container = terminalEndRef.current.parentElement;
+      container.scrollTop = container.scrollHeight;
     }
   }, [logs, isOpen, autoScroll]);
 
