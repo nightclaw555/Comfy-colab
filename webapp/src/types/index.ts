@@ -380,13 +380,30 @@ export interface NovelWriterChapter {
   updated_at: string;
 }
 
+export interface NovelWriterStylePreset {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  language_tone: string;
+  pronoun_rules: string;
+  must_do_rules: string;
+  must_not_do_rules: string;
+  is_builtin?: boolean;
+  updated_at?: string;
+}
+
 export interface NovelWriterProject {
   slug: string;
   title: string;
   genre: string;
   synopsis: string;
   world_setting: string;
+  writing_style_preset_id?: string;
   writing_style: string;
+  pronoun_rules?: string;
+  must_do_rules?: string;
+  must_not_do_rules?: string;
   story_bible_notes: string;
   pov: NovelWriterPov;
   intensity: PromptIntensity;

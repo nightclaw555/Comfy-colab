@@ -41,8 +41,10 @@ import {
   NovelWriterPov,
   NovelWriterProject,
   NovelWriterReasoningEffort,
+  NovelWriterStylePreset,
   PromptIntensity,
 } from '../types';
+import { WritingStylePanel } from './WritingStylePanel';
 import { OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
 import {
   WRITER_GENRE_PRESETS,
@@ -139,6 +141,9 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
   const [ctxDetectedInfo, setCtxDetectedInfo] = useState<string>('');
   const [showAdvancedLlm, setShowAdvancedLlm] = useState(false);
 
+  // Writing Style Presets state
+  const [stylePresets, setStylePresets] = useState<NovelWriterStylePreset[]>([]);
+
   // Character Designer state
   const [charIdeaInput, setCharIdeaInput] = useState('');
   const [charDesignCount, setCharDesignCount] = useState<number>(4);
@@ -195,9 +200,104 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     }
   }, []);
 
+  const loadStylePresets = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/novel-writer/style-presets?_t=${Date.now()}`, {
+        cache: 'no-store',
+      });
+      const data = await res.json();
+      if (Array.isArray(data.presets)) {
+        setStylePresets(data.presets);
+      }
+    } catch {
+      // non-fatal
+    }
+  }, []);
+
+  const handleSaveStylePreset = useCallback(
+    async (payload: {
+      id?: string;
+      createNew?: boolean;
+      name: string;
+      category: string;
+      description: string;
+      language_tone: string;
+      pronoun_rules: string;
+      must_do_rules: string;
+      must_not_do_rules: string;
+    }): Promise<NovelWriterStylePreset | null> => {
+      try {
+        const res = await fetch('/api/novel-writer/style-presets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'บันทึก Preset ไม่สำเร็จ');
+        if (Array.isArray(data.presets)) {
+          setStylePresets(data.presets);
+        }
+        onNotifyRef.current(
+          payload.createNew
+            ? `✨ สร้าง Writing Style Preset ใหม่ "${data.preset?.name || payload.name}" แล้ว!`
+            : `💾 อัปเดต Preset "${data.preset?.name || payload.name}" เรียบร้อยแล้ว!`,
+          'success'
+        );
+        return data.preset || null;
+      } catch (err: any) {
+        onNotifyRef.current(`บันทึก Preset ไม่สำเร็จ: ${err?.message}`, 'warn');
+        return null;
+      }
+    },
+    []
+  );
+
+  const handleResetStylePreset = useCallback(
+    async (id: string): Promise<NovelWriterStylePreset | null> => {
+      try {
+        const res = await fetch('/api/novel-writer/style-presets', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reset', id }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'รีเซ็ต Preset ไม่สำเร็จ');
+        if (Array.isArray(data.presets)) {
+          setStylePresets(data.presets);
+        }
+        onNotifyRef.current('↺ รีเซ็ต Preset กลับเป็นค่าตั้งต้นของระบบแล้ว', 'info');
+        return data.preset || null;
+      } catch (err: any) {
+        onNotifyRef.current(`รีเซ็ต Preset ไม่สำเร็จ: ${err?.message}`, 'warn');
+        return null;
+      }
+    },
+    []
+  );
+
+  const handleDeleteStylePreset = useCallback(async (id: string): Promise<boolean> => {
+    try {
+      const res = await fetch(
+        `/api/novel-writer/style-presets?id=${encodeURIComponent(id)}`,
+        { method: 'DELETE' }
+      );
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'ลบ Preset ไม่สำเร็จ');
+      if (Array.isArray(data.presets)) {
+        setStylePresets(data.presets);
+      }
+      onNotifyRef.current('🗑️ ลบ Preset สไตล์การเขียนแล้ว', 'info');
+      return true;
+    } catch (err: any) {
+      onNotifyRef.current(`ลบ Preset ไม่สำเร็จ: ${err?.message}`, 'warn');
+      return false;
+    }
+  }, []);
+
   useEffect(() => {
     loadProjects();
-  }, [loadProjects]);
+    loadStylePresets();
+  }, [loadProjects, loadStylePresets]);
 
   useEffect(() => {
     if (!selectedSlug) {
@@ -2203,6 +2303,16 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                 />
               </div>
 
+              {/* Structured Writing Style, Pronouns & Iron Rules (DO / DON'T) with Presets */}
+              <WritingStylePanel
+                draft={draft}
+                presets={stylePresets}
+                onChangeFields={(patch) => updateDraft((p) => ({ ...p, ...patch }))}
+                onSavePreset={handleSaveStylePreset}
+                onResetPreset={handleResetStylePreset}
+                onDeletePreset={handleDeleteStylePreset}
+              />
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="text-xs font-semibold text-gray-300 block mb-1.5">
@@ -2221,33 +2331,18 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
 
                 <div>
                   <label className="text-xs font-semibold text-gray-300 block mb-1.5">
-                    สไตล์ภาษาและสำนวนที่ต้องการ (Writing Style)
+                    กฎของโลก / ปมลับ / คำศัพท์เฉพาะที่ AI ต้องจำตลอดเรื่อง (ไม่บังคับ)
                   </label>
                   <textarea
                     rows={3}
-                    value={draft.writing_style}
+                    value={draft.story_bible_notes}
                     onChange={(e) =>
-                      updateDraft((p) => ({ ...p, writing_style: e.target.value }))
+                      updateDraft((p) => ({ ...p, story_bible_notes: e.target.value }))
                     }
-                    placeholder="เช่น ภาษาไทยสละสลวย บรรยายอารมณ์ลึกซึ้ง บทสนทนาเป็นธรรมชาติ เน้นจังหวะชวนลุ้น..."
+                    placeholder="เช่น กฎเหล็กของพลังพิเศษ, ความลับของตัวร้ายที่ยังห้ามเฉลยก่อนตอนที่ 7, คำเรียกเฉพาะ..."
                     className="w-full bg-studio-900 border border-studio-700 rounded-lg px-3 py-2 text-xs text-white leading-relaxed"
                   />
                 </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-semibold text-gray-300 block mb-1.5">
-                  กฎของโลก / ปมลับ / คำศัพท์เฉพาะที่ AI ต้องจำตลอดเรื่อง (ไม่บังคับ)
-                </label>
-                <textarea
-                  rows={2}
-                  value={draft.story_bible_notes}
-                  onChange={(e) =>
-                    updateDraft((p) => ({ ...p, story_bible_notes: e.target.value }))
-                  }
-                  placeholder="เช่น กฎเหล็กของพลังพิเศษ, ความลับของตัวร้ายที่ยังห้ามเฉลยก่อนตอนที่ 7, คำเรียกเฉพาะ..."
-                  className="w-full bg-studio-900 border border-studio-700 rounded-lg px-3 py-2 text-xs text-white"
-                />
               </div>
 
               <div className="flex items-center justify-between pt-2 border-t border-studio-800">
@@ -3161,6 +3256,17 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                           </div>
                         )}
                       </div>
+
+                      {/* Quick Collapsible Writing Style & DO/DON'T Rules right before writing */}
+                      <WritingStylePanel
+                        draft={draft}
+                        presets={stylePresets}
+                        compact
+                        onChangeFields={(patch) => updateDraft((p) => ({ ...p, ...patch }))}
+                        onSavePreset={handleSaveStylePreset}
+                        onResetPreset={handleResetStylePreset}
+                        onDeletePreset={handleDeleteStylePreset}
+                      />
 
                       {/* Collapsible Chapter Guide + Extra Prompt */}
                       <div className="bg-studio-950 border border-studio-800 rounded-xl p-4 space-y-3">

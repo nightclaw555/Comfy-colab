@@ -316,6 +316,24 @@ export interface ChapterContextBudget {
   messages: LlmMessage[];
 }
 
+export function buildWritingStyleDirectiveBlock(project: NovelWriterProject): string {
+  const parts: string[] = [];
+  if (project.writing_style?.trim()) {
+    parts.push(`- การใช้ภาษาและสำนวน:\n${project.writing_style.trim()}`);
+  }
+  if (project.pronoun_rules?.trim()) {
+    parts.push(`- กฎสรรพนามและคำเรียกแทนตัว:\n${project.pronoun_rules.trim()}`);
+  }
+  if (project.must_do_rules?.trim()) {
+    parts.push(`- กฎเหล็กที่ต้องทำ (บังคับปฏิบัติทุกย่อหน้า):\n${project.must_do_rules.trim()}`);
+  }
+  if (project.must_not_do_rules?.trim()) {
+    parts.push(`- กฎเหล็กที่ห้ามทำเด็ดขาด (ห้ามละเมิดแม้แต่จุดเดียว):\n${project.must_not_do_rules.trim()}`);
+  }
+  if (parts.length === 0) return '';
+  return `## แนวทางการเขียนและกฎเหล็กของผู้เขียน (ต้องยึดถืออย่างเคร่งครัด)\n${parts.join('\n\n')}`;
+}
+
 export function planChapterContext(
   project: NovelWriterProject,
   chapterNumber: number,
@@ -360,12 +378,14 @@ export function planChapterContext(
       Math.round(tokensToApproxThaiChars(targetOutputTokensHint) * 0.9)
     );
 
+    const styleBlock = buildWritingStyleDirectiveBlock(project);
+
     const systemContent = [
       'คุณคือนักเขียนนิยายมืออาชีพระดับเบสต์เซลเลอร์ที่เชี่ยวชาญการเล่าเรื่องแบบหลายตอนต่อเนื่อง',
       langInstruction,
       `มุมมองการเล่าเรื่อง: ${POV_PROMPT_TH[project.pov]}`,
       `ระดับความเข้มข้นของเนื้อหา: ${INTENSITY_WRITER_DIRECTIVES[project.intensity]}`,
-      project.writing_style ? `สไตล์ภาษาและสำนวนที่ต้องการ: ${project.writing_style}` : '',
+      styleBlock,
       'กฎเหล็กในการเขียนตอนนี้:',
       strictThai
         ? '1. ใช้ภาษาไทยล้วนทุกคำตั้งแต่ต้นจนจบ ห้ามมีอักษรจีน อักษรเวียดนาม อักษรรัสเซีย หรือคำภาษาอังกฤษหลุดปนมาเด็ดขาด'
@@ -614,6 +634,8 @@ export function planReviseChapterContext(
   const draftText = stripLeadingChapterHeading(chapter.content || '');
   const draftTokens = estimateTextTokens(draftText);
 
+  const styleBlock = buildWritingStyleDirectiveBlock(project);
+
   const systemPrompt = [
     'คุณคือบรรณาธิการและนักเขียนนิยายมืออาชีพ หน้าที่ของคุณคือปรับปรุงแก้ไขเนื้อหานิยายตอนนี้ตามคำสั่งของผู้เขียน',
     isThai
@@ -623,12 +645,15 @@ export function planReviseChapterContext(
       : 'Keep the prose in vivid literary English.',
     `มุมมองการเล่าเรื่อง: ${POV_PROMPT_TH[project.pov]}`,
     `เรทเนื้อหา: ${INTENSITY_WRITER_DIRECTIVES[project.intensity]}`,
+    styleBlock,
     'กฎการแก้ไข:',
     '1. ปฏิบัติตามคำสั่งแก้ไขของผู้เขียนอย่างตรงจุดและครบถ้วน',
     '2. รักษาโครงเรื่องหลัก ชื่อตัวละคร นิสัยใจคอ และความต่อเนื่องเดิมไว้ ยกเว้นส่วนที่ผู้เขียนสั่งให้เปลี่ยน',
     '3. ส่งออก "เนื้อหานิยายฉบับแก้ไขใหม่ทั้งตอน" โดยขึ้นต้นเนื้อเรื่องทันที ไม่ต้องใส่หัวข้อชื่อตอนซ้ำ ห้ามใส่คำอธิบายหรือสรุปการเปลี่ยนแปลงนอกเนื้อเรื่อง',
     '4. ควบคุมความยาวให้จบตอนอย่างสมบูรณ์ ไม่ตัดขาดกลางประโยค',
-  ].join('\n');
+  ]
+    .filter(Boolean)
+    .join('\n');
 
   const userPrompt = [
     `# นิยาย: ${project.title} — ตอนที่ ${chapter.chapter_number}: ${chapter.title}`,

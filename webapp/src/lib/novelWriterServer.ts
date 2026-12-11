@@ -7,6 +7,10 @@ export function getNovelWriterProjectsRoot(): string {
   return path.join(getRepoRoot(), 'outputs', 'novel_writer_projects');
 }
 
+export function getNovelWriterStylePresetsPath(): string {
+  return path.join(getNovelWriterProjectsRoot(), '_writing_style_presets.json');
+}
+
 export function resolveWriterProjectDir(slug: string): string | null {
   const safe = sanitizeSlug(slug);
   if (!safe) return null;
@@ -24,10 +28,14 @@ export function normalizeWriterProject(raw: any, fallbackSlug: string): NovelWri
     genre: String(raw?.genre || 'ดราม่า / โรแมนติก'),
     synopsis: String(raw?.synopsis || ''),
     world_setting: String(raw?.world_setting || ''),
+    writing_style_preset_id: String(raw?.writing_style_preset_id || '').trim() || undefined,
     writing_style: String(
       raw?.writing_style ||
         'ภาษาไทยสละสลวย บรรยายเห็นภาพ อารมณ์ลึกซึ้ง บทสนทนาเป็นธรรมชาติตามนิสัยตัวละคร ไม่สรุปข้ามฉากสำคัญ'
     ),
+    pronoun_rules: String(raw?.pronoun_rules || ''),
+    must_do_rules: String(raw?.must_do_rules || ''),
+    must_not_do_rules: String(raw?.must_not_do_rules || ''),
     story_bible_notes: String(raw?.story_bible_notes || ''),
     pov:
       raw?.pov === 'first_person' || raw?.pov === 'third_omniscient'
