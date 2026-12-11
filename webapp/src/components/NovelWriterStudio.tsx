@@ -51,6 +51,9 @@ import {
   ROLE_LABELS_TH,
   POV_LABELS_TH,
   STRICT_THAI_GBNF_GRAMMAR,
+  STRICT_THAI_CHARACTERS_JSON_GRAMMAR,
+  STRICT_THAI_SINGLE_CHARACTER_JSON_GRAMMAR,
+  buildStrictThaiChapterGuideGrammar,
   buildCharacterDesignMessages,
   buildChapterGuideMessages,
   buildCleanForeignLanguagePlan,
@@ -540,11 +543,12 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
   };
 
   // Build Thai-safe Qwen4 sampling options (disables frequency_penalty on Thai and applies
-  // strict Thai GBNF token grammar on Colab/Local llama-server when enabled)
+  // strict Thai GBNF token grammar — for both prose AND structured JSON — on Colab/Local llama-server)
   const getThaiSafeSampling = (
     projectObj: NovelWriterProject,
     opts: {
-      isProseOrSummary: boolean;
+      grammarMode: 'none' | 'prose' | 'characters_json' | 'single_character_json' | 'chapter_guide_json';
+      knownCharacterIds?: string[];
       overrideTemp?: number;
       overrideReasoning?: NovelWriterReasoningEffort;
     }
@@ -553,11 +557,24 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     const strictThai = isThai && projectObj.strict_thai_lock !== false;
     const effReasoning = opts.overrideReasoning ?? projectObj.reasoning_effort;
     const temperature = opts.overrideTemp ?? projectObj.temperature;
-    const useGrammar =
-      opts.isProseOrSummary &&
+    const canApplyGrammar =
+      opts.grammarMode !== 'none' &&
       strictThai &&
       effReasoning === 'off' &&
       connection.llmProviderMode !== 'openrouter';
+
+    let grammar: string | undefined;
+    if (canApplyGrammar) {
+      if (opts.grammarMode === 'prose') {
+        grammar = STRICT_THAI_GBNF_GRAMMAR;
+      } else if (opts.grammarMode === 'characters_json') {
+        grammar = STRICT_THAI_CHARACTERS_JSON_GRAMMAR;
+      } else if (opts.grammarMode === 'single_character_json') {
+        grammar = STRICT_THAI_SINGLE_CHARACTER_JSON_GRAMMAR;
+      } else if (opts.grammarMode === 'chapter_guide_json') {
+        grammar = buildStrictThaiChapterGuideGrammar(opts.knownCharacterIds || []);
+      }
+    }
 
     return {
       temperature,
@@ -568,7 +585,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
       presence_penalty: isThai ? undefined : 0.1,
       repeat_penalty: isThai ? 1.05 : 1.03,
       repeat_last_n: 64,
-      grammar: useGrammar ? STRICT_THAI_GBNF_GRAMMAR : undefined,
+      grammar,
       reasoning_effort: effReasoning,
     };
   };
@@ -610,8 +627,8 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
           model: connection.llmModel,
           apiKey: connection.llmApiKey,
           ...getThaiSafeSampling(draft, {
-            isProseOrSummary: false,
-            overrideTemp: Math.min(0.8, Math.max(0.5, draft.temperature)),
+            grammarMode: 'characters_json',
+            overrideTemp: Math.min(0.72, Math.max(0.5, draft.temperature)),
           }),
           max_tokens: safeMaxOut,
           signal: controller.signal,
@@ -650,22 +667,35 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     }
   };
 
-  const handleAiExpandSingleCharacter = async (char: NovelWriterCharacter) => {
+  const handleAiExpandSingleCharacter = async (
+    char: NovelWriterCharacter,
+    autoTweakInstruction?: string
+  ) => {
     if (!draft || !ensureLlmReady()) return;
-    const tweak = window.prompt(
-      `อยากให้ Qwen4 ปรับหรือขยายอะไรสำหรับ "${char.name}" เพิ่มเติมไหม? (เว้นว่างได้เพื่อขยายให้อัตโนมัติ):`,
-      ''
-    );
+    const isAutoClean = typeof autoTweakInstruction === 'string';
+    const tweak = isAutoClean
+      ? autoTweakInstruction
+      : window.prompt(
+          `อยากให้ Qwen4 ปรับหรือขยายอะไรสำหรับ "${char.name}" เพิ่มเติมไหม? (เว้นว่างได้เพื่อขยายให้อัตโนมัติ):`,
+          ''
+        );
     if (tweak === null) return;
 
     const controller = new AbortController();
     abortRef.current = controller;
     setExpandingCharId(char.id);
     setAiBusyTask(`expand_char_${char.id}`);
-    setAiStreamStatus(`กำลังขยายรายละเอียดตัวละคร "${char.name}"...`);
+    setAiStreamStatus(
+      isAutoClean
+        ? `🧹 กำลังล้างคำต่างภาษาตัวละคร "${char.name}" เป็นไทยล้วน 100%...`
+        : `กำลังขยายรายละเอียดตัวละคร "${char.name}"...`
+    );
 
     try {
-      const messages = buildSingleCharacterExpandMessages(draft, char, tweak);
+      const effectiveProject: NovelWriterProject = isAutoClean
+        ? { ...draft, strict_thai_lock: true, reasoning_effort: 'off' }
+        : draft;
+      const messages = buildSingleCharacterExpandMessages(effectiveProject, char, tweak);
       const inputTok = estimateMessagesTokens(messages);
       const safeMaxOut = Math.max(
         600,
@@ -675,9 +705,10 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
         messages,
         model: connection.llmModel,
         apiKey: connection.llmApiKey,
-        ...getThaiSafeSampling(draft, {
-          isProseOrSummary: false,
-          overrideTemp: 0.65,
+        ...getThaiSafeSampling(effectiveProject, {
+          grammarMode: 'single_character_json',
+          overrideTemp: isAutoClean ? 0.3 : 0.62,
+          overrideReasoning: isAutoClean ? 'off' : undefined,
         }),
         max_tokens: safeMaxOut,
         signal: controller.signal,
@@ -804,7 +835,8 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
             model: connection.llmModel,
             apiKey: connection.llmApiKey,
             ...getThaiSafeSampling(workingProject, {
-              isProseOrSummary: false,
+              grammarMode: 'chapter_guide_json',
+              knownCharacterIds: workingProject.characters.map((c) => c.id),
               overrideTemp: 0.65,
             }),
             max_tokens: safeMaxOut,
@@ -987,7 +1019,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
           messages: chapterBudget.messages,
           model: connection.llmModel,
           apiKey: connection.llmApiKey,
-          ...getThaiSafeSampling(draft, { isProseOrSummary: true }),
+          ...getThaiSafeSampling(draft, { grammarMode: 'prose' }),
           max_tokens: chapterBudget.maxOutputTokens,
           signal: controller.signal,
         },
@@ -1120,7 +1152,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
           model: connection.llmModel,
           apiKey: connection.llmApiKey,
           ...getThaiSafeSampling(draft, {
-            isProseOrSummary: true,
+            grammarMode: 'prose',
             overrideTemp: Math.max(0.4, draft.temperature - 0.08),
           }),
           max_tokens: plan.maxOutputTokens,
@@ -1249,7 +1281,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
           model: connection.llmModel,
           apiKey: connection.llmApiKey,
           ...getThaiSafeSampling(forcedStrictProject, {
-            isProseOrSummary: true,
+            grammarMode: 'prose',
             overrideTemp: 0.3,
             overrideReasoning: 'off',
           }),
@@ -1336,7 +1368,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
       model: connection.llmModel,
       apiKey: connection.llmApiKey,
       ...getThaiSafeSampling(projectObj, {
-        isProseOrSummary: true,
+        grammarMode: 'prose',
         overrideTemp: 0.25,
         overrideReasoning: 'off',
       }),
@@ -2462,11 +2494,49 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-                  {draft.characters.map((ch, idx) => (
+                  {draft.characters.map((ch, idx) => {
+                    const charForeignReport =
+                      draft.language !== 'en'
+                        ? detectForeignLanguageArtifacts(
+                            [
+                              ch.name,
+                              ch.age_gender,
+                              ch.appearance,
+                              ch.personality,
+                              ch.speech_style,
+                              ch.background_motivation,
+                              ch.relationships,
+                            ].join(' ')
+                          )
+                        : null;
+                    return (
                     <div
                       key={ch.id}
                       className="bg-studio-950/80 border border-studio-800 rounded-xl p-4 space-y-3"
                     >
+                      {charForeignReport && charForeignReport.totalMatches > 0 && (
+                        <div className="bg-rose-950/45 border border-rose-500/45 rounded-lg px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-rose-200">
+                          <span className="truncate">
+                            ⚠️ พบคำต่างภาษา {charForeignReport.totalMatches} จุด:{' '}
+                            <span className="font-mono text-rose-300">
+                              {charForeignReport.samples.slice(0, 6).join(', ')}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleAiExpandSingleCharacter(
+                                ch,
+                                'ล้างและแปลคำภาษาต่างประเทศทั้งหมด (จีน อังกฤษ เวียดนาม รัสเซีย ฯลฯ) ให้เป็นภาษาไทยล้วนร้อยเปอร์เซ็นต์ โดยคงข้อมูล บุคลิก และความสัมพันธ์เดิมของตัวละครไว้ครบถ้วน'
+                              )
+                            }
+                            disabled={Boolean(aiBusyTask)}
+                            className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-bold shrink-0"
+                          >
+                            🧹 ล้างเป็นไทยล้วน
+                          </button>
+                        </div>
+                      )}
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-studio-800 pb-2.5">
                         <div className="flex items-center space-x-2 flex-1 min-w-[200px]">
                           <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-bold">
@@ -2672,7 +2742,8 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                         </div>
                       </div>
                     </div>
-                  ))}
+                  );
+                  })}
                 </div>
               )}
 

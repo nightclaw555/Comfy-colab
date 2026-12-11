@@ -87,6 +87,58 @@ export function getThinkingReserve(effort: NovelWriterReasoningEffort): number {
 export const STRICT_THAI_GBNF_GRAMMAR =
   'root ::= [\\u0E00-\\u0E7F0-9 \\t\\r\\n.,!?;:%()\\[\\]\\"\'_*#/~+\\u2013\\u2014\\u2018\\u2019\\u201C\\u201D\\u2022\\u2026\\-]+';
 
+// Strict Thai 100% JSON GBNF Grammars (locks JSON keys/enums while mathematically
+// forbidding CJK, English/Latin, Vietnamese, Cyrillic inside EVERY string value)
+const THAI_JSON_STRING_GBNF_RULES = [
+  'thai-char ::= [\\u0E00-\\u0E7F0-9 .,!?;:%()\\[\\]\'_*#/~+\\u2013\\u2014\\u2018\\u2019\\u201C\\u201D\\u2022\\u2026\\-]',
+  'thai-str ::= "\\"" thai-char* "\\""',
+  'ws ::= [ \\t\\n\\r]*',
+];
+
+const CHAR_OBJECT_GBNF_RULES = [
+  'char-obj ::= "{" ws "\\"name\\"" ws ":" ws thai-str ws "," ws "\\"role\\"" ws ":" ws role-val ws "," ws "\\"age_gender\\"" ws ":" ws thai-str ws "," ws "\\"appearance\\"" ws ":" ws thai-str ws "," ws "\\"personality\\"" ws ":" ws thai-str ws "," ws "\\"speech_style\\"" ws ":" ws thai-str ws "," ws "\\"background_motivation\\"" ws ":" ws thai-str ws "," ws "\\"relationships\\"" ws ":" ws thai-str ws "}"',
+  'role-val ::= "\\"protagonist\\"" | "\\"love_interest\\"" | "\\"antagonist\\"" | "\\"supporting\\"" | "\\"other\\""',
+];
+
+export const STRICT_THAI_CHARACTERS_JSON_GRAMMAR = [
+  'root ::= ws "{" ws "\\"characters\\"" ws ":" ws "[" ws char-obj ( ws "," ws char-obj )* ws "]" ws "}" ws',
+  ...CHAR_OBJECT_GBNF_RULES,
+  ...THAI_JSON_STRING_GBNF_RULES,
+].join('\n');
+
+export const STRICT_THAI_SINGLE_CHARACTER_JSON_GRAMMAR = [
+  'root ::= ws char-obj ws',
+  ...CHAR_OBJECT_GBNF_RULES,
+  ...THAI_JSON_STRING_GBNF_RULES,
+].join('\n');
+
+export function buildStrictThaiChapterGuideGrammar(knownCharacterIds: string[] = []): string {
+  const safeIds = Array.from(
+    new Set(
+      knownCharacterIds
+        .map((id) => String(id || '').replace(/[^a-zA-Z0-9_\-]/g, ''))
+        .filter(Boolean)
+    )
+  );
+
+  const idRules =
+    safeIds.length > 0
+      ? [
+          'id-arr ::= "[" ws ( id-str ( ws "," ws id-str )* )? ws "]"',
+          `id-str ::= ${safeIds.map((id) => `"\\"${id}\\""`).join(' | ')}`,
+        ]
+      : ['id-arr ::= "[" ws "]"'];
+
+  return [
+    'root ::= ws "{" ws "\\"chapters\\"" ws ":" ws "[" ws chapter-obj ( ws "," ws chapter-obj )* ws "]" ws "}" ws',
+    'chapter-obj ::= "{" ws "\\"chapter_number\\"" ws ":" ws int-val ws "," ws "\\"title\\"" ws ":" ws thai-str ws "," ws "\\"guide_summary\\"" ws ":" ws thai-str ws "," ws "\\"key_scenes\\"" ws ":" ws thai-str-arr ws "," ws "\\"featured_character_ids\\"" ws ":" ws id-arr ws "," ws "\\"mood_tone\\"" ws ":" ws thai-str ws "," ws "\\"cliffhanger_hook\\"" ws ":" ws thai-str ws "}"',
+    'int-val ::= [1-9] [0-9]*',
+    'thai-str-arr ::= "[" ws ( thai-str ( ws "," ws thai-str )* )? ws "]"',
+    ...idRules,
+    ...THAI_JSON_STRING_GBNF_RULES,
+  ].join('\n');
+}
+
 export interface ForeignLanguageReport {
   totalMatches: number;
   cjkCount: number;
@@ -720,6 +772,9 @@ export function buildCharacterDesignMessages(params: {
     'คุณคือนักออกแบบตัวละครและนักเขียนนิยายระดับมืออาชีพ',
     'หน้าที่ของคุณคือออกแบบตัวละครที่มีมิติ ลึกซึ้ง น่าจดจำ มีนิสัยใจคอชัดเจน มีปมขัดแย้ง มีสไตล์การพูดเฉพาะตัว และเชื่อมโยงกับเรื่องย่ออย่างลงตัว',
     `เรทเนื้อหาของเรื่อง: ${INTENSITY_WRITER_DIRECTIVES[params.project.intensity]}`,
+    params.project.pronoun_rules?.trim()
+      ? `กฎสรรพนามและคำเรียกแทนตัวของเรื่อง (ให้นำไปกำหนดในช่อง speech_style ด้วย):\n${params.project.pronoun_rules.trim()}`
+      : '',
     params.project.language !== 'en' && params.project.strict_thai_lock !== false
       ? 'กฎภาษาสำคัญ: ข้อมูลในทุกช่อง (ยกเว้นชื่อ key ของ JSON และค่า role) ต้องเขียนเป็นภาษาไทยล้วนเท่านั้น ห้ามมีคำภาษาจีน เวียดนาม รัสเซีย หรือภาษาอังกฤษปะปน'
       : '',
@@ -779,6 +834,9 @@ export function buildSingleCharacterExpandMessages(
       role: 'system',
       content: [
         'คุณคือนักออกแบบตัวละครนิยายมืออาชีพ ช่วยขยายและขัดเกลาตัวละคร 1 ตัวให้มีมิติลึกซึ้ง นิสัยใจคอชัดเจน มีเสน่ห์ และสมจริง',
+        project.pronoun_rules?.trim()
+          ? `กฎสรรพนามและคำเรียกแทนตัวของเรื่อง (ให้สอดคล้องในช่อง speech_style):\n${project.pronoun_rules.trim()}`
+          : '',
         project.language !== 'en' && project.strict_thai_lock !== false
           ? 'กฎภาษาสำคัญ: ข้อมูลในทุกช่อง (ยกเว้นชื่อ key ของ JSON และค่า role) ต้องเขียนเป็นภาษาไทยล้วนเท่านั้น ห้ามมีคำภาษาจีน เวียดนาม รัสเซีย หรือภาษาอังกฤษปะปน'
           : '',
