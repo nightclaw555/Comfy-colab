@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
       const slug = String(form.get('project') || '');
       const kind = String(form.get('kind') || 'character');
       const entityId = String(form.get('entityId') || '').replace(/[^a-zA-Z0-9_-]/g, '');
+      const wardrobeId = String(form.get('wardrobeId') || '').replace(/[^a-zA-Z0-9_-]/g, '');
       const file = form.get('file') as File | null;
 
       const pdir = resolveProjectDir(slug);
@@ -23,10 +24,12 @@ export async function POST(req: NextRequest) {
       }
 
       const relDir = kind === 'location' ? path.join('bible', 'locations') : path.join('bible', 'refs');
-      const relPath = `${kind === 'location' ? 'bible/locations' : 'bible/refs'}/${entityId}.png`;
+      const fileName =
+        kind !== 'location' && wardrobeId ? `${entityId}__${wardrobeId}.png` : `${entityId}.png`;
+      const relPath = `${kind === 'location' ? 'bible/locations' : 'bible/refs'}/${fileName}`;
       const destDir = path.join(pdir, relDir);
       fs.mkdirSync(destDir, { recursive: true });
-      const destFile = path.join(destDir, `${entityId}.png`);
+      const destFile = path.join(destDir, fileName);
       const buf = Buffer.from(await file.arrayBuffer());
       fs.writeFileSync(destFile, buf);
 
@@ -37,7 +40,14 @@ export async function POST(req: NextRequest) {
         if (Array.isArray(list)) {
           const item = list.find((x: any) => x.id === entityId);
           if (item) {
-            item.ref_image_rel = relPath;
+            if (kind !== 'location' && wardrobeId && Array.isArray(item.wardrobe_variants)) {
+              const w = item.wardrobe_variants.find((v: any) => v.id === wardrobeId);
+              if (w) {
+                w.ref_image_rel = relPath;
+              }
+            } else {
+              item.ref_image_rel = relPath;
+            }
           }
         }
         bible.updated_at = new Date().toISOString();

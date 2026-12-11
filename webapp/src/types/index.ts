@@ -7,6 +7,9 @@ export type ImagePrecisionMode = 'auto' | 'bf16_80gb' | 'int8_fast';
 export type NormalImageEngine = 'minimax_4k' | 'qwen21';
 export type NsfwImageEngine = 'qwen21_uncensored' | 'minimax_4k_nsfw';
 export type QwenReferenceMode = 'vision_ref' | 'pixel_edit';
+export type VideoQualityProfile = 'turbo_fast' | 'natural_master';
+export type VideoReferenceMode = 'i2v_first_frame' | 'r2v_character_ref';
+export type VideoR2vCheckpoint = 'hybrid' | 'pure_ref2va';
 
 export interface PromptConfig {
   taskMode: TaskMode;
@@ -18,6 +21,9 @@ export interface PromptConfig {
   nsfwImageEngine?: NsfwImageEngine;
   qwenRefMode?: QwenReferenceMode;
   qwenClipName?: string;
+  videoQualityProfile?: VideoQualityProfile;
+  videoRefMode?: VideoReferenceMode;
+  videoR2vCheckpoint?: VideoR2vCheckpoint;
   positivePrompt: string;
   audioPrompt: string;
   negativePrompt: string;
@@ -35,6 +41,8 @@ export interface PromptConfig {
   inputImageFilename?: string;
   inputImageWidth?: number;
   inputImageHeight?: number;
+  lastFrameImageBase64?: string;
+  lastFrameImageFilename?: string;
   referenceVideoBase64?: string;
   referenceVideoFilename?: string;
   originalThaiPrompt?: string;
@@ -116,11 +124,18 @@ export interface ConnectionConfig {
   lastChecked?: number;
 }
 
-export type PromptPlusStyle = 'nsfw_photo' | 'manga_comic' | 'cinematic_video' | 'image_4k';
+export type PromptPlusStyle =
+  | 'nsfw_photo'
+  | 'manga_comic'
+  | 'cinematic_video'
+  | 'candid_natural_video'
+  | 'candid_natural_photo'
+  | 'image_4k';
 export type PromptDetailLevel = 'concise' | 'detailed' | 'ultra';
 export type PromptIntensity = 'sfw' | 'sensual' | 'explicit';
 export type PromptLighting =
   | 'auto'
+  | 'everyday_indoor'
   | 'natural'
   | 'golden_hour'
   | 'neon_night'
@@ -169,11 +184,14 @@ export interface PromptVaultPayload {
 export type NovelVisualStyle = 'realistic' | 'manga';
 export type NovelImageEngine = 'auto' | 'minimax_h3' | 'qwen21' | 'local_flux';
 export type NovelAspectRatio = '16:9' | '9:16' | '1:1';
+export type NovelSceneReality = 'real' | 'imagination' | 'flashback' | 'dream';
 
 export interface NovelCharacterWardrobe {
   id: string;
   label_th: string;
   outfit_en: string;
+  occasion_th?: string;
+  ref_image_rel?: string;
 }
 
 export interface NovelCharacter {
@@ -227,6 +245,7 @@ export interface NovelShot {
   camera_angle: string;
   camera_movement: string;
   mood: string;
+  scene_reality?: NovelSceneReality;
   continuity_mode: 'new_cut' | 'continue_prev';
   estimated_duration_sec: number;
   lighting_lock_en: string;
@@ -269,6 +288,17 @@ export interface NovelParsedSummary {
   chapters: NovelChapterSummary[];
 }
 
+export interface NovelDirectorPersona {
+  id: string;
+  name: string;
+  genre_tag: string;
+  description_th: string;
+  temperature: number;
+  system_persona: string;
+  is_builtin?: boolean;
+  updated_at?: string;
+}
+
 export interface NovelProjectConfig {
   slug: string;
   title: string;
@@ -277,6 +307,8 @@ export interface NovelProjectConfig {
   intensity: PromptIntensity;
   aspect_ratio: NovelAspectRatio;
   image_engine: NovelImageEngine;
+  director_persona_id?: string;
+  llm_temperature?: number;
   source_filename: string;
   created_at: string;
   updated_at: string;
@@ -293,4 +325,81 @@ export interface NovelProject {
     locations: Record<string, { size: number; mtimeMs: number }>;
     panels: Record<string, { size: number; mtimeMs: number }>;
   };
+}
+
+// ---------------------------------------------------------------------------
+// AI Novel Writer Studio (Qwen4 Multi-Chapter Interactive Novel Writing)
+// ---------------------------------------------------------------------------
+export type NovelWriterPov = 'third_limited' | 'third_omniscient' | 'first_person';
+export type NovelWriterChapterStatus = 'outline' | 'draft' | 'approved';
+export type NovelWriterCharacterRole =
+  | 'protagonist'
+  | 'love_interest'
+  | 'antagonist'
+  | 'supporting'
+  | 'other';
+export type NovelWriterReasoningEffort = 'off' | 'low' | 'medium';
+
+export interface NovelWriterCharacter {
+  id: string;
+  name: string;
+  role: NovelWriterCharacterRole;
+  age_gender: string;
+  appearance: string;
+  personality: string;
+  speech_style: string;
+  background_motivation: string;
+  relationships: string;
+  user_seed?: string;
+  ai_designed?: boolean;
+}
+
+export interface NovelWriterRevisionEntry {
+  timestamp: string;
+  note: string;
+  char_count: number;
+  content: string;
+}
+
+export interface NovelWriterChapter {
+  chapter_number: number;
+  title: string;
+  guide_summary: string;
+  key_scenes: string[];
+  featured_character_ids: string[];
+  mood_tone: string;
+  cliffhanger_hook: string;
+  author_notes: string;
+  content: string;
+  status: NovelWriterChapterStatus;
+  continuity_summary: string;
+  revision_history: NovelWriterRevisionEntry[];
+  estimated_tokens?: number;
+  last_prompt_tokens?: number;
+  last_output_tokens?: number;
+  updated_at: string;
+}
+
+export interface NovelWriterProject {
+  slug: string;
+  title: string;
+  genre: string;
+  synopsis: string;
+  world_setting: string;
+  writing_style: string;
+  story_bible_notes: string;
+  pov: NovelWriterPov;
+  intensity: PromptIntensity;
+  language: 'th' | 'en';
+  strict_thai_lock?: boolean;
+  target_chapters: number;
+  context_limit_tokens: number;
+  context_limit_source: 'auto_detected' | 'profile_estimate' | 'manual';
+  target_output_ratio: number;
+  temperature: number;
+  reasoning_effort: NovelWriterReasoningEffort;
+  characters: NovelWriterCharacter[];
+  chapters: NovelWriterChapter[];
+  created_at: string;
+  updated_at: string;
 }

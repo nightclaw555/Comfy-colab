@@ -25,6 +25,10 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  Sliders,
+  RotateCcw,
+  CopyPlus,
+  Wand2,
 } from 'lucide-react';
 import {
   ConnectionConfig,
@@ -33,6 +37,7 @@ import {
   NovelAspectRatio,
   NovelBible,
   NovelCharacter,
+  NovelDirectorPersona,
   NovelImageEngine,
   NovelLocation,
   NovelProject,
@@ -47,6 +52,7 @@ import { triggerStudioAlert } from '../lib/studioAlerts';
 
 interface NovelDirectorStudioProps {
   connection: ConnectionConfig;
+  preferredSlug?: string;
   onRefreshConnection: () => void;
   onNotify: (message: string, type?: 'info' | 'success' | 'warn') => void;
   onSwitchLlmMode: (mode: LlmProviderMode) => void;
@@ -72,6 +78,7 @@ const MANGA_SUB_STYLES: Array<{ id: MangaSubStyle; label: string }> = [
 
 export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   connection,
+  preferredSlug,
   onRefreshConnection,
   onNotify,
   onSwitchLlmMode,
@@ -114,18 +121,54 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [expandedShotIds, setExpandedShotIds] = useState<Record<number, boolean>>({});
   const [shotDrafts, setShotDrafts] = useState<Record<number, NovelShot>>({});
   const [savingShotId, setSavingShotId] = useState<number | null>(null);
+  const [repromptOpenShotId, setRepromptOpenShotId] = useState<number | null>(null);
+  const [repromptNotes, setRepromptNotes] = useState<Record<number, string>>({});
+  const [repromptingShotId, setRepromptingShotId] = useState<number | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<{ url: string; title: string } | null>(null);
 
   // Running job tracking
   const [activeJob, setActiveJob] = useState<ActiveJob | null>(null);
+  const [jobDoneBanner, setJobDoneBanner] = useState<{
+    status: 'completed' | 'failed' | 'cancelled';
+    stage: string;
+    message: string;
+    finishedAt: number;
+  } | null>(null);
   const [autoScrollLog, setAutoScrollLog] = useState(true);
   const logBoxRef = useRef<HTMLDivElement | null>(null);
+  const consoleSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const getStageLabel = (stage: string) => {
+    switch (stage) {
+      case 'parse':
+        return 'อ่านไฟล์และแบ่งบท';
+      case 'analyze':
+        return 'สร้าง Character & Location Bible';
+      case 'storyboard':
+        return 'แตก Storyboard';
+      case 'gen-refs':
+        return 'เจนภาพ Ref ตัวละคร/ฉาก';
+      case 'vision-sync':
+        return 'ซิงก์ลักษณะตัวละคร (Vision)';
+      case 'gen-panels':
+        return 'เจนภาพ Storyboard';
+      default:
+        return stage.toUpperCase();
+    }
+  };
+
+  // Qwen4 Director Persona library & editor state
+  const [personas, setPersonas] = useState<NovelDirectorPersona[]>([]);
+  const [showPersonaEditor, setShowPersonaEditor] = useState(false);
+  const [personaDraft, setPersonaDraft] = useState<NovelDirectorPersona | null>(null);
+  const [savingPersona, setSavingPersona] = useState(false);
 
   // Keep latest onNotify in a ref so loadProjects & polling intervals never reset on parent re-renders
   const onNotifyRef = useRef(onNotify);
   useEffect(() => {
     onNotifyRef.current = onNotify;
   }, [onNotify]);
+  const appliedPreferredRef = useRef<string>('');
 
   const loadProjects = useCallback(async (silent = false) => {
     if (!silent) setLoadingProjects(true);
@@ -136,6 +179,14 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       setProjects(list);
       if (list.length > 0) {
         setSelectedSlug((prev) => {
+          if (
+            preferredSlug &&
+            appliedPreferredRef.current !== preferredSlug &&
+            list.some((p) => p.slug === preferredSlug)
+          ) {
+            appliedPreferredRef.current = preferredSlug;
+            return preferredSlug;
+          }
           if (prev && list.some((p) => p.slug === prev)) return prev;
           return list[0].slug;
         });
@@ -147,10 +198,24 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     } finally {
       if (!silent) setLoadingProjects(false);
     }
+  }, [preferredSlug]);
+
+  const loadPersonas = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/novel/personas?_t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.personas)) {
+        setPersonas(data.personas);
+      }
+    } catch {
+      // ignore
+    }
   }, []);
 
   useEffect(() => {
     loadProjects();
+    loadPersonas();
     // Re-attach to any still-running background job (e.g. after tab switch or page reload)
     (async () => {
       try {
@@ -177,6 +242,18 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   }, [loadProjects]);
 
   const currentProject = projects.find((p) => p.slug === selectedSlug) || null;
+  const activePersonaId = currentProject?.project.director_persona_id || 'strict_faithful';
+  const activePersona =
+    personas.find((p) => p.id === activePersonaId) ||
+    personas.find((p) => p.id === 'strict_faithful') ||
+    personas[0] ||
+    null;
+
+  useEffect(() => {
+    if (activePersona) {
+      setPersonaDraft({ ...activePersona });
+    }
+  }, [activePersona?.id, activePersona?.updated_at]);
 
   useEffect(() => {
     if (currentProject?.bible) {
@@ -215,17 +292,46 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         const res = await fetch(`/api/novel/run?jobId=${encodeURIComponent(activeJobId)}&_t=${Date.now()}`, {
           cache: 'no-store',
         });
+        if (res.status === 404) {
+          setActiveJob((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  status: 'failed',
+                  logs: [
+                    ...prev.logs,
+                    '[Warn] ไม่พบ Job บนเซิร์ฟเวอร์แล้ว (อาจเกิดจากเซิร์ฟเวอร์รีสตาร์ทระหว่างทำงาน)',
+                  ],
+                }
+              : null
+          );
+          setJobDoneBanner({
+            status: 'failed',
+            stage: activeJob?.stage || 'job',
+            message: 'การเชื่อมต่อกับ Job ขาดหาย (เซิร์ฟเวอร์อาจรีสตาร์ท) — กรุณากดรันใหม่อีกครั้ง',
+            finishedAt: Date.now(),
+          });
+          await loadProjects(true);
+          return;
+        }
         if (!res.ok) return;
         const jobData: ActiveJob = await res.json();
         setActiveJob(jobData);
         if (jobData.status !== 'running') {
           await loadProjects(true);
+          const stageLabel = getStageLabel(jobData.stage);
           const playSound =
             typeof window !== 'undefined' && localStorage.getItem('studio_sound_alert_v1') !== 'false';
           if (jobData.status === 'completed') {
-            onNotifyRef.current(`งาน ${jobData.stage.toUpperCase()} เสร็จสมบูรณ์!`, 'success');
+            setJobDoneBanner({
+              status: 'completed',
+              stage: jobData.stage,
+              message: `งาน "${stageLabel}" สำเร็จสมบูรณ์แล้ว!`,
+              finishedAt: Date.now(),
+            });
+            onNotifyRef.current(`✅ งาน "${stageLabel}" เสร็จสมบูรณ์!`, 'success');
             triggerStudioAlert({
-              title: `✅ Novel Studio: ${jobData.stage.toUpperCase()} เสร็จแล้ว!`,
+              title: `✅ Novel Studio: ${stageLabel} เสร็จแล้ว!`,
               body: `โปรเจกต์ ${jobData.project} ประมวลผลเสร็จสมบูรณ์`,
               soundKind: 'render_done',
               playSound,
@@ -233,7 +339,20 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             if (jobData.stage === 'analyze') setPhase(1);
             if (jobData.stage === 'storyboard') setPhase(2);
           } else if (jobData.status === 'failed') {
-            onNotifyRef.current(`งาน ${jobData.stage.toUpperCase()} ล้มเหลว (ดูรายละเอียดใน Log)`, 'warn');
+            setJobDoneBanner({
+              status: 'failed',
+              stage: jobData.stage,
+              message: `งาน "${stageLabel}" ล้มเหลว (คลิก "ดู Log" เพื่อตรวจสอบรายละเอียด)`,
+              finishedAt: Date.now(),
+            });
+            onNotifyRef.current(`งาน "${stageLabel}" ล้มเหลว (ดูรายละเอียดใน Log)`, 'warn');
+          } else if (jobData.status === 'cancelled') {
+            setJobDoneBanner({
+              status: 'cancelled',
+              stage: jobData.stage,
+              message: `ยกเลิกงาน "${stageLabel}" เรียบร้อยแล้ว`,
+              finishedAt: Date.now(),
+            });
           }
         }
       } catch {
@@ -346,6 +465,8 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       llmUrl: connection.llmUrl,
       llmModel: connection.llmModel,
       llmApiKey: connection.llmApiKey,
+      directorPersonaId: activePersonaId,
+      llmTemperature: activePersona?.temperature,
       comfyUrl: connection.comfyUrl,
       sidecarUrl: connection.sidecarUrl,
       visualStyle: currentProject.project.visual_style,
@@ -367,6 +488,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         onNotify(data.error || 'เริ่มงานไม่สำเร็จ', 'warn');
         return;
       }
+      setJobDoneBanner(null);
       setActiveJob({
         id: data.jobId,
         stage,
@@ -382,8 +504,109 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
   const cancelActiveJob = async () => {
     if (!activeJob) return;
-    await fetch(`/api/novel/run?jobId=${encodeURIComponent(activeJob.id)}`, { method: 'DELETE' });
+    try {
+      await fetch(`/api/novel/run?jobId=${encodeURIComponent(activeJob.id)}`, { method: 'DELETE' });
+    } catch {
+      // ignore network error and still clear local running state
+    }
+    setActiveJob((prev) =>
+      prev ? { ...prev, status: 'cancelled', logs: [...prev.logs, '[Cancelled by user]'] } : null
+    );
+    setJobDoneBanner({
+      status: 'cancelled',
+      stage: activeJob.stage,
+      message: `ยกเลิกงาน "${getStageLabel(activeJob.stage)}" เรียบร้อยแล้ว`,
+      finishedAt: Date.now(),
+    });
     loadProjects();
+  };
+
+  const handleSavePersona = async (createNew = false) => {
+    if (!personaDraft) return;
+    const targetName = createNew
+      ? window.prompt('ตั้งชื่อ Preset คาแร็กเตอร์ Qwen4 ใหม่ (เช่น นิยายจีนกำลังภายใน / สืบสวนเข้มข้น):', `${personaDraft.name} (Copy)`)
+      : personaDraft.name;
+    if (createNew && (!targetName || !targetName.trim())) return;
+
+    setSavingPersona(true);
+    try {
+      const res = await fetch('/api/novel/personas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: createNew ? '' : personaDraft.id,
+          name: (targetName || personaDraft.name).trim(),
+          genre_tag: personaDraft.genre_tag,
+          description_th: personaDraft.description_th,
+          temperature: personaDraft.temperature,
+          system_persona: personaDraft.system_persona,
+          createNew,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Save persona failed');
+      if (Array.isArray(data.personas)) setPersonas(data.personas);
+      if (data.persona) {
+        setPersonaDraft({ ...data.persona });
+        if (currentProject) {
+          await handlePatchProject({ director_persona_id: data.persona.id });
+        }
+      }
+      onNotify(
+        createNew
+          ? `สร้างและเลือก Preset "${data.persona?.name}" แล้ว!`
+          : `บันทึกการแก้ไขคาแร็กเตอร์ "${data.persona?.name}" แล้ว`,
+        'success'
+      );
+    } catch (e: any) {
+      onNotify(e.message, 'warn');
+    } finally {
+      setSavingPersona(false);
+    }
+  };
+
+  const handleResetPersona = async () => {
+    if (!personaDraft || !personaDraft.is_builtin) return;
+    if (!window.confirm(`รีเซ็ต "${personaDraft.name}" กลับเป็นค่าเริ่มต้นของระบบใช่ไหม?`)) return;
+    setSavingPersona(true);
+    try {
+      const res = await fetch('/api/novel/personas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset', id: personaDraft.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Reset failed');
+      if (Array.isArray(data.personas)) setPersonas(data.personas);
+      if (data.persona) setPersonaDraft({ ...data.persona });
+      onNotify(`รีเซ็ต "${personaDraft.name}" กลับเป็นค่าเริ่มต้นแล้ว`, 'info');
+    } catch (e: any) {
+      onNotify(e.message, 'warn');
+    } finally {
+      setSavingPersona(false);
+    }
+  };
+
+  const handleDeletePersona = async () => {
+    if (!personaDraft || personaDraft.is_builtin) return;
+    if (!window.confirm(`ต้องการลบ Preset "${personaDraft.name}" ใช่ไหม?`)) return;
+    setSavingPersona(true);
+    try {
+      const res = await fetch(`/api/novel/personas?id=${encodeURIComponent(personaDraft.id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Delete failed');
+      if (Array.isArray(data.personas)) setPersonas(data.personas);
+      if (currentProject) {
+        await handlePatchProject({ director_persona_id: 'strict_faithful' });
+      }
+      onNotify(`ลบ Preset "${personaDraft.name}" แล้ว`, 'info');
+    } catch (e: any) {
+      onNotify(e.message, 'warn');
+    } finally {
+      setSavingPersona(false);
+    }
   };
 
   const handleSaveBible = async () => {
@@ -417,19 +640,54 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   };
 
-  const handleUploadEntityRef = async (kind: 'character' | 'location', entityId: string, file: File) => {
+  const saveBibleAndGenRefs = async (extra: Record<string, any> = {}) => {
+    if (currentProject && draftBible) {
+      try {
+        await fetch('/api/novel/bible', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            project: currentProject.slug,
+            title: draftBible.title,
+            genre: draftBible.genre,
+            logline_th: draftBible.logline_th,
+            visual_style_prompt: draftBible.visual_style_prompt,
+            global_color_palette: draftBible.global_color_palette,
+            characters: draftBible.characters,
+            locations: draftBible.locations,
+          }),
+        });
+      } catch {
+        // non-fatal; proceed with gen-refs
+      }
+    }
+    await startNovelJob('gen-refs', extra);
+  };
+
+  const handleUploadEntityRef = async (
+    kind: 'character' | 'location',
+    entityId: string,
+    file: File,
+    wardrobeId?: string
+  ) => {
     if (!currentProject) return;
     try {
       const fd = new FormData();
       fd.append('project', currentProject.slug);
       fd.append('kind', kind);
       fd.append('entityId', entityId);
+      if (wardrobeId) fd.append('wardrobeId', wardrobeId);
       fd.append('file', file);
       const res = await fetch('/api/novel/bible', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload ref failed');
       await loadProjects();
-      onNotify(`อัปโหลดรูป Ref สำหรับ ${entityId} แล้ว`, 'success');
+      onNotify(
+        wardrobeId
+          ? `อัปโหลดรูปชุด ${wardrobeId} สำหรับ ${entityId} แล้ว`
+          : `อัปโหลดรูป Ref สำหรับ ${entityId} แล้ว`,
+        'success'
+      );
     } catch (e: any) {
       onNotify(e.message, 'warn');
     }
@@ -438,8 +696,9 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const handleAddCharacter = () => {
     if (!draftBible) return;
     const idx = draftBible.characters.length + 1;
+    const newId = `char_custom_${Date.now().toString(36).slice(-4)}`;
     const newChar: NovelCharacter = {
-      id: `char_custom_${Date.now().toString(36).slice(-4)}`,
+      id: newId,
       name: `ตัวละครใหม่ #${idx}`,
       role: 'supporting',
       aliases: [],
@@ -447,15 +706,22 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       visual_anchor_en: 'young adult, expressive eyes, natural proportions, detailed face',
       portrait_prompt_en: 'portrait facing camera, clean neutral studio background',
       default_outfit_en: 'casual modern attire',
-      wardrobe_variants: [{ id: 'outfit_default', label_th: 'ชุดหลัก', outfit_en: 'casual modern attire' }],
-      ref_image_rel: '',
+      wardrobe_variants: [
+        {
+          id: 'outfit_default',
+          label_th: 'ชุดหลัก',
+          occasion_th: 'ฉากทั่วไป',
+          outfit_en: 'casual modern attire',
+          ref_image_rel: `bible/refs/${newId}__outfit_default.png`,
+        },
+      ],
+      ref_image_rel: `bible/refs/${newId}.png`,
     };
-    newChar.ref_image_rel = `bible/refs/${newChar.id}.png`;
     setDraftBible({ ...draftBible, characters: [...draftBible.characters, newChar] });
   };
 
-  const handleSaveShot = async (shot: NovelShot) => {
-    if (!currentProject) return;
+  const handleSaveShot = async (shot: NovelShot, silent = false): Promise<boolean> => {
+    if (!currentProject) return false;
     setSavingShotId(shot.shot_id);
     try {
       const res = await fetch('/api/novel/storyboard', {
@@ -468,11 +734,13 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             title: shot.title,
             thai_story_beat: shot.thai_story_beat,
             character_ids: shot.character_ids,
+            wardrobe_map: shot.wardrobe_map,
             location_id: shot.location_id,
             shot_type: shot.shot_type,
             camera_angle: shot.camera_angle,
             camera_movement: shot.camera_movement,
             mood: shot.mood,
+            scene_reality: shot.scene_reality,
             continuity_mode: shot.continuity_mode,
             estimated_duration_sec: shot.estimated_duration_sec,
             lighting_lock_en: shot.lighting_lock_en,
@@ -488,12 +756,66 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         const d = await res.json();
         throw new Error(d.error || 'Save shot failed');
       }
-      await loadProjects();
-      onNotify(`บันทึก Shot #${shot.shot_id} แล้ว`, 'success');
+      await loadProjects(true);
+      if (!silent) {
+        onNotify(`บันทึก Shot #${shot.shot_id} แล้ว`, 'success');
+      }
+      return true;
     } catch (e: any) {
       onNotify(e.message, 'warn');
+      return false;
     } finally {
       setSavingShotId(null);
+    }
+  };
+
+  const handleRePromptShot = async (shot: NovelShot, alsoRenderImage = false) => {
+    if (!currentProject) return;
+    if (repromptingShotId !== null) return;
+    setRepromptingShotId(shot.shot_id);
+    try {
+      const instruction = (repromptNotes[shot.shot_id] || '').trim();
+      const res = await fetch('/api/novel/reprompt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: currentProject.slug,
+          shotId: shot.shot_id,
+          instruction,
+          shotDraft: shot,
+          llmUrl: connection.llmUrl,
+          llmModel: connection.llmModel,
+          llmApiKey: connection.llmApiKey,
+          directorPersonaId: activePersonaId,
+          llmTemperature: activePersona?.temperature,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.shot) {
+        throw new Error(data?.error || 'Re-Prompt ไม่สำเร็จ');
+      }
+      setShotDrafts((prev) => ({
+        ...prev,
+        [shot.shot_id]: data.shot,
+      }));
+      setExpandedShotIds((prev) => ({ ...prev, [shot.shot_id]: true }));
+      setRepromptOpenShotId(null);
+      await loadProjects(true);
+      onNotify(
+        `✨ Re-Prompt Shot #${shot.shot_id} สำเร็จ: ${data.summary_th || 'อัปเดต Prompt แล้ว'}`,
+        'success'
+      );
+      if (alsoRenderImage) {
+        await startNovelJob('gen-panels', {
+          shotId: shot.shot_id,
+          useLocationRef,
+          force: true,
+        });
+      }
+    } catch (e: any) {
+      onNotify(`Re-Prompt ล้มเหลว: ${e?.message || e}`, 'warn');
+    } finally {
+      setRepromptingShotId(null);
     }
   };
 
@@ -958,6 +1280,169 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             </div>
           </div>
 
+          {/* Qwen4 Director Persona Selector & Editable Preset Manager */}
+          <div className="bg-studio-950/80 border border-fuchsia-500/30 rounded-xl p-3 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                <span className="text-[11px] font-bold text-fuchsia-300 flex items-center space-x-1.5 shrink-0">
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>คาแร็กเตอร์ Qwen4:</span>
+                </span>
+                <select
+                  value={activePersonaId}
+                  onChange={(e) => handlePatchProject({ director_persona_id: e.target.value })}
+                  className="bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white max-w-[300px]"
+                >
+                  {personas.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} (Temp {p.temperature.toFixed(2)})
+                    </option>
+                  ))}
+                </select>
+                {activePersona && (
+                  <span className="px-2 py-0.5 rounded bg-fuchsia-500/15 border border-fuchsia-500/30 text-[10px] text-fuchsia-200 shrink-0">
+                    Temp {activePersona.temperature.toFixed(2)} • {activePersona.genre_tag}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowPersonaEditor((v) => !v)}
+                className="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-fuchsia-200 text-[11px] font-semibold flex items-center space-x-1 transition"
+              >
+                <span>{showPersonaEditor ? 'ซ่อนตัวแก้ไขคาแร็กเตอร์' : 'แก้ไข / สร้าง Preset ใหม่'}</span>
+                {showPersonaEditor ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+
+            {activePersona && !showPersonaEditor && activePersona.description_th && (
+              <p className="text-[11px] text-gray-400 leading-relaxed">
+                {activePersona.description_th}
+              </p>
+            )}
+
+            {showPersonaEditor && personaDraft && (
+              <div className="border-t border-studio-800 pt-3 space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] text-gray-400 mb-1">ชื่อ Preset คาแร็กเตอร์</label>
+                    <input
+                      type="text"
+                      value={personaDraft.name}
+                      onChange={(e) => setPersonaDraft({ ...personaDraft, name: e.target.value })}
+                      className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-gray-400 mb-1">แนวนิยาย / ป้ายกำกับ</label>
+                    <input
+                      type="text"
+                      value={personaDraft.genre_tag}
+                      onChange={(e) => setPersonaDraft({ ...personaDraft, genre_tag: e.target.value })}
+                      placeholder="เช่น จีนกำลังภายใน / โรแมนติก / สืบสวน"
+                      className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-gray-400 mb-1">
+                      Temperature: <strong className="text-fuchsia-300">{personaDraft.temperature.toFixed(2)}</strong>{' '}
+                      <span className="text-gray-500">
+                        ({personaDraft.temperature <= 0.3
+                          ? 'ตรงต้นฉบับสูง'
+                          : personaDraft.temperature <= 0.55
+                          ? 'สมดุล'
+                          : 'สร้างสรรค์สูง'})
+                      </span>
+                    </label>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={0.95}
+                      step={0.05}
+                      value={personaDraft.temperature}
+                      onChange={(e) =>
+                        setPersonaDraft({ ...personaDraft, temperature: Number(e.target.value) })
+                      }
+                      className="w-full accent-fuchsia-500 mt-1"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-gray-400 mb-1">คำอธิบายสั้นๆ (ช่วยจำสำหรับคุณ)</label>
+                  <input
+                    type="text"
+                    value={personaDraft.description_th}
+                    onChange={(e) => setPersonaDraft({ ...personaDraft, description_th: e.target.value })}
+                    placeholder="อธิบายสั้นๆ ว่า Preset นี้ใช้กับนิยายแนวไหน..."
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-200"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-gray-400 mb-1">
+                    คำสั่งคาแร็กเตอร์และกฎเหล็กของ Qwen4 (System Persona Prompt — ส่งให้ Qwen4 ทุกครั้งที่วิเคราะห์นิยาย &amp; แตก Storyboard)
+                  </label>
+                  <textarea
+                    rows={6}
+                    value={personaDraft.system_persona}
+                    onChange={(e) => setPersonaDraft({ ...personaDraft, system_persona: e.target.value })}
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg p-2.5 text-xs font-mono text-gray-100 focus:outline-none focus:border-fuchsia-500"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSavePersona(false)}
+                      disabled={savingPersona}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5"
+                    >
+                      {savingPersona ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                      <span>บันทึกทับ Preset นี้</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSavePersona(true)}
+                      disabled={savingPersona}
+                      className="px-3 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5"
+                    >
+                      <CopyPlus className="w-3.5 h-3.5" />
+                      <span>บันทึกเป็น Preset ใหม่</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {personaDraft.is_builtin ? (
+                      <button
+                        type="button"
+                        onClick={handleResetPersona}
+                        disabled={savingPersona}
+                        className="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-300 text-[11px] flex items-center space-x-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>รีเซ็ตค่าเริ่มต้น</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleDeletePersona}
+                        disabled={savingPersona}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-200 text-[11px] flex items-center space-x-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>ลบ Preset นี้</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* 3-Phase Stepper Tabs */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {[
@@ -1119,13 +1604,14 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            startNovelJob('gen-refs', { includeLocations: includeLocationsOnGen })
+                            saveBibleAndGenRefs({ includeLocations: includeLocationsOnGen })
                           }
                           disabled={activeJob?.status === 'running'}
                           className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center space-x-1.5"
+                          title="เจนหน้า Master และรูปตัวแบบครบทุกชุดของทุกตัวละคร"
                         >
                           <ImageIcon className="w-3.5 h-3.5" />
-                          <span>เจนรูปตัวละครทั้งหมด</span>
+                          <span>เจนรูปตัวละคร + ทุกชุด</span>
                         </button>
                         <button
                           type="button"
@@ -1277,14 +1763,29 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    startNovelJob('gen-refs', { charId: char.id, force: true })
+                                    saveBibleAndGenRefs({ charId: char.id, force: true })
                                   }
                                   disabled={activeJob?.status === 'running'}
                                   className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center space-x-1"
+                                  title="เจนหน้า Master และรูปตัวแบบครบทุกชุดของตัวละครนี้"
                                 >
                                   <Sparkles className="w-3 h-3" />
-                                  <span>{refImgSrc ? 'เจนรูปใหม่' : 'เจนรูปตัวละคร'}</span>
+                                  <span>{refImgSrc ? 'เจนหน้า+ทุกชุด' : 'เจนรูปตัวละคร'}</span>
                                 </button>
+
+                                {refImgSrc && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      saveBibleAndGenRefs({ charId: char.id, wardrobeId: '__master__', force: true })
+                                    }
+                                    disabled={activeJob?.status === 'running'}
+                                    className="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 text-indigo-200 text-[11px] font-semibold"
+                                    title="เจนเฉพาะรูปหน้า Master (ไม่ทับรูปชุดที่มีอยู่)"
+                                  >
+                                    เจนเฉพาะหน้า
+                                  </button>
+                                )}
 
                                 <label className="px-2.5 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-200 text-[11px] font-semibold cursor-pointer flex items-center space-x-1">
                                   <Upload className="w-3 h-3" />
@@ -1346,6 +1847,150 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                   onChange={(e) => updateChar({ default_outfit_en: e.target.value })}
                                   className="w-full bg-studio-900 border border-studio-800 rounded-lg p-2 text-gray-200"
                                 />
+                              </div>
+                            </div>
+
+                            {/* Per-Wardrobe Reference Portraits */}
+                            <div className="pt-2 border-t border-studio-800/80 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-semibold text-fuchsia-300">
+                                  👗 รูปตัวแบบแยกตามชุดในฉาก ({(char.wardrobe_variants || []).length} ชุด — ล็อกชุดไม่ให้ AI หลุด)
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const list = [...(char.wardrobe_variants || [])];
+                                    const n = list.length + 1;
+                                    const newWid = `outfit_${n}_${Date.now().toString(36).slice(-3)}`;
+                                    list.push({
+                                      id: newWid,
+                                      label_th: `ชุดที่ ${n}`,
+                                      occasion_th: 'ระบุสถานที่/โอกาส',
+                                      outfit_en: '',
+                                      ref_image_rel: `bible/refs/${char.id}__${newWid}.png`,
+                                    });
+                                    updateChar({ wardrobe_variants: list });
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] text-fuchsia-200 flex items-center space-x-1"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                  <span>เพิ่มชุด</span>
+                                </button>
+                              </div>
+
+                              <div className="space-y-2">
+                                {(char.wardrobe_variants || []).map((w, wIdx) => {
+                                  const wFname = `${char.id}__${w.id}.png`;
+                                  const wMeta = currentProject.files.refs[wFname];
+                                  const wImgSrc = wMeta
+                                    ? mediaUrl(w.ref_image_rel || `bible/refs/${wFname}`, wMeta.mtimeMs)
+                                    : '';
+
+                                  const updateWardrobe = (patch: Partial<typeof w>) => {
+                                    const nextW = [...(char.wardrobe_variants || [])];
+                                    nextW[wIdx] = { ...w, ...patch };
+                                    updateChar({ wardrobe_variants: nextW });
+                                  };
+
+                                  return (
+                                    <div
+                                      key={w.id || wIdx}
+                                      className="flex gap-2.5 bg-studio-900/70 border border-studio-800 rounded-lg p-2"
+                                    >
+                                      <div className="w-16 h-20 rounded-lg bg-studio-950 border border-studio-700 overflow-hidden shrink-0 flex items-center justify-center">
+                                        {wImgSrc ? (
+                                          <img
+                                            src={wImgSrc}
+                                            alt={`${char.name} - ${w.label_th}`}
+                                            className="w-full h-full object-cover cursor-pointer"
+                                            onClick={() =>
+                                              setLightboxUrl({
+                                                url: wImgSrc,
+                                                title: `${char.name} — ${w.label_th}`,
+                                              })
+                                            }
+                                          />
+                                        ) : (
+                                          <span className="text-[9px] text-gray-500 text-center px-1">ยังไม่เจน</span>
+                                        )}
+                                      </div>
+
+                                      <div className="flex-1 min-w-0 space-y-1.5">
+                                        <div className="flex items-center gap-1.5">
+                                          <input
+                                            type="text"
+                                            value={w.label_th}
+                                            onChange={(e) => updateWardrobe({ label_th: e.target.value })}
+                                            placeholder="ชื่อชุด (เช่น ชุดดินเนอร์)"
+                                            className="bg-studio-950 border border-studio-700 rounded px-1.5 py-0.5 text-[11px] font-semibold text-white w-32"
+                                          />
+                                          <input
+                                            type="text"
+                                            value={w.occasion_th || ''}
+                                            onChange={(e) => updateWardrobe({ occasion_th: e.target.value })}
+                                            placeholder="สถานที่/เหตุการณ์ที่ใส่"
+                                            className="bg-studio-950 border border-studio-700 rounded px-1.5 py-0.5 text-[10px] text-amber-200 flex-1 min-w-0"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              const nextW = (char.wardrobe_variants || []).filter((_, i) => i !== wIdx);
+                                              updateChar({ wardrobe_variants: nextW });
+                                            }}
+                                            className="p-0.5 text-gray-500 hover:text-rose-400"
+                                            title="ลบชุดนี้"
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                          </button>
+                                        </div>
+
+                                        <input
+                                          type="text"
+                                          value={w.outfit_en}
+                                          onChange={(e) => updateWardrobe({ outfit_en: e.target.value })}
+                                          placeholder="English outfit prompt (top, bottom, colors, fabric)..."
+                                          className="w-full bg-studio-950 border border-studio-800 rounded px-1.5 py-1 text-[10px] text-gray-200"
+                                        />
+
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              saveBibleAndGenRefs({
+                                                charId: char.id,
+                                                wardrobeId: w.id,
+                                                force: true,
+                                              })
+                                            }
+                                            disabled={activeJob?.status === 'running' || !w.outfit_en.trim()}
+                                            className="px-2 py-0.5 rounded bg-fuchsia-600/80 hover:bg-fuchsia-500 disabled:opacity-40 text-white text-[10px] font-semibold flex items-center space-x-1"
+                                          >
+                                            <Sparkles className="w-2.5 h-2.5" />
+                                            <span>{wImgSrc ? 'เจนชุดใหม่' : 'เจนชุดนี้'}</span>
+                                          </button>
+
+                                          <label className="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-gray-200 text-[10px] cursor-pointer flex items-center space-x-1">
+                                            <Upload className="w-2.5 h-2.5" />
+                                            <span>อัปโหลด</span>
+                                            <input
+                                              type="file"
+                                              accept="image/*"
+                                              className="hidden"
+                                              onChange={(e) => {
+                                                const f = e.target.files?.[0];
+                                                if (f) handleUploadEntityRef('character', char.id, f, w.id);
+                                              }}
+                                            />
+                                          </label>
+
+                                          <span className="text-[9px] text-gray-500 ml-auto font-mono">
+                                            id: {w.id}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
                               </div>
                             </div>
                           </div>
@@ -1624,6 +2269,37 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                               <span className="px-1.5 py-0.5 rounded bg-studio-900 border border-studio-800 text-fuchsia-300">
                                 ⏱️ {shot.estimated_duration_sec}s • {shot.continuity_mode}
                               </span>
+                              <select
+                                value={shot.scene_reality || 'real'}
+                                onChange={(e) =>
+                                  updateDraft({
+                                    scene_reality: e.target.value as 'real' | 'imagination' | 'flashback' | 'dream',
+                                  })
+                                }
+                                title="แยกภาพเหตุการณ์จริง vs ฉากจินตนาการ/ความฝัน/ย้อนอดีต"
+                                className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold focus:outline-none cursor-pointer ${
+                                  shot.scene_reality === 'imagination'
+                                    ? 'bg-violet-600/30 border-violet-400 text-violet-200'
+                                    : shot.scene_reality === 'dream'
+                                    ? 'bg-sky-600/30 border-sky-400 text-sky-200'
+                                    : shot.scene_reality === 'flashback'
+                                    ? 'bg-amber-600/30 border-amber-400 text-amber-200'
+                                    : 'bg-studio-900 border-studio-700 text-gray-300'
+                                }`}
+                              >
+                                <option value="real" className="bg-studio-950 text-gray-200">
+                                  🎬 เหตุการณ์จริง
+                                </option>
+                                <option value="imagination" className="bg-studio-950 text-violet-200">
+                                  💭 จินตนาการ (ฟุ้ง/เบลอ)
+                                </option>
+                                <option value="dream" className="bg-studio-950 text-sky-200">
+                                  🌙 ความฝัน (หมอกฟุ้ง)
+                                </option>
+                                <option value="flashback" className="bg-studio-950 text-amber-200">
+                                  🎞️ ย้อนอดีต (ฟิล์มเก่า)
+                                </option>
+                              </select>
                             </div>
                           </div>
 
@@ -1674,37 +2350,101 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
                         {/* Character Lock Pills */}
                         {characters.length > 0 && (
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-[10px] text-gray-400">ล็อกตัวละคร (สูงสุด 3):</span>
-                            {characters.map((c) => {
-                              const idxInShot = (shot.character_ids || []).indexOf(c.id);
-                              const active = idxInShot >= 0;
-                              const refMeta = currentProject.files.refs[`${c.id}.png`];
-                              return (
-                                <button
-                                  key={c.id}
-                                  type="button"
-                                  onClick={() => toggleCharacter(c.id)}
-                                  className={`px-2 py-0.5 rounded-full text-[10px] border flex items-center space-x-1 transition ${
-                                    active
-                                      ? 'bg-fuchsia-600/30 border-fuchsia-400 text-white font-semibold'
-                                      : 'bg-studio-900 border-studio-700 text-gray-400 hover:text-gray-200'
-                                  }`}
-                                >
-                                  {refMeta && (
-                                    <img
-                                      src={mediaUrl(c.ref_image_rel || `bible/refs/${c.id}.png`, refMeta.mtimeMs)}
-                                      alt=""
-                                      className="w-3.5 h-3.5 rounded-full object-cover"
-                                    />
-                                  )}
-                                  <span>
-                                    {active ? `Ref${idxInShot + 1}: ` : ''}
-                                    {c.name}
-                                  </span>
-                                </button>
-                              );
-                            })}
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] text-gray-400">ล็อกตัวละคร (สูงสุด 3):</span>
+                              {characters.map((c) => {
+                                const idxInShot = (shot.character_ids || []).indexOf(c.id);
+                                const active = idxInShot >= 0;
+                                const selectedWid = (shot.wardrobe_map || {})[c.id] || '';
+                                const isNudeW = /nude|naked|undressed/i.test(selectedWid);
+                                const wFname = !isNudeW && selectedWid ? `${c.id}__${selectedWid}.png` : '';
+                                const wMeta = wFname ? currentProject.files.refs[wFname] : undefined;
+                                const refMeta = wMeta || currentProject.files.refs[`${c.id}.png`];
+                                const thumbRel = wMeta
+                                  ? `bible/refs/${wFname}`
+                                  : c.ref_image_rel || `bible/refs/${c.id}.png`;
+                                return (
+                                  <button
+                                    key={c.id}
+                                    type="button"
+                                    onClick={() => toggleCharacter(c.id)}
+                                    className={`px-2 py-0.5 rounded-full text-[10px] border flex items-center space-x-1 transition ${
+                                      active
+                                        ? 'bg-fuchsia-600/30 border-fuchsia-400 text-white font-semibold'
+                                        : 'bg-studio-900 border-studio-700 text-gray-400 hover:text-gray-200'
+                                    }`}
+                                  >
+                                    {refMeta && (
+                                      <img
+                                        src={mediaUrl(thumbRel, refMeta.mtimeMs)}
+                                        alt=""
+                                        className="w-3.5 h-3.5 rounded-full object-cover"
+                                      />
+                                    )}
+                                    <span>
+                                      {active ? `Ref${idxInShot + 1}: ` : ''}
+                                      {c.name}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {/* Per-shot Wardrobe Ref Selector for active characters */}
+                            {(shot.character_ids || []).length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[10px] text-fuchsia-300/90">👗 ชุดในช็อตนี้:</span>
+                                {(shot.character_ids || []).slice(0, 3).map((cid) => {
+                                  const cObj = characters.find((x) => x.id === cid);
+                                  if (!cObj) return null;
+                                  const variants = cObj.wardrobe_variants || [];
+                                  const currentWid =
+                                    (shot.wardrobe_map || {})[cid] || variants[0]?.id || 'outfit_default';
+                                  return (
+                                    <div
+                                      key={cid}
+                                      className="flex items-center space-x-1 bg-studio-900 border border-studio-700 rounded-lg px-1.5 py-0.5"
+                                    >
+                                      <span className="text-[10px] text-gray-300 font-medium">{cObj.name}:</span>
+                                      <select
+                                        value={currentWid}
+                                        onChange={(e) =>
+                                          updateDraft({
+                                            wardrobe_map: {
+                                              ...(shot.wardrobe_map || {}),
+                                              [cid]: e.target.value,
+                                            },
+                                          })
+                                        }
+                                        className="bg-transparent text-[10px] text-fuchsia-200 focus:outline-none max-w-[160px]"
+                                      >
+                                        {variants.map((w) => {
+                                          const hasRef = Boolean(
+                                            currentProject.files.refs[`${cid}__${w.id}.png`]
+                                          );
+                                          return (
+                                            <option
+                                              key={w.id}
+                                              value={w.id}
+                                              className="bg-studio-950 text-white"
+                                            >
+                                              {hasRef ? '✅ ' : '⏳ '}
+                                              {w.label_th || w.id}
+                                            </option>
+                                          );
+                                        })}
+                                        {currentProject.project.intensity !== 'sfw' && (
+                                          <option value="nude" className="bg-studio-950 text-rose-300">
+                                            🔥 เปลือย/ถอดชุด (ใช้หน้า Master)
+                                          </option>
+                                        )}
+                                      </select>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -1792,6 +2532,102 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           </div>
                         )}
 
+                        {/* Inline AI Re-Prompt Fix Panel */}
+                        {repromptOpenShotId === shot.shot_id && (
+                          <div className="bg-fuchsia-950/30 border border-fuchsia-500/40 rounded-xl p-2.5 space-y-2 text-[11px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-fuchsia-200 flex items-center space-x-1">
+                                <Wand2 className="w-3.5 h-3.5 text-fuchsia-400" />
+                                <span>AI Re-Prompt Shot #{shot.shot_id} (เขียน Prompt แก้ใหม่)</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setRepromptOpenShotId(null)}
+                                className="text-gray-400 hover:text-white p-0.5"
+                                title="ปิด"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <textarea
+                              rows={2}
+                              value={repromptNotes[shot.shot_id] || ''}
+                              onChange={(e) =>
+                                setRepromptNotes((prev) => ({
+                                  ...prev,
+                                  [shot.shot_id]: e.target.value,
+                                }))
+                              }
+                              placeholder="ระบุจุดที่อยากให้ AI แก้ เช่น ผู้ชายต้องใส่กางเกงว่ายน้ำไม่ใช่บิกินี่, แยกตำแหน่งยืนให้ชัดเจน, ปรับมุมกล้อง... (ปล่อยว่างเพื่อให้ AI ตรวจแก้และขยายรายละเอียดอัตโนมัติ)"
+                              className="w-full bg-studio-950 border border-fuchsia-500/30 rounded-lg p-2 text-gray-100 placeholder:text-gray-500 focus:outline-none focus:border-fuchsia-400"
+                            />
+                            <div className="flex flex-wrap gap-1">
+                              {[
+                                {
+                                  label: '👕 แยกชุดชาย/หญิงให้ชัด',
+                                  text: 'แยกชุดของตัวละครชายและหญิงให้ชัดเจนตาม wardrobe_map ผู้ชายต้องใส่ชุดผู้ชายเท่านั้น ห้ามเอาชุดผู้หญิงหรือบิกินี่ไปปนกับผู้ชาย',
+                                },
+                                {
+                                  label: '🧍 แก้ท่ายืน/สัดส่วนหลายคน',
+                                  text: 'บรรยายตำแหน่งยืนซ้าย-ขวา-หน้า-หลัง ท่าวางแขนขาทั้งสองข้าง และความสูง/สัดส่วนธรรมชาติให้ชัดเจน ป้องกันสัดส่วนผิดเพี้ยน',
+                                },
+                                {
+                                  label: '📐 เปลี่ยนมุมกล้องใหม่',
+                                  text: 'เปลี่ยนมุมกล้องและองค์ประกอบภาพใหม่ให้ไดนามิก เป็นธรรมชาติ และเห็นตัวละครชัดเจนขึ้น',
+                                },
+                              ].map((preset) => (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() =>
+                                    setRepromptNotes((prev) => ({
+                                      ...prev,
+                                      [shot.shot_id]: prev[shot.shot_id]
+                                        ? `${prev[shot.shot_id].trim()} + ${preset.text}`
+                                        : preset.text,
+                                    }))
+                                  }
+                                  className="px-2 py-0.5 rounded-full bg-studio-900 hover:bg-fuchsia-900/50 border border-fuchsia-500/30 text-[10px] text-fuchsia-200 transition"
+                                >
+                                  {preset.label}
+                                </button>
+                              ))}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => handleRePromptShot(shot, false)}
+                                disabled={repromptingShotId === shot.shot_id}
+                                className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-60 text-white text-[11px] font-semibold flex items-center space-x-1"
+                              >
+                                {repromptingShotId === shot.shot_id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Sparkles className="w-3 h-3" />
+                                )}
+                                <span>
+                                  {repromptingShotId === shot.shot_id ? 'กำลังเขียน Prompt...' : 'เขียน Prompt ใหม่'}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRePromptShot(shot, true)}
+                                disabled={
+                                  repromptingShotId === shot.shot_id || activeJob?.status === 'running'
+                                }
+                                className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 disabled:opacity-60 text-white text-[11px] font-semibold flex items-center space-x-1"
+                              >
+                                {repromptingShotId === shot.shot_id ? (
+                                  <Loader2 className="w-3 h-3 animate-spin" />
+                                ) : (
+                                  <Wand2 className="w-3 h-3" />
+                                )}
+                                <span>Re-Prompt + เจนภาพเลย</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
                         {/* Action Footer */}
                         <div className="flex flex-wrap items-center gap-1.5 pt-1 mt-auto border-t border-studio-800/70">
                           <button
@@ -1811,13 +2647,38 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           <button
                             type="button"
                             onClick={() =>
-                              startNovelJob('gen-panels', {
+                              setRepromptOpenShotId((prev) =>
+                                prev === shot.shot_id ? null : shot.shot_id
+                              )
+                            }
+                            disabled={repromptingShotId === shot.shot_id}
+                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center space-x-1 transition ${
+                              repromptOpenShotId === shot.shot_id
+                                ? 'bg-fuchsia-600 border-fuchsia-400 text-white'
+                                : 'bg-fuchsia-600/20 hover:bg-fuchsia-600/35 border-fuchsia-500/40 text-fuchsia-200'
+                            }`}
+                            title="ให้ AI เขียน Prompt ช็อตนี้ใหม่พร้อมระบุจุดที่อยากแก้ (เช่น แยกชุดชาย/หญิง ท่ายืน สัดส่วน)"
+                          >
+                            {repromptingShotId === shot.shot_id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Wand2 className="w-3 h-3" />
+                            )}
+                            <span>Re-Prompt</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const saved = await handleSaveShot(shot, true);
+                              if (!saved) return;
+                              await startNovelJob('gen-panels', {
                                 shotId: shot.shot_id,
                                 useLocationRef,
                                 force: true,
-                              })
-                            }
-                            disabled={activeJob?.status === 'running'}
+                              });
+                            }}
+                            disabled={activeJob?.status === 'running' || savingShotId === shot.shot_id}
                             className="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center space-x-1"
                           >
                             <RefreshCw className="w-3 h-3" />
@@ -1848,8 +2709,17 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
       {/* Live Job Execution Console */}
       {activeJob && (
-        <div className="bg-black/70 border border-studio-700 rounded-xl p-3.5 space-y-2">
-          <div className="flex items-center justify-between text-xs">
+        <div
+          ref={consoleSectionRef}
+          className={`rounded-xl p-3.5 space-y-2 border transition ${
+            activeJob.status === 'completed'
+              ? 'bg-emerald-950/25 border-emerald-500/60 shadow-lg shadow-emerald-950/30'
+              : activeJob.status === 'failed'
+              ? 'bg-rose-950/25 border-rose-500/60'
+              : 'bg-black/70 border-studio-700'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs flex-wrap gap-2">
             <div className="flex items-center space-x-2">
               {activeJob.status === 'running' ? (
                 <Loader2 className="w-4 h-4 text-fuchsia-400 animate-spin" />
@@ -1859,7 +2729,16 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 <AlertTriangle className="w-4 h-4 text-amber-400" />
               )}
               <span className="font-bold text-white">
-                Novel Pipeline [{activeJob.stage.toUpperCase()}] — {activeJob.status.toUpperCase()}
+                Novel Pipeline [{activeJob.stage.toUpperCase()}] —{' '}
+                {activeJob.status === 'completed' ? (
+                  <span className="text-emerald-400">สำเร็จแล้ว (COMPLETED)</span>
+                ) : activeJob.status === 'failed' ? (
+                  <span className="text-rose-400">ล้มเหลว (FAILED)</span>
+                ) : activeJob.status === 'cancelled' ? (
+                  <span className="text-amber-300">ยกเลิกแล้ว (CANCELLED)</span>
+                ) : (
+                  <span className="text-fuchsia-300">กำลังทำงาน (RUNNING)</span>
+                )}
               </span>
             </div>
             <div className="flex items-center space-x-2">
@@ -1897,6 +2776,56 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         </div>
       )}
 
+      {/* Persistent Floating Completion Banner (visible anywhere on page until dismissed) */}
+      {jobDoneBanner && (
+        <div
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 max-w-xl w-[92vw] rounded-2xl px-4 py-3 shadow-2xl border backdrop-blur-md flex items-center justify-between gap-3 ${
+            jobDoneBanner.status === 'completed'
+              ? 'bg-emerald-950/95 border-emerald-400/70 text-emerald-100'
+              : jobDoneBanner.status === 'failed'
+              ? 'bg-rose-950/95 border-rose-400/70 text-rose-100'
+              : 'bg-amber-950/95 border-amber-400/70 text-amber-100'
+          }`}
+        >
+          <div className="flex items-center space-x-2.5 min-w-0">
+            {jobDoneBanner.status === 'completed' ? (
+              <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
+            ) : (
+              <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
+            )}
+            <div className="min-w-0">
+              <div className="text-xs font-bold truncate">{jobDoneBanner.message}</div>
+              {jobDoneBanner.status === 'completed' &&
+                jobDoneBanner.stage === 'storyboard' &&
+                currentProject?.storyboard?.total_shots ? (
+                  <div className="text-[11px] text-emerald-300/90 mt-0.5">
+                    พร้อมใช้งานแล้วทั้งหมด {currentProject.storyboard.total_shots} ช็อต
+                  </div>
+                ) : null}
+            </div>
+          </div>
+          <div className="flex items-center space-x-1.5 shrink-0">
+            {activeJob && (
+              <button
+                type="button"
+                onClick={() => consoleSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-semibold transition"
+              >
+                ดู Log
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setJobDoneBanner(null)}
+              className="p-1 rounded-lg hover:bg-white/15 transition"
+              title="ปิดการแจ้งเตือน"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Floating Quick Refresh & Scroll-Top Bar (always reachable without scrolling up) */}
       <div className="fixed bottom-4 left-4 z-40 flex items-center space-x-2 bg-studio-900/95 border border-studio-700/90 backdrop-blur-md rounded-xl px-2.5 py-1.5 shadow-2xl">
         <button
@@ -1913,8 +2842,32 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         {activeJob?.status === 'running' && (
           <span className="px-2 py-1 rounded-lg bg-fuchsia-500/15 border border-fuchsia-500/30 text-[11px] text-fuchsia-300 font-medium flex items-center space-x-1">
             <Loader2 className="w-3 h-3 animate-spin" />
-            <span>{activeJob.stage}</span>
+            <span>{getStageLabel(activeJob.stage)}</span>
           </span>
+        )}
+
+        {activeJob?.status === 'completed' && (
+          <button
+            type="button"
+            onClick={() => consoleSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+            className="px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/50 text-[11px] text-emerald-300 font-bold flex items-center space-x-1 transition"
+            title="คลิกเพื่อเลื่อนไปดู Log ที่เสร็จแล้ว"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <span>{getStageLabel(activeJob.stage)} เสร็จแล้ว</span>
+          </button>
+        )}
+
+        {activeJob?.status === 'failed' && (
+          <button
+            type="button"
+            onClick={() => consoleSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/50 text-[11px] text-rose-300 font-bold flex items-center space-x-1 transition"
+            title="คลิกเพื่อดูข้อผิดพลาดใน Log"
+          >
+            <AlertTriangle className="w-3.5 h-3.5 text-rose-400" />
+            <span>{getStageLabel(activeJob.stage)} ล้มเหลว</span>
+          </button>
         )}
 
         <button

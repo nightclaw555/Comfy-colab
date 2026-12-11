@@ -119,12 +119,18 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
 
   const handleStyleSelect = (newStyle: PromptPlusStyle) => {
     setStyle(newStyle);
-    if (newStyle === 'cinematic_video') {
+    if (newStyle === 'cinematic_video' || newStyle === 'candid_natural_video') {
       setTargetTaskMode(intensity === 'sfw' ? 'tiktok' : 'nsfw_motion');
       setResIdx(3);
-    } else if (newStyle === 'image_4k') {
+      if (newStyle === 'candid_natural_video' && lighting === 'auto') {
+        setLighting('everyday_indoor');
+      }
+    } else if (newStyle === 'image_4k' || newStyle === 'candid_natural_photo') {
       setTargetTaskMode('image_gen');
       setResIdx(0);
+      if (newStyle === 'candid_natural_photo' && lighting === 'auto') {
+        setLighting('everyday_indoor');
+      }
     } else {
       setTargetTaskMode('nsfw_image');
       setResIdx(0);
@@ -183,7 +189,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
           apiKey: llmApiKey,
           temperature: 0.72,
           top_p: 0.9,
-          max_tokens: Math.min(6000, 750 + panelCount * 350),
+          max_tokens: Math.min(8000, 950 + panelCount * 460),
           reasoning_effort: 'low',
         },
         (partial) => setStreamPreview(partial)
@@ -229,7 +235,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
         model: llmModel,
         apiKey: llmApiKey,
         temperature: 0.78,
-        max_tokens: 1200,
+        max_tokens: 1600,
         reasoning_effort: 'off',
       });
 
@@ -458,9 +464,11 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                     onChange={(e) => handleStyleSelect(e.target.value as PromptPlusStyle)}
                     className="w-full bg-studio-950 border border-studio-800 rounded-lg px-2.5 py-1.5 text-white text-xs"
                   >
+                    <option value="candid_natural_video">📱 วิดีโอธรรมชาติ (ขยับทั้งตัว)</option>
+                    <option value="candid_natural_photo">📷 ภาพธรรมชาติ (Keyframe)</option>
                     <option value="manga_comic">📖 มังงะ / เว็บตูน</option>
                     <option value="nsfw_photo">🔞 NSFW สมจริง</option>
-                    <option value="cinematic_video">🎬 วิดีโอหลายช็อต</option>
+                    <option value="cinematic_video">🎬 วิดีโอ Cinematic หลายช็อต</option>
                     <option value="image_4k">💎 ภาพนิ่ง 4K</option>
                   </select>
                 </div>
@@ -501,6 +509,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                     className="w-full bg-studio-950 border border-studio-800 rounded-lg px-2.5 py-1.5 text-white text-xs"
                   >
                     <option value="auto">Auto</option>
+                    <option value="everyday_indoor">Everyday Indoor (สีธรรมดา)</option>
                     <option value="natural">Natural</option>
                     <option value="golden_hour">Golden Hour</option>
                     <option value="neon_night">Neon Night</option>

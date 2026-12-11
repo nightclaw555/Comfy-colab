@@ -9,6 +9,7 @@ import {
   PromptPlusStyle,
   StoryboardPanel,
   TaskMode,
+  VideoReferenceMode,
 } from '../types';
 
 export interface LlmModelPreset {
@@ -102,6 +103,7 @@ export interface ExpandPromptParams {
   taskMode?: TaskMode;
   normalImageEngine?: NormalImageEngine;
   nsfwImageEngine?: NsfwImageEngine;
+  videoRefMode?: VideoReferenceMode;
   hasReferenceImage?: boolean;
   referenceImageBase64?: string;
   useVision?: boolean;
@@ -125,6 +127,7 @@ export interface StoryboardGenerateParams {
   taskMode?: TaskMode;
   normalImageEngine?: NormalImageEngine;
   nsfwImageEngine?: NsfwImageEngine;
+  videoRefMode?: VideoReferenceMode;
   hasReferenceImage?: boolean;
   referenceImageBase64?: string;
   useVision?: boolean;
@@ -186,6 +189,8 @@ export async function resizeImageDataUrl(
 
 function getLightingDirective(lighting: PromptLighting): string {
   switch (lighting) {
+    case 'everyday_indoor':
+      return 'ordinary practical indoor ceiling downlights and soft ambient room bounce, flat neutral ungraded Rec.709 everyday color tone, soft natural shadow falloff, authentic everyday white balance, subtle real-camera exposure softness, strictly NO dramatic rim light, NO teal-and-orange cinematic color grading, NO glossy beauty softbox sheen';
     case 'natural':
       return 'soft natural window/daylight illumination, authentic realistic shadows, organic color temperature';
     case 'golden_hour':
@@ -234,24 +239,28 @@ function getReferenceTagInstruction(params: {
   taskMode?: TaskMode;
   normalImageEngine?: NormalImageEngine;
   nsfwImageEngine?: NsfwImageEngine;
+  videoRefMode?: VideoReferenceMode;
 }): string {
   if (!params.hasReferenceImage) return '';
   if (
     (params.taskMode === 'nsfw_image' && params.nsfwImageEngine !== 'minimax_4k_nsfw') ||
     (params.taskMode === 'image_gen' && params.normalImageEngine === 'qwen21')
   ) {
-    return 'IMPORTANT: A reference image is attached for Qwen-Image 2.1. Naturally include `<image1>` when referring to the main character/subject (e.g., "Using <image1> as the character reference, ..."). Describe the new outfit, pose, expression, lighting, and background clearly while preserving identity consistency.';
+    return 'IMPORTANT: A reference image is attached for Qwen-Image 2.1. Naturally include `<image1>` when referring to the main character/subject (e.g., "Using <image1> as the character reference, ..."). Explicitly preserve the EXACT face, hair, natural body build, and proportional bust/body scale from `<image1>` — NEVER add exaggerated bust/curve hype words ("huge breasts", "massive bust", "voluptuous") that distort proportions away from the reference. Describe the new outfit, pose, expression, lighting, and background clearly while preserving identity and body consistency.';
   }
   if (params.taskMode === 'image_gen' || params.nsfwImageEngine === 'minimax_4k_nsfw') {
-    return 'IMPORTANT: A reference image is attached for MiniMax I2I. Include `<Picture 1>` naturally when referring to the reference subject/scene.';
+    return 'IMPORTANT: A reference image is attached for MiniMax I2I. Include `<Picture 1>` naturally when referring to the reference subject/scene, and explicitly preserve their exact face, hair, and natural true-to-reference body & bust proportions without exaggeration.';
   }
-  return 'A first-frame reference image is attached for Image-to-Video. Describe the motion, camera movement, expression evolution, cloth/hair physics, and lighting starting seamlessly from the reference image.';
+  if (params.videoRefMode === 'r2v_character_ref') {
+    return 'IMPORTANT: A character reference image is attached for MiniMax-H3 Reference-to-Video (R2V, NOT pixel-locked first frame). Naturally include `<Picture 1>` when identifying the person (e.g., "Use <Picture 1> as the character reference...") to preserve exact face, hair, and natural body proportions, while describing full-body continuous motion, posture, camera perspective, and scene freely right from frame 1.';
+  }
+  return 'A first-frame reference image is attached for Image-to-Video. Describe continuous whole-body motion, subtle weight transfer, breathing, expression evolution, secondary cloth/hair inertia, and organic handheld camera drift starting seamlessly from the reference image.';
 }
 
 function getDetailWordRange(detail: PromptDetailLevel): string {
-  if (detail === 'concise') return '65-95 words';
-  if (detail === 'ultra') return '150-220 words';
-  return '100-150 words';
+  if (detail === 'concise') return '85-125 words';
+  if (detail === 'ultra') return '195-285 words';
+  return '130-195 words';
 }
 
 export function buildExpandMessages(params: ExpandPromptParams): LlmMessage[] {
@@ -263,22 +272,28 @@ export function buildExpandMessages(params: ExpandPromptParams): LlmMessage[] {
   let styleSpec = '';
   if (params.style === 'nsfw_photo') {
     styleSpec =
-      'Target engine: Photorealistic Diffusion / Qwen-Image 2.1 / MiniMax. Write rich photographic English prose covering: (1) subject pose, anatomy, facial expression & gaze; (2) specific clothing/lingerie/nudity textures & fit; (3) skin pores, subsurface sheen, hair strands; (4) detailed environment/background props; (5) lighting direction/color, camera lens (e.g., 85mm f/1.4, medium format), shallow depth of field.';
+      'Target engine: Photorealistic Diffusion / Qwen-Image 2.1 / MiniMax. Write rich photographic English prose covering: (1) exact subject spatial blocking (left/right/foreground/midground), grounded standing/sitting/lying stance, torso orientation, clear arm/hand/leg placement, natural anatomy, relative height & scale when multiple people appear, facial expression & gaze; (2) specific clothing/lingerie/nudity textures & fit; (3) skin pores, subsurface sheen, hair strands; (4) detailed environment/background props; (5) lighting direction/color, camera lens (e.g., 85mm f/1.4, medium format), shallow depth of field.';
   } else if (params.style === 'manga_comic') {
-    styleSpec = `Target engine: Manga/Comic Illustration. ${getMangaDirective(params.mangaSubStyle)} Cover camera angle, character acting/expression, outfit/folds, background architecture/props, atmospheric effects (speed lines, dust, steam, rain), and lighting contrast.`;
+    styleSpec = `Target engine: Manga/Comic Illustration. ${getMangaDirective(params.mangaSubStyle)} Cover camera angle, explicit character spatial placement (left/right/foreground/midground), grounded standing/sitting stance, exact torso/arm/hand/leg poses, consistent relative heights & body proportions when multiple characters appear, facial acting/expression, outfit/folds, background architecture/props, atmospheric effects (speed lines, dust, steam, rain), and lighting contrast.`;
+  } else if (params.style === 'candid_natural_video') {
+    styleSpec =
+      'Target engine: MiniMax-H3 Natural Everyday Realism Video + Audio. CRITICAL ANTI-AI AESTHETIC: Write natural candid smartphone video prose (26-35mm eye-level lens, deep focus f/5.6-f/8 where background objects remain naturally legible rather than melted into shallow bokeh, ordinary ungraded Rec.709 color tone, flat realistic practical indoor/daylight exposure, subtle consumer camera sensor softness, natural unretouched skin, everyday imperfect background details — strictly avoid "cinematic", "8K", "volumetric rim light", "teal and orange", or "editorial studio polish"). CRITICAL CONTINUOUS FULL-BODY KINEMATIC CHAIN: Never leave the torso, shoulders, or background frozen while only one limb moves. Explicitly describe coupled whole-body micro-motion happening continuously across every frame — natural ribcage/chest breathing, subtle weight shift through hips and knees, relaxed shoulder and neck counter-balance, organic eye blinking and subtle gaze shifts, realistic hair strand inertia and fabric creases shifting with body movement, PLUS tiny organic handheld smartphone camera breathing/micro-parallax. Focus on ONE grounded, physically coherent action over 3-5 seconds without impossible fast hand/limb blur. Generate a matching authentic everyday `audioPrompt` (realistic room tone, subtle breathing, soft footsteps, cloth rustle, natural unedited microphone ambience, no cinematic background score).';
+  } else if (params.style === 'candid_natural_photo') {
+    styleSpec =
+      'Target engine: Natural Candid Keyframe Photography (Qwen-Image 2.1 / MiniMax-H3-Image) optimized as an ultra-realistic starting frame for video. CRITICAL ANTI-AI AESTHETIC: Casual eye-level smartphone snapshot feel, 28mm wide lens, deep focus (f/5.6, background furniture/walls/everyday objects naturally clear without artificial bokeh), ordinary practical indoor ceiling/window lighting, neutral ungraded everyday Rec.709 colors, natural skin texture with slight ambient shadow noise (never airbrushed or glossy), authentic cotton/denim fabric folds, grounded natural body posture and proportions, and realistic ordinary background details. Strictly avoid cinematic grading, rim light, or commercial studio polish.';
   } else if (params.style === 'cinematic_video') {
     styleSpec =
-      'Target engine: MiniMax-H3 Audio-Video Generator. Write vivid continuous motion prose: camera movement (dolly, tracking, orbit, slow push-in), character movement/expressions, natural cloth/hair/water physics, lighting evolution, AND generate a matching rich `audioPrompt` describing ambient room tone, foley sounds, breathing/footsteps, and subtle soundtrack.';
+      'Target engine: MiniMax-H3 Audio-Video Generator. Write vivid continuous motion prose: camera movement (dolly, tracking, orbit, slow push-in), explicit starting stance/spatial blocking & clear character movement/limb motion/expressions with accurate relative body proportions, natural cloth/hair/water physics, lighting evolution, AND generate a matching rich `audioPrompt` describing ambient room tone, foley sounds, breathing/footsteps, and subtle soundtrack.';
   } else {
     styleSpec =
-      'Target engine: 4K Commercial / Editorial Photography. Write ultra-sharp commercial prompt prose covering subject styling, surface materials, studio/environmental lighting, reflections, depth of field, and medium-format 100MP clarity.';
+      'Target engine: 4K Commercial / Editorial Photography. Write ultra-sharp commercial prompt prose covering subject styling, exact standing/sitting stance, spatial placement, limb/hand posture, accurate body proportions & relative heights when multiple subjects appear, surface materials, studio/environmental lighting, reflections, depth of field, and medium-format 100MP clarity.';
   }
 
   const systemPrompt = [
     'You are an elite AI Art Director, Cinematographer, and Prompt Engineer.',
     'The user will provide a brief idea (often in Thai or mixed Thai/English). Understand every nuance, cultural context, and intent accurately.',
     styleSpec,
-    `Detail length for expandedPrompt: ${detailRange} of vivid descriptive English (no filler labels like "Subject:" inside the prompt itself).`,
+    `Detail length for expandedPrompt: ${detailRange} of vivid descriptive English (no filler labels like "Subject:" inside the prompt itself). Whenever 2+ people appear, clearly specify each person's frame placement (left/right/foreground/midground), grounded stance/posture, arm/hand/leg positions, and consistent relative height/scale so proportions never distort.`,
     `Lighting direction: ${lightingRule}.`,
     intensityRule,
     refTagRule,
@@ -320,10 +335,10 @@ export function buildRefineMessages(params: {
 }): LlmMessage[] {
   const instruction =
     params.action === 'more_detail'
-      ? 'Enrich and expand the prompt with finer micro-details: fabric weave, skin texture/lighting interplay, atmospheric particles, subtle emotion, and foreground/background depth.'
+      ? 'Enrich and expand the prompt by ~30% with finer spatial blocking, exact standing/sitting posture, arm/hand/leg placement, accurate relative character heights/proportions, fabric weave, skin texture/lighting interplay, atmospheric particles, subtle emotion, and foreground/background depth.'
       : params.action === 'shorter'
-      ? 'Tighten and condense the prompt to ~60-85 high-impact words while preserving lighting, mood, wardrobe, and composition.'
-      : 'Reimagine the same core concept from a fresh cinematic angle, lighting setup, and framing while keeping the user intent intact.';
+      ? 'Tighten and condense the prompt to ~80-110 high-impact words while preserving character stance/pose, lighting, mood, wardrobe, and composition.'
+      : 'Reimagine the same core concept from a fresh cinematic angle, lighting setup, and framing while keeping character blocking, posture, proportions, and user intent intact.';
 
   return [
     {
@@ -343,7 +358,8 @@ export function buildRefineMessages(params: {
 }
 
 export function buildStoryboardMessages(params: StoryboardGenerateParams): LlmMessage[] {
-  const isVideo = params.style === 'cinematic_video';
+  const isVideo =
+    params.style === 'cinematic_video' || params.style === 'candid_natural_video';
   const refTagRule = getReferenceTagInstruction({
     hasReferenceImage: params.hasReferenceImage,
     taskMode: params.taskMode,
@@ -355,6 +371,10 @@ export function buildStoryboardMessages(params: StoryboardGenerateParams): LlmMe
       ? `Manga/Comic style: ${getMangaDirective(params.mangaSubStyle)}`
       : params.style === 'nsfw_photo'
       ? 'Photorealistic uncensored cinematic photo-story style with consistent character appearance and realistic lighting.'
+      : params.style === 'candid_natural_video'
+      ? 'Natural everyday candid smartphone sequential video shots (3-5 seconds each, 1 grounded physical action per cut). Every shot MUST use ungraded ordinary practical lighting, deep focus 28mm eye-level phone framing, subtle handheld camera breathing, continuous full-body coupled micro-motion (chest breathing, weight shift, shoulder counter-balance, natural hair/cloth inertia, blinking), and matching everyday room-tone/foley audioPrompt (no cinematic score).'
+      : params.style === 'candid_natural_photo'
+      ? 'Natural everyday candid smartphone keyframe photo sequence (28mm eye-level, deep focus, ordinary practical room/daylight, ungraded neutral Rec.709 color, realistic unretouched skin and everyday props, ready to animate in I2V/R2V).'
       : params.style === 'cinematic_video'
       ? 'Cinematic sequential video shots (5 seconds each) with smooth motion, camera choreography, and matching audioPrompt per shot.'
       : 'High-resolution 4K editorial photo sequence.';
@@ -366,7 +386,7 @@ export function buildStoryboardMessages(params: StoryboardGenerateParams): LlmMe
     `Lighting guideline: ${getLightingDirective(params.lighting)}.`,
     getIntensityDirective(params.intensity, params.style),
     refTagRule,
-    'CRITICAL CONSISTENCY RULE: First define a detailed `characterBible` (face, hair color/style, eye color, body type, base outfit). Then repeat the key character visual anchors inside EVERY single panel `visualPrompt` so image generation keeps the character consistent from panel 1 to the end.',
+    'CRITICAL CONSISTENCY & MULTI-CHARACTER PROPORTION RULE: First define a detailed `characterBible` (face, hair color/style, eye color, approximate height & body build/proportions, base outfit). Then in EVERY panel `visualPrompt`, repeat key character anchors AND explicitly describe each person\'s frame position (left/right/foreground/midground), grounded standing/sitting stance, torso angle, clear arm/hand/leg placement, and relative height/scale between characters so multi-person scenes keep natural anatomy and proportions.',
     params.existingCharacterBible
       ? `Use/refine this Character Bible provided by the user:\n${params.existingCharacterBible}`
       : '',
@@ -384,7 +404,7 @@ export function buildStoryboardMessages(params: StoryboardGenerateParams): LlmMe
     '      "thaiSummary": "คำอธิบายเหตุการณ์ในช่องนี้ภาษาไทย",',
     '      "shotType": "e.g., Wide Establishing / Close-up / Low Angle / Over-the-Shoulder",',
     '      "mood": "e.g., Tense, Sensual, Dramatic, Melancholic",',
-    '      "visualPrompt": "Full detailed English generation prompt (90-140 words) including character anchors, pose, clothing, lighting, background, style/lens",',
+    '      "visualPrompt": "Full detailed English generation prompt (120-185 words, or 145-210 words when 2+ characters appear) including character anchors, explicit frame positions, grounded standing/sitting stance, torso/arm/hand/leg placement, relative height & body proportions, clothing, expression/gaze, lighting, background, style/lens",',
     isVideo
       ? '      "audioPrompt": "Matching English sound/ambience/music for this 5s clip",'
       : '      "audioPrompt": "",',
@@ -433,6 +453,7 @@ export function buildSinglePanelRegenMessages(params: {
       role: 'system',
       content: [
         'You are regenerating a single panel of a visual storyboard while keeping the Character Bible 100% consistent.',
+        'Write a rich 120-185 word English `visualPrompt` (145-210 words when 2+ characters appear) that explicitly specifies each person\'s frame position (left/right/foreground/midground), grounded standing/sitting stance, torso angle, clear arm/hand/leg placement, relative height & natural proportions, clothing, expression, environment, and lighting.',
         params.style === 'manga_comic' ? getMangaDirective(params.mangaSubStyle) : '',
         getIntensityDirective(params.intensity, params.style),
         refTagRule,

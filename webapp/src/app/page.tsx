@@ -11,6 +11,7 @@ import { StoryboardBuilderModal } from '../components/StoryboardBuilderModal';
 import { PromptVaultDrawer } from '../components/PromptVaultDrawer';
 import { MvDirectorStudio } from '../components/MvDirectorStudio';
 import { NovelDirectorStudio } from '../components/NovelDirectorStudio';
+import { NovelWriterStudio } from '../components/NovelWriterStudio';
 import { ComfyApiClient } from '../lib/comfyApi';
 import { buildComfyPrompt } from '../lib/workflowBuilder';
 import {
@@ -31,7 +32,14 @@ import {
   requestDesktopNotificationPermission,
   triggerStudioAlert,
 } from '../lib/studioAlerts';
-import { ConnectionConfig, LlmProviderMode, PromptConfig, QueueItem, SavedPromptEntry } from '../types';
+import {
+  ConnectionConfig,
+  LlmProviderMode,
+  NovelWriterProject,
+  PromptConfig,
+  QueueItem,
+  SavedPromptEntry,
+} from '../types';
 
 const QWEN_CLIP_CANDIDATES = [
   'qwen3vl_8b_abliterated_int8_convrot.safetensors',
@@ -62,10 +70,11 @@ export default function StudioDashboard() {
   });
 
   const [isConnecting, setIsConnecting] = useState(false);
-  const [studioTab, setStudioTab] = useState<'main_studio' | 'mv_director' | 'novel_studio'>('main_studio');
+  const [studioTab, setStudioTab] = useState<'main_studio' | 'mv_director' | 'novel_studio' | 'novel_writer'>('main_studio');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [savedPrompts, setSavedPrompts] = useState<SavedPromptEntry[]>([]);
   const [isStoryboardOpen, setIsStoryboardOpen] = useState(false);
+  const [preferredNovelSlug, setPreferredNovelSlug] = useState<string>('');
   const [isVaultOpen, setIsVaultOpen] = useState(false);
   const [editingStoryboard, setEditingStoryboard] = useState<SavedPromptEntry | null>(null);
   const [incomingVaultPrompt, setIncomingVaultPrompt] = useState<{
@@ -722,6 +731,7 @@ export default function StudioDashboard() {
 
       try {
         let uploadedImageFilename = item.config.inputImageFilename;
+        let uploadedLastFrameFilename = item.config.lastFrameImageFilename;
         let uploadedVideoFilename = item.config.referenceVideoFilename;
 
         // Check if Image-to-Video or Image-to-Image mode has an image
@@ -747,6 +757,27 @@ export default function StudioDashboard() {
             const file = new File([blob], `input_${item.id}.${ext}`, { type: blob.type || 'image/png' });
             uploadedImageFilename = await ComfyApiClient.uploadMedia(connection.comfyUrl, file);
             uploadedImageCache.set(imgKey, uploadedImageFilename);
+          }
+        }
+
+        // Auto-upload optional Last Frame image for FL2VA First-Last-Frame interpolation
+        if (item.config.lastFrameImageBase64) {
+          const lastKey = `last:${item.config.batchGroupId || 'single'}:${item.config.lastFrameImageBase64.length}:${item.config.lastFrameImageBase64.slice(0, 64)}:${item.config.lastFrameImageBase64.slice(-64)}`;
+          const cachedLastName = uploadedImageCache.get(lastKey);
+          if (cachedLastName) {
+            uploadedLastFrameFilename = cachedLastName;
+          } else {
+            setQueue((prev) =>
+              prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading' } : q))
+            );
+
+            const res = await fetch(item.config.lastFrameImageBase64);
+            const blob = await res.blob();
+            const origName = item.config.lastFrameImageFilename || 'last_frame.png';
+            const ext = origName.split('.').pop()?.toLowerCase() || 'png';
+            const file = new File([blob], `last_${item.id}.${ext}`, { type: blob.type || 'image/png' });
+            uploadedLastFrameFilename = await ComfyApiClient.uploadMedia(connection.comfyUrl, file);
+            uploadedImageCache.set(lastKey, uploadedLastFrameFilename);
           }
         }
 
@@ -795,6 +826,7 @@ export default function StudioDashboard() {
           randomizeSeed: false,
           qwenClipName,
           inputImageFilename: uploadedImageFilename,
+          lastFrameImageFilename: uploadedLastFrameFilename,
           referenceVideoFilename: uploadedVideoFilename,
         };
 
@@ -1304,6 +1336,17 @@ export default function StudioDashboard() {
           >
             📚 AI Novel Storyboard Studio (PDF/MD → Bible → Images)
           </button>
+          <button
+            type="button"
+            onClick={() => setStudioTab('novel_writer')}
+            className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
+              studioTab === 'novel_writer'
+                ? 'bg-emerald-600 text-white shadow'
+                : 'text-gray-400 hover:text-white hover:bg-studio-800/60'
+            }`}
+          >
+            ✍️ AI Novel Writer (Qwen4 แต่งนิยายหลายตอน)
+          </button>
         </div>
 
         {studioTab === 'mv_director' ? (
@@ -1321,9 +1364,53 @@ export default function StudioDashboard() {
             }
             onNotify={showNotification}
           />
+        ) : studioTab === 'novel_writer' ? (
+          <NovelWriterStudio
+            connection={connection}
+            onRefreshConnection={() =>
+              checkConnections(
+                connection.comfyUrl,
+                connection.sidecarUrl,
+                connection.llmUrl,
+                connection.llmProviderMode,
+                connection.llmApiKey || '',
+                connection.llmModel || ''
+              )
+            }
+            onNotify={showNotification}
+            onSwitchLlmMode={handleSwitchLlmMode}
+            onChangeLlmModel={handleChangeLlmModel}
+            onSendNovelToStoryboard={async (writerProj: NovelWriterProject, compiledMarkdown: string) => {
+              try {
+                const fd = new FormData();
+                fd.append('novelText', compiledMarkdown);
+                fd.append('title', writerProj.title);
+                fd.append('projectSlug', writerProj.slug);
+                fd.append('visualStyle', 'realistic');
+                fd.append('mangaSubStyle', 'webtoon_color');
+                fd.append('intensity', writerProj.intensity);
+                fd.append('aspectRatio', '16:9');
+                fd.append('imageEngine', 'auto');
+
+                const res = await fetch('/api/novel/upload', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'ส่งเข้า Storyboard Studio ไม่สำเร็จ');
+
+                showNotification(
+                  `📚 ส่งนิยาย "${writerProj.title}" เข้า AI Novel Storyboard Studio แล้ว! (${data.parsedSummary?.total_chapters || 0} ตอน) พร้อมสร้าง Character Bible & ภาพประกอบต่อได้เลย`,
+                  'success'
+                );
+                setPreferredNovelSlug(data.slug || writerProj.slug);
+                setStudioTab('novel_studio');
+              } catch (err: any) {
+                showNotification(err?.message || 'ส่งเข้า Storyboard ไม่สำเร็จ', 'warn');
+              }
+            }}
+          />
         ) : studioTab === 'novel_studio' ? (
           <NovelDirectorStudio
             connection={connection}
+            preferredSlug={preferredNovelSlug}
             onRefreshConnection={() =>
               checkConnections(
                 connection.comfyUrl,

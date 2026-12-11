@@ -21,6 +21,10 @@ export function getNovelProjectsRoot(): string {
   return path.join(getRepoRoot(), 'outputs', 'novel_projects');
 }
 
+export function getNovelPersonasPath(): string {
+  return path.join(getNovelProjectsRoot(), '_qwen_personas.json');
+}
+
 export function sanitizeSlug(raw: string): string {
   return String(raw || '')
     .trim()

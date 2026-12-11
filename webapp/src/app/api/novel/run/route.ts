@@ -49,6 +49,10 @@ export async function POST(req: NextRequest) {
     if (body.llmUrl) args.push('--llm-url', String(body.llmUrl));
     if (body.llmModel) args.push('--llm-model', String(body.llmModel));
     if (body.llmApiKey) args.push('--llm-api-key', String(body.llmApiKey));
+    if (body.directorPersonaId) args.push('--director-persona-id', String(body.directorPersonaId));
+    if (body.llmTemperature !== undefined && body.llmTemperature !== null && body.llmTemperature !== '') {
+      args.push('--llm-temperature', String(body.llmTemperature));
+    }
     if (body.comfyUrl) args.push('--comfy-url', String(body.comfyUrl));
     if (body.sidecarUrl) args.push('--sidecar-url', String(body.sidecarUrl));
     if (body.visualStyle) args.push('--visual-style', String(body.visualStyle));
@@ -64,6 +68,7 @@ export async function POST(req: NextRequest) {
       args.push('--shot-id', String(body.shotId));
     }
     if (body.charId) args.push('--char-id', String(body.charId));
+    if (body.wardrobeId) args.push('--wardrobe-id', String(body.wardrobeId));
     if (body.locationId) args.push('--location-id', String(body.locationId));
     if (body.includeLocations) args.push('--include-locations');
     if (body.useLocationRef) args.push('--use-location-ref');

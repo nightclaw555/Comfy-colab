@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   try {
@@ -11,7 +11,14 @@ export async function POST(req: NextRequest) {
       model = 'qwen4-35b-a3b-uncensored',
       temperature = 0.7,
       top_p = 0.85,
+      top_k,
+      min_p,
+      repeat_penalty,
+      repeat_last_n,
+      grammar,
       max_tokens = 1600,
+      frequency_penalty,
+      presence_penalty,
       reasoning_effort,
       apiKey,
     } = body || {};
@@ -50,6 +57,27 @@ export async function POST(req: NextRequest) {
       max_tokens,
       stream: false,
     };
+    if (typeof frequency_penalty === 'number') {
+      payload.frequency_penalty = frequency_penalty;
+    }
+    if (typeof presence_penalty === 'number') {
+      payload.presence_penalty = presence_penalty;
+    }
+    if (typeof top_k === 'number') {
+      payload.top_k = top_k;
+    }
+    if (typeof min_p === 'number') {
+      payload.min_p = min_p;
+    }
+    if (!isOpenRouter && typeof repeat_penalty === 'number') {
+      payload.repeat_penalty = repeat_penalty;
+    }
+    if (!isOpenRouter && typeof repeat_last_n === 'number') {
+      payload.repeat_last_n = repeat_last_n;
+    }
+    if (!isOpenRouter && typeof grammar === 'string' && grammar.trim()) {
+      payload.grammar = grammar;
+    }
     if (reasoning_effort && (!isOpenRouter || String(model).includes('thinking'))) {
       payload.reasoning_effort = reasoning_effort;
     }

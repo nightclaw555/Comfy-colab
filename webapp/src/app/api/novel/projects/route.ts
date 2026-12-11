@@ -33,10 +33,14 @@ export async function GET(req: NextRequest) {
         intensity: 'sfw',
         aspect_ratio: '16:9',
         image_engine: 'auto',
+        director_persona_id: 'strict_faithful',
         source_filename: '',
         created_at: '',
         updated_at: '',
       };
+      if (!project.director_persona_id) {
+        project.director_persona_id = 'strict_faithful';
+      }
       const parsed = safeReadJson(path.join(pdir, 'source', 'parsed_chapters.json'));
       const bible = safeReadJson(path.join(pdir, 'bible', 'novel_bible.json'));
       const storyboard = safeReadJson(path.join(pdir, 'storyboard', 'storyboard.json'));
@@ -81,6 +85,8 @@ export async function PATCH(req: NextRequest) {
       'intensity',
       'aspect_ratio',
       'image_engine',
+      'director_persona_id',
+      'llm_temperature',
     ];
     for (const k of allowed) {
       if (body[k] !== undefined) {

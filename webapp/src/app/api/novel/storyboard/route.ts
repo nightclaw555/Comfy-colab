@@ -15,6 +15,7 @@ const ALLOWED_SHOT_FIELDS = [
   'camera_angle',
   'camera_movement',
   'mood',
+  'scene_reality',
   'continuity_mode',
   'estimated_duration_sec',
   'lighting_lock_en',

@@ -28,22 +28,24 @@ export function buildComfyPrompt(config: PromptConfig): Record<string, any> {
 // -------------------------------------------------------------
 // Common Utilities for MiniMax-H3
 // -------------------------------------------------------------
-function prepareMiniMaxCommon(config: PromptConfig) {
+function prepareMiniMaxCommon(config: PromptConfig, isNaturalMaster: boolean, isMusicVideo: boolean) {
   const seed = config.randomizeSeed
     ? Math.floor(Math.random() * 9007199254740991)
     : (config.seed || 42);
 
-  const DEFAULT_UNIVERSAL_AMBIENT =
-    'subtle natural ambient sound, gentle cinematic background atmosphere, clean high fidelity stereo, calm peaceful acoustics, no harsh noise';
+  const DEFAULT_AMBIENT =
+    isNaturalMaster && !isMusicVideo
+      ? 'subtle realistic indoor room tone, faint natural everyday ambient acoustics, soft footsteps and light fabric rustle, clean unedited microphone stereo, no background music'
+      : 'subtle natural ambient sound, gentle cinematic background atmosphere, clean high fidelity stereo, calm peaceful acoustics, no harsh noise';
   const effectiveAudio =
     config.audioPrompt && config.audioPrompt.trim()
       ? config.audioPrompt.trim()
-      : DEFAULT_UNIVERSAL_AMBIENT;
+      : DEFAULT_AMBIENT;
   const promptText = `${config.positivePrompt}\n\nAudio: ${effectiveAudio}`;
 
-  // MiniMax H3 resolution constraint: multiples of 32, max 1344x768
-  let safeWidth = Math.floor(config.width / 32) * 32;
-  let safeHeight = Math.floor(config.height / 32) * 32;
+  // MiniMax H3 resolution constraint: multiples of 32, max 1344 on long edge
+  let safeWidth = Math.max(256, Math.floor(config.width / 32) * 32);
+  let safeHeight = Math.max(256, Math.floor(config.height / 32) * 32);
   if (safeWidth > 1344) safeWidth = 1344;
   if (safeHeight > 1344) safeHeight = 1344;
 
@@ -59,173 +61,96 @@ function prepareMiniMaxCommon(config: PromptConfig) {
   return { seed, promptText, safeWidth, safeHeight, safeLength };
 }
 
-// -------------------------------------------------------------
-// 1. TikTok Commercial Ads Workflow (Super Fast 8-step, 9:16)
-// -------------------------------------------------------------
-function buildTikTokWorkflow(config: PromptConfig): Record<string, any> {
-  const { seed, promptText, safeWidth, safeHeight, safeLength } = prepareMiniMaxCommon(config);
-
-  const graph: Record<string, any> = {
-    // Video VAE
-    "119": {
-      "class_type": "VAELoader",
-      "inputs": {
-        "vae_name": "minimax_h3_video_vae_fp16.safetensors"
-      }
-    },
-    // Audio VAE
-    "120": {
-      "class_type": "VAELoader",
-      "inputs": {
-        "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
-      }
-    },
-    // Audio Decoder
-    "121": {
-      "class_type": "VAEDecodeAudio",
-      "inputs": {
-        "samples": ["125", 0],
-        "vae": ["120", 0]
-      }
-    },
-    // Video Decoder
-    "122": {
-      "class_type": "VAEDecode",
-      "inputs": {
-        "samples": ["125", 0],
-        "vae": ["119", 0]
-      }
-    },
-    // Base Diffusion Model (FL2VA Pruned Int8 for high visual sharpness)
-    "127": {
-      "class_type": "UNETLoader",
-      "inputs": {
-        "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-        "weight_dtype": "default"
-      }
-    },
-    // Text Encoder (Qwen3-VL 32B)
-    "128": {
-      "class_type": "CLIPLoader",
-      "inputs": {
-        "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-        "type": "minimax",
-        "device": "default"
-      }
-    },
-    // MiniMax H3 Turbo LoRA v4 Step-600 EMA (Clean 6-8 Step Acceleration, no oil-painting/over-sharpening)
-    "134": {
-      "class_type": "MiniMaxH3TurboLoRA",
-      "inputs": {
-        "model": ["127", 0],
-        "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
-        "strength": config.turboLoraStrength || 1.0,
-        "low_vram": false
-      }
-    },
-    // Joint Conditioning & Latent Generator
-    "131": {
-      "class_type": "MiniMaxH3ImageToVideo",
-      "inputs": {
-        "prompt": promptText,
-        "width": safeWidth,
-        "height": safeHeight,
-        "length": safeLength,
-        "clip": ["128", 0],
-        "vae": ["119", 0]
-      }
-    },
-    // Guider
-    "126": {
-      "class_type": "BasicGuider",
-      "inputs": {
-        "model": ["134", 0],
-        "conditioning": ["131", 0]
-      }
-    },
-    // Sampler
-    "135": {
-      "class_type": "MiniMaxH3TurboSampler",
-      "inputs": {}
-    },
-    // Noise Generator
-    "129": {
-      "class_type": "RandomNoise",
-      "inputs": {
-        "noise_seed": seed
-      }
-    },
-    // Scheduler
-    "124": {
-      "class_type": "BasicScheduler",
-      "inputs": {
-        "scheduler": "simple",
-        "steps": config.steps || 8,
-        "denoise": 1.0,
-        "model": ["134", 0]
-      }
-    },
-    // Sampler Advanced
-    "125": {
-      "class_type": "SamplerCustomAdvanced",
-      "inputs": {
-        "noise": ["129", 0],
-        "guider": ["126", 0],
-        "sampler": ["135", 0],
-        "sigmas": ["124", 0],
-        "latent_image": ["131", 1]
-      }
-    },
-    // Synced Video Container
-    "130": {
-      "class_type": "CreateVideo",
-      "inputs": {
-        "fps": 24,
-        "audio_fps": 8,
-        "images": ["122", 0],
-        "audio": ["121", 0]
-      }
-    },
-    // Save Video
-    "92": {
-      "class_type": "SaveVideo",
-      "inputs": {
-        "filename_prefix": "video/TikTok_Ad",
-        "format": "auto",
-        "codec": "auto",
-        "video": ["130", 0]
-      }
-    }
-  };
-
-  // Image-to-Video: Product or model reference
-  if (config.mode === 'i2v' && config.inputImageFilename && config.inputImageFilename.trim() !== '' && config.inputImageFilename !== 'input.png') {
-    graph["140"] = {
-      "class_type": "LoadImage",
-      "inputs": {
-        "image": config.inputImageFilename
-      }
-    };
-    graph["131"]["inputs"]["first_frame"] = ["140", 0];
-  }
-
-  return graph;
+interface MiniMaxVideoOptions {
+  filenamePrefix: string;
+  allowUncensoredLora?: boolean;
+  isMusicVideo?: boolean;
 }
 
-// -------------------------------------------------------------
-// 2. NSFW Reference & Motion Mimic Workflow (Hybrid Model + MysticXXX)
-// -------------------------------------------------------------
-function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
-  const { seed, promptText, safeWidth, safeHeight, safeLength } = prepareMiniMaxCommon(config);
-  const hasReferenceVideo = Boolean(config.referenceVideoFilename && config.referenceVideoFilename.trim() !== '');
-  const uncensoredStrength = config.uncensoredLoraStrength ?? 0.5;
-  const useUncensoredLora = uncensoredStrength > 0;
-  const activeModelNode = useUncensoredLora ? "136" : "134";
-  // Pure FL2VA gives vastly cleaner color & skin realism for standard I2V;
-  // only switch to the FL2VA+REF2VA Hybrid checkpoint when a reference video is actually attached.
-  const baseUnetName = hasReferenceVideo
-    ? "minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors"
-    : "minimax_h3_fl2va_pruned_int8_convrot.safetensors";
+/**
+ * Shared MiniMax-H3 Video Graph Builder supporting:
+ * 1. Quality Profiles:
+ *    - `natural_master` (or turboLoraStrength === 0): Base Non-Turbo FL2VA/REF2VA with official
+ *      `KSamplerSelect` ("res_multistep") + 20-30 steps for full-body coupled micro-motion & natural color.
+ *    - `turbo_fast`: 8-step `minimax_h3_turbo_v4_step600_ema.safetensors` + `MiniMaxH3TurboSampler`.
+ * 2. Reference Modes:
+ *    - `i2v_first_frame` (default): `MiniMaxH3ImageToVideo` with `first_frame` + optional `last_frame` (FL2VA).
+ *    - `r2v_character_ref` (or reference video attached): official `MiniMaxH3ReferenceToVideo`
+ *      (`ref_images.ref_image_0` / `ref_videos.ref_video_0`) so character identity stays locked while
+ *      the entire body moves freely from Frame 1 without first-frame pixel stickiness.
+ */
+function buildMiniMaxVideoGraph(
+  config: PromptConfig,
+  options: MiniMaxVideoOptions
+): Record<string, any> {
+  const hasInputImage =
+    config.mode === 'i2v' &&
+    Boolean(
+      config.inputImageFilename &&
+        config.inputImageFilename.trim() !== '' &&
+        config.inputImageFilename !== 'input.png'
+    );
+  const hasLastFrame =
+    hasInputImage &&
+    Boolean(
+      config.lastFrameImageFilename &&
+        config.lastFrameImageFilename.trim() !== '' &&
+        config.lastFrameImageFilename !== 'input.png'
+    );
+  const hasReferenceVideo = Boolean(
+    config.referenceVideoFilename && config.referenceVideoFilename.trim() !== ''
+  );
+
+  // Use native MiniMaxH3ReferenceToVideo when user explicitly selects R2V character-ref mode
+  // (with an image) OR attaches a reference motion video.
+  const useR2vNode =
+    hasReferenceVideo || (hasInputImage && config.videoRefMode === 'r2v_character_ref');
+
+  const turboStrength = config.turboLoraStrength ?? 1.0;
+  const isNaturalMaster =
+    config.videoQualityProfile === 'natural_master' || turboStrength <= 0;
+
+  const { seed, promptText, safeWidth, safeHeight, safeLength } = prepareMiniMaxCommon(
+    config,
+    isNaturalMaster,
+    Boolean(options.isMusicVideo)
+  );
+
+  // Auto-reference <Picture 1> in R2V mode if the user did not write it explicitly
+  let effectivePrompt = promptText;
+  if (useR2vNode && hasInputImage && !/<Picture\s+\d+>/i.test(effectivePrompt)) {
+    effectivePrompt = `Use <Picture 1> as the character reference, preserving exact face, hair, and natural body proportions. ${effectivePrompt}`;
+  }
+
+  const uncensoredStrength = options.allowUncensoredLora
+    ? (config.uncensoredLoraStrength ?? 0.5)
+    : 0;
+  const useUncensoredLora = options.allowUncensoredLora && uncensoredStrength > 0;
+
+  // Checkpoint selection:
+  // - Pure FL2VA for clean I2V / T2V color & skin realism
+  // - Pure official REF2VA or Hybrid FL2VA+REF2VA when R2V / Reference Video is active
+  let baseUnetName = 'minimax_h3_fl2va_pruned_int8_convrot.safetensors';
+  if (useR2vNode) {
+    baseUnetName =
+      config.videoR2vCheckpoint === 'pure_ref2va'
+        ? 'minimax_h3_ref2va_pruned_int8_convrot.safetensors'
+        : 'minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors';
+  }
+
+  // Model wiring chain:
+  // "127" (UNETLoader) -> optional "134" (Turbo LoRA) -> optional "136" (MysticXXX LoRA)
+  const useTurboLora = !isNaturalMaster;
+  const postTurboNode = useTurboLora ? '134' : '127';
+  const activeModelNode = useUncensoredLora ? '136' : postTurboNode;
+
+  const effectiveSteps = isNaturalMaster
+    ? config.steps && config.steps >= 16
+      ? config.steps
+      : 24
+    : config.steps && config.steps >= 4
+    ? config.steps
+    : 8;
 
   const graph: Record<string, any> = {
     // Video VAE
@@ -258,7 +183,7 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
         "vae": ["119", 0]
       }
     },
-    // Base Checkpoint: Pure FL2VA for clean I2V color fidelity, Hybrid only when Reference Video is supplied
+    // Base Diffusion Model
     "127": {
       "class_type": "UNETLoader",
       "inputs": {
@@ -275,29 +200,33 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
         "device": "default"
       }
     },
-    // Turbo LoRA v4 Step-600 EMA (avoids v1 ckpt850 oil-painting / over-sharpened contrast artifacts)
-    "134": {
-      "class_type": "MiniMaxH3TurboLoRA",
-      "inputs": {
-        "model": ["127", 0],
-        "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
-        "strength": config.turboLoraStrength || (useUncensoredLora ? 0.9 : 1.0),
-        "low_vram": false
-      }
-    },
-    // Joint Conditioning & Latent Generator
-    "131": {
-      "class_type": "MiniMaxH3ImageToVideo",
-      "inputs": {
-        "prompt": promptText,
-        "width": safeWidth,
-        "height": safeHeight,
-        "length": safeLength,
-        "clip": ["128", 0],
-        "vae": ["119", 0]
-      }
-    },
-    // Guider (connected to active model node)
+    // Joint Conditioning & Latent Generator (I2V/FL2VA or R2V)
+    "131": useR2vNode
+      ? {
+          "class_type": "MiniMaxH3ReferenceToVideo",
+          "inputs": {
+            "prompt": effectivePrompt,
+            "width": safeWidth,
+            "height": safeHeight,
+            "length": safeLength,
+            "ref_image_size": "match",
+            "clip": ["128", 0],
+            "vae": ["119", 0],
+            "audio_vae": ["120", 0]
+          }
+        }
+      : {
+          "class_type": "MiniMaxH3ImageToVideo",
+          "inputs": {
+            "prompt": effectivePrompt,
+            "width": safeWidth,
+            "height": safeHeight,
+            "length": safeLength,
+            "clip": ["128", 0],
+            "vae": ["119", 0]
+          }
+        },
+    // Guider (MiniMax-H3 is natively CFG-distilled at 1.0)
     "126": {
       "class_type": "BasicGuider",
       "inputs": {
@@ -305,11 +234,18 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
         "conditioning": ["131", 0]
       }
     },
-    // Sampler
-    "135": {
-      "class_type": "MiniMaxH3TurboSampler",
-      "inputs": {}
-    },
+    // Sampler: Official res_multistep for Base Non-Turbo Natural Master, or MiniMaxH3TurboSampler for 8-step Turbo
+    "135": isNaturalMaster
+      ? {
+          "class_type": "KSamplerSelect",
+          "inputs": {
+            "sampler_name": "res_multistep"
+          }
+        }
+      : {
+          "class_type": "MiniMaxH3TurboSampler",
+          "inputs": {}
+        },
     // Noise Generator
     "129": {
       "class_type": "RandomNoise",
@@ -322,7 +258,7 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
       "class_type": "BasicScheduler",
       "inputs": {
         "scheduler": "simple",
-        "steps": config.steps || 8,
+        "steps": effectiveSteps,
         "denoise": 1.0,
         "model": [activeModelNode, 0]
       }
@@ -352,7 +288,9 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
     "92": {
       "class_type": "SaveVideo",
       "inputs": {
-        "filename_prefix": "video/NSFW_Motion_Mimic",
+        "filename_prefix": isNaturalMaster
+          ? `${options.filenamePrefix}_Natural`
+          : options.filenamePrefix,
         "format": "auto",
         "codec": "auto",
         "video": ["130", 0]
@@ -360,31 +298,59 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
     }
   };
 
-  // Uncensored / Anatomy Booster LoRA (MysticXXX) — only attach when strength > 0 to avoid over-baking clean scenes
+  // Optional Turbo LoRA v4 Step-600 EMA (only attached in turbo_fast mode)
+  if (useTurboLora) {
+    graph["134"] = {
+      "class_type": "MiniMaxH3TurboLoRA",
+      "inputs": {
+        "model": ["127", 0],
+        "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
+        "strength": turboStrength || (useUncensoredLora ? 0.9 : 1.0),
+        "low_vram": false
+      }
+    };
+  }
+
+  // Optional Uncensored / Anatomy Booster LoRA (MysticXXX)
   if (useUncensoredLora) {
     graph["136"] = {
       "class_type": "LoraLoaderModelOnly",
       "inputs": {
-        "model": ["134", 0],
+        "model": [postTurboNode, 0],
         "lora_name": "MysticXXX_MMH3-V4.safetensors",
         "strength_model": uncensoredStrength
       }
     };
   }
 
-  // Attach Character Reference Image
-  if (config.mode === 'i2v' && config.inputImageFilename && config.inputImageFilename.trim() !== '' && config.inputImageFilename !== 'input.png') {
+  // Attach Primary Image (First Frame for I2V, or Reference Image 0 for R2V)
+  if (hasInputImage && config.inputImageFilename) {
     graph["140"] = {
       "class_type": "LoadImage",
       "inputs": {
         "image": config.inputImageFilename
       }
     };
-    graph["131"]["inputs"]["first_frame"] = ["140", 0];
+    if (useR2vNode) {
+      graph["131"]["inputs"]["ref_images.ref_image_0"] = ["140", 0];
+    } else {
+      graph["131"]["inputs"]["first_frame"] = ["140", 0];
+    }
   }
 
-  // Attach Reference Video for motion mimic if supplied
-  if (config.referenceVideoFilename) {
+  // Attach Optional Last Frame for First-Last-Frame Interpolation (FL2VA) in I2V mode
+  if (!useR2vNode && hasLastFrame && config.lastFrameImageFilename) {
+    graph["142"] = {
+      "class_type": "LoadImage",
+      "inputs": {
+        "image": config.lastFrameImageFilename
+      }
+    };
+    graph["131"]["inputs"]["last_frame"] = ["142", 0];
+  }
+
+  // Attach Reference Video for R2V Motion Reference
+  if (useR2vNode && hasReferenceVideo && config.referenceVideoFilename) {
     graph["141"] = {
       "class_type": "VHS_LoadVideo",
       "inputs": {
@@ -398,164 +364,43 @@ function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
         "select_every_nth": 1
       }
     };
-    // Feed reference frames into conditioning if custom node is enabled
-    graph["131"]["inputs"]["reference_images"] = ["141", 0];
+    graph["131"]["inputs"]["ref_videos.ref_video_0"] = ["141", 0];
   }
 
   return graph;
 }
 
 // -------------------------------------------------------------
+// 1. TikTok Commercial Ads Workflow (Turbo 8-step OR Natural Master 24-step)
+// -------------------------------------------------------------
+function buildTikTokWorkflow(config: PromptConfig): Record<string, any> {
+  return buildMiniMaxVideoGraph(config, {
+    filenamePrefix: 'video/TikTok_Ad',
+    allowUncensoredLora: false,
+    isMusicVideo: false,
+  });
+}
+
+// -------------------------------------------------------------
+// 2. NSFW Reference & Motion Mimic Workflow (FL2VA / REF2VA + MysticXXX)
+// -------------------------------------------------------------
+function buildNsfwMotionWorkflow(config: PromptConfig): Record<string, any> {
+  return buildMiniMaxVideoGraph(config, {
+    filenamePrefix: 'video/NSFW_Motion_Mimic',
+    allowUncensoredLora: true,
+    isMusicVideo: false,
+  });
+}
+
+// -------------------------------------------------------------
 // 3. Music Video Workflow (High Fidelity Cinematic + Precision Audio Sync)
 // -------------------------------------------------------------
 function buildMusicVideoWorkflow(config: PromptConfig): Record<string, any> {
-  const { seed, promptText, safeWidth, safeHeight, safeLength } = prepareMiniMaxCommon(config);
-
-  const graph: Record<string, any> = {
-    // Video VAE
-    "119": {
-      "class_type": "VAELoader",
-      "inputs": {
-        "vae_name": "minimax_h3_video_vae_fp16.safetensors"
-      }
-    },
-    // Audio VAE
-    "120": {
-      "class_type": "VAELoader",
-      "inputs": {
-        "vae_name": "minimax_h3_audio_vae_fp32.safetensors"
-      }
-    },
-    // Audio Decoder
-    "121": {
-      "class_type": "VAEDecodeAudio",
-      "inputs": {
-        "samples": ["125", 0],
-        "vae": ["120", 0]
-      }
-    },
-    // Video Decoder
-    "122": {
-      "class_type": "VAEDecode",
-      "inputs": {
-        "samples": ["125", 0],
-        "vae": ["119", 0]
-      }
-    },
-    // Base Diffusion Model: High-Resolution FL2VA
-    "127": {
-      "class_type": "UNETLoader",
-      "inputs": {
-        "unet_name": "minimax_h3_fl2va_pruned_int8_convrot.safetensors",
-        "weight_dtype": "default"
-      }
-    },
-    // Text Encoder (Qwen3-VL 32B)
-    "128": {
-      "class_type": "CLIPLoader",
-      "inputs": {
-        "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-        "type": "minimax",
-        "device": "default"
-      }
-    },
-    // Acceleration (Turbo LoRA v4 Step-600 EMA)
-    "134": {
-      "class_type": "MiniMaxH3TurboLoRA",
-      "inputs": {
-        "model": ["127", 0],
-        "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
-        "strength": config.turboLoraStrength || 1.0,
-        "low_vram": false
-      }
-    },
-    // Joint Conditioning & Latent Generator
-    "131": {
-      "class_type": "MiniMaxH3ImageToVideo",
-      "inputs": {
-        "prompt": promptText,
-        "width": safeWidth,
-        "height": safeHeight,
-        "length": safeLength,
-        "clip": ["128", 0],
-        "vae": ["119", 0]
-      }
-    },
-    // Guider
-    "126": {
-      "class_type": "BasicGuider",
-      "inputs": {
-        "model": ["134", 0],
-        "conditioning": ["131", 0]
-      }
-    },
-    // Sampler
-    "135": {
-      "class_type": "MiniMaxH3TurboSampler",
-      "inputs": {}
-    },
-    // Noise Generator
-    "129": {
-      "class_type": "RandomNoise",
-      "inputs": {
-        "noise_seed": seed
-      }
-    },
-    // Scheduler (Configured for 8 steps rhythm consistency)
-    "124": {
-      "class_type": "BasicScheduler",
-      "inputs": {
-        "scheduler": "simple",
-        "steps": config.steps || 8,
-        "denoise": 1.0,
-        "model": ["134", 0]
-      }
-    },
-    // Sampler Advanced
-    "125": {
-      "class_type": "SamplerCustomAdvanced",
-      "inputs": {
-        "noise": ["129", 0],
-        "guider": ["126", 0],
-        "sampler": ["135", 0],
-        "sigmas": ["124", 0],
-        "latent_image": ["131", 1]
-      }
-    },
-    // Synced Video Container
-    "130": {
-      "class_type": "CreateVideo",
-      "inputs": {
-        "fps": 24,
-        "audio_fps": 8,
-        "images": ["122", 0],
-        "audio": ["121", 0]
-      }
-    },
-    // Save Video
-    "92": {
-      "class_type": "SaveVideo",
-      "inputs": {
-        "filename_prefix": "video/Music_Video_Studio",
-        "format": "auto",
-        "codec": "auto",
-        "video": ["130", 0]
-      }
-    }
-  };
-
-  // Optional First Frame for MV opening shot
-  if (config.mode === 'i2v' && config.inputImageFilename && config.inputImageFilename.trim() !== '' && config.inputImageFilename !== 'input.png') {
-    graph["140"] = {
-      "class_type": "LoadImage",
-      "inputs": {
-        "image": config.inputImageFilename
-      }
-    };
-    graph["131"]["inputs"]["first_frame"] = ["140", 0];
-  }
-
-  return graph;
+  return buildMiniMaxVideoGraph(config, {
+    filenamePrefix: 'video/Music_Video_Studio',
+    allowUncensoredLora: false,
+    isMusicVideo: true,
+  });
 }
 
 // -------------------------------------------------------------

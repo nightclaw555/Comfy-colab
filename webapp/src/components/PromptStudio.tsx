@@ -39,6 +39,9 @@ import {
   NormalImageEngine,
   NsfwImageEngine,
   QwenReferenceMode,
+  VideoQualityProfile,
+  VideoReferenceMode,
+  VideoR2vCheckpoint,
   SavedPromptEntry,
   LlmProviderMode,
 } from '../types';
@@ -282,6 +285,10 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [nsfwImageEngine, setNsfwImageEngine] = useState<NsfwImageEngine>('qwen21_uncensored');
   const [isNsfwImageTabOpen, setIsNsfwImageTabOpen] = useState(false);
   const [qwenRefMode, setQwenRefMode] = useState<QwenReferenceMode>('vision_ref');
+  const [videoQualityProfile, setVideoQualityProfile] =
+    useState<VideoQualityProfile>('natural_master');
+  const [videoRefMode, setVideoRefMode] = useState<VideoReferenceMode>('i2v_first_frame');
+  const [videoR2vCheckpoint, setVideoR2vCheckpoint] = useState<VideoR2vCheckpoint>('hybrid');
 
   const [positivePrompt, setPositivePrompt] = useState(IMAGE_4K_PRESETS[0].prompt);
   const [audioPrompt, setAudioPrompt] = useState(TIKTOK_PRESETS[0].audio);
@@ -313,6 +320,8 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [inputImageFilename, setInputImageFilename] = useState<string>('');
   const [inputImageSize, setInputImageSize] = useState<{ width: number; height: number } | null>(null);
+  const [lastFramePreview, setLastFramePreview] = useState<string | null>(null);
+  const [lastFrameFilename, setLastFrameFilename] = useState<string>('');
   const [imageSourceMode, setImageSourceMode] = useState<'file' | 'url'>('file');
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [isFetchingImage, setIsFetchingImage] = useState(false);
@@ -339,12 +348,13 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
         taskMode === 'nsfw_image';
       setTaskMode(isNsfwImg ? 'nsfw_motion' : 'tiktok');
       setMode('i2v');
-      setWidth(576);
-      setHeight(1024);
+      const useNatural = videoQualityProfile === 'natural_master';
+      setWidth(useNatural ? 704 : 576);
+      setHeight(useNatural ? 1248 : 1024);
       setAspectRatio('9:16');
-      setSteps(8);
-      setCfg(2.0);
-      setTurboLoraStrength(1.0);
+      setSteps(useNatural ? 24 : 8);
+      setCfg(1.0);
+      setTurboLoraStrength(useNatural ? 0 : 1.0);
       setImagePreview(incomingImageForVideo.url);
       setInputImageFilename(incomingImageForVideo.filename);
       if (incomingImageForVideo.promptText) {
@@ -448,51 +458,76 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       }
       setPositivePrompt(NSFW_IMAGE_PRESETS[0].prompt);
     } else if (newTask === 'tiktok') {
+      const useNatural = videoQualityProfile === 'natural_master';
       setMode(imagePreview ? 'i2v' : 't2v');
-      setWidth(576);
-      setHeight(1024);
+      setWidth(useNatural ? 704 : 576);
+      setHeight(useNatural ? 1248 : 1024);
       setAspectRatio('9:16');
-      setSteps(8);
-      setCfg(2.0);
-      setTurboLoraStrength(1.0);
+      setSteps(useNatural ? 24 : 8);
+      setCfg(1.0);
+      setTurboLoraStrength(useNatural ? 0 : 1.0);
       setPositivePrompt(TIKTOK_PRESETS[0].prompt);
       setAudioPrompt(TIKTOK_PRESETS[0].audio);
     } else if (newTask === 'nsfw_motion') {
+      const useNatural = videoQualityProfile === 'natural_master';
       setMode(imagePreview ? 'i2v' : 't2v');
-      setWidth(576);
-      setHeight(1024);
+      setWidth(useNatural ? 704 : 576);
+      setHeight(useNatural ? 1248 : 1024);
       setAspectRatio('9:16');
-      setSteps(8);
-      setCfg(2.0);
-      setTurboLoraStrength(0.9);
+      setSteps(useNatural ? 24 : 8);
+      setCfg(1.0);
+      setTurboLoraStrength(useNatural ? 0 : 0.9);
       setUncensoredLoraStrength(0.5);
       setPositivePrompt(NSFW_MOTION_PRESETS[0].prompt);
       setAudioPrompt(NSFW_MOTION_PRESETS[0].audio);
     } else if (newTask === 'music_video') {
+      const useNatural = videoQualityProfile === 'natural_master';
       setMode(imagePreview ? 'i2v' : 't2v');
-      setWidth(1024);
-      setHeight(576);
+      setWidth(useNatural ? 1248 : 1024);
+      setHeight(useNatural ? 704 : 576);
       setAspectRatio('16:9');
-      setSteps(8);
-      setCfg(2.0);
-      setTurboLoraStrength(1.0);
+      setSteps(useNatural ? 24 : 8);
+      setCfg(1.0);
+      setTurboLoraStrength(useNatural ? 0 : 1.0);
       setPositivePrompt(MUSIC_VIDEO_PRESETS[0].prompt);
       setAudioPrompt(MUSIC_VIDEO_PRESETS[0].audio);
     }
   };
 
+  const applyVideoResolution = (
+    ratio: '9:16' | '16:9' | '1:1',
+    profile: VideoQualityProfile
+  ) => {
+    const isNatural = profile === 'natural_master';
+    if (ratio === '9:16') {
+      setWidth(isNatural ? 704 : 576);
+      setHeight(isNatural ? 1248 : 1024);
+    } else if (ratio === '16:9') {
+      setWidth(isNatural ? 1248 : 1024);
+      setHeight(isNatural ? 704 : 576);
+    } else {
+      setWidth(isNatural ? 896 : 768);
+      setHeight(isNatural ? 896 : 768);
+    }
+  };
+
+  const handleSelectVideoQualityProfile = (profile: VideoQualityProfile) => {
+    setVideoQualityProfile(profile);
+    applyVideoResolution(aspectRatio, profile);
+    if (profile === 'natural_master') {
+      setSteps(24);
+      setCfg(1.0);
+      setTurboLoraStrength(0);
+    } else {
+      setSteps(8);
+      setCfg(1.0);
+      setTurboLoraStrength(taskMode === 'nsfw_motion' ? 0.9 : 1.0);
+    }
+  };
+
   const handleVideoAspectRatio = (ratio: '9:16' | '16:9' | '1:1') => {
     setAspectRatio(ratio);
-    if (ratio === '9:16') {
-      setWidth(576);
-      setHeight(1024);
-    } else if (ratio === '16:9') {
-      setWidth(1024);
-      setHeight(576);
-    } else {
-      setWidth(768);
-      setHeight(768);
-    }
+    applyVideoResolution(ratio, videoQualityProfile);
   };
 
   const detectImageSize = (src: string) => {
@@ -546,6 +581,17 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     } finally {
       setIsFetchingImage(false);
     }
+  };
+
+  const handleLastFrameUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLastFrameFilename(file.name);
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      setLastFramePreview(ev.target?.result as string);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -607,6 +653,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       normalImageEngine: taskMode === 'image_gen' ? normalImageEngine : undefined,
       nsfwImageEngine: taskMode === 'nsfw_image' ? nsfwImageEngine : undefined,
       qwenRefMode: isUsingQwenImage ? qwenRefMode : undefined,
+      videoQualityProfile: !isImageTask ? videoQualityProfile : undefined,
+      videoRefMode: !isImageTask ? videoRefMode : undefined,
+      videoR2vCheckpoint: !isImageTask ? videoR2vCheckpoint : undefined,
       generationStyle,
       positivePrompt: finalVisualPrompt,
       audioPrompt: isImageTask ? '' : finalAudioPrompt,
@@ -634,6 +683,10 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       inputImageFilename: inputImageFilename || undefined,
       inputImageWidth: inputImageSize?.width,
       inputImageHeight: inputImageSize?.height,
+      lastFrameImageBase64:
+        !isImageTask && videoRefMode === 'i2v_first_frame' ? lastFramePreview || undefined : undefined,
+      lastFrameImageFilename:
+        !isImageTask && videoRefMode === 'i2v_first_frame' ? lastFrameFilename || undefined : undefined,
       referenceVideoBase64: referenceVideoPreview || undefined,
       referenceVideoFilename: referenceVideoFilename || undefined,
       originalThaiPrompt,
@@ -1241,6 +1294,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               taskMode={taskMode}
               normalImageEngine={normalImageEngine}
               nsfwImageEngine={nsfwImageEngine}
+              videoRefMode={!isImageTask ? videoRefMode : undefined}
               positivePrompt={positivePrompt}
               audioPrompt={audioPrompt}
               negativePrompt={negativePrompt}
@@ -1269,6 +1323,22 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 </label>
 
                 <div className="flex items-center space-x-1.5">
+                  {!isImageTask && imagePreview && videoRefMode === 'r2v_character_ref' && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPositivePrompt((prev) =>
+                            prev.includes('<Picture 1>')
+                              ? prev
+                              : `Use <Picture 1> as the character reference. ${prev}`
+                          )
+                        }
+                        className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold"
+                      >
+                        + แทรก &lt;Picture 1&gt; (R2V)
+                      </button>
+                    )}
+
                   {isUsingMiniMaxImage && mode === 'i2i' && (
                       <button
                         type="button"
@@ -1338,6 +1408,8 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       ? 'รูปอ้างอิงตัวละคร / ต้นแบบ (Qwen 2.1 Reference / <image1>)'
                       : isImageTask
                       ? 'รูปอ้างอิงสำหรับแก้ไขภาพ (MiniMax I2I / <Picture 1>)'
+                      : videoRefMode === 'r2v_character_ref'
+                      ? 'รูปตัวละครอ้างอิง (R2V Character Ref / <Picture 1>)'
                       : 'รูปภาพต้นแบบสำหรับขยับเป็นวิดีโอ (First Frame)'}
                   </span>
                 </span>
@@ -1380,7 +1452,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                         <div className="text-[11px] text-gray-400">
                           {isImageTask
                             ? 'พร้อมใช้เป็นรูปอ้างอิง / แก้ไขภาพ (Image-to-Image)'
-                            : 'พร้อมใช้เป็นเฟรมแรกของวิดีโอ (Image-to-Video)'}
+                            : videoRefMode === 'r2v_character_ref'
+                            ? 'พร้อมใช้เป็น Character Ref (R2V — ไม่ตรึงเฟรมแรก ตัวละครขยับอิสระ)'
+                            : 'พร้อมใช้เป็นเฟรมแรกของวิดีโอ (I2V First-Frame)'}
                         </div>
                       </div>
                     </div>
@@ -1390,6 +1464,8 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                         setImagePreview(null);
                         setInputImageFilename('');
                         setInputImageSize(null);
+                        setLastFramePreview(null);
+                        setLastFrameFilename('');
                         setMode(isImageTask ? 't2i' : 't2v');
                       }}
                       className="p-1.5 rounded-lg bg-studio-900 hover:bg-rose-600/20 text-gray-400 hover:text-rose-400"
@@ -1397,6 +1473,106 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       <X className="w-4 h-4" />
                     </button>
                   </div>
+
+                  {!isImageTask && (
+                    <div className="bg-studio-950/90 border border-emerald-500/30 rounded-xl p-2.5 space-y-2">
+                      <div className="text-[11px] font-semibold text-emerald-300">
+                        โหมดการใช้รูปในวิดีโอ MiniMax-H3 (วิธีปลดล็อกให้ขยับทั้งตัว):
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setVideoRefMode('i2v_first_frame')}
+                          className={`p-2 rounded-lg border text-left text-[11px] transition ${
+                            videoRefMode === 'i2v_first_frame'
+                              ? 'bg-indigo-500/20 border-indigo-400 text-white'
+                              : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                          }`}
+                        >
+                          <div className="font-bold">🎞️ ยึดเป็นเฟรมแรก (I2V / FL2VA)</div>
+                          <div className="text-[10px] opacity-80 mt-0.5">
+                            เริ่มต่อจากภาพนี้เป๊ะ 100% + ใส่เฟรมสุดท้าย (Last Frame) ล็อกปลายทางได้
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setVideoRefMode('r2v_character_ref')}
+                          className={`p-2 rounded-lg border text-left text-[11px] transition ${
+                            videoRefMode === 'r2v_character_ref'
+                              ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                              : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                          }`}
+                        >
+                          <div className="font-bold">🧍 อ้างอิงตัวละคร ขยับอิสระ (R2V)</div>
+                          <div className="text-[10px] opacity-80 mt-0.5">
+                            ใช้ &lt;Picture 1&gt; คงหน้า/หุ่น/ชุด แต่ไม่ตรึงเฟรม 0 แก้ปัญหาตัวแข็งขยับแค่แขน!
+                          </div>
+                        </button>
+                      </div>
+
+                      {videoRefMode === 'r2v_character_ref' && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-studio-800/80 text-[11px]">
+                          <span className="text-gray-400">โมเดล R2V:</span>
+                          <select
+                            value={videoR2vCheckpoint}
+                            onChange={(e) =>
+                              setVideoR2vCheckpoint(e.target.value as VideoR2vCheckpoint)
+                            }
+                            className="bg-studio-900 border border-studio-700 rounded-lg px-2 py-1 text-[11px] text-emerald-200 focus:outline-none"
+                          >
+                            <option value="hybrid">
+                              Hybrid FL2VA+REF2VA (พร้อมใช้ทันทีบน Colab เดิม)
+                            </option>
+                            <option value="pure_ref2va">
+                              Official Pure REF2VA (สี/Motion ธรรมชาติสุด — ต้องอัปเดต Colab)
+                            </option>
+                          </select>
+                        </div>
+                      )}
+
+                      {videoRefMode === 'i2v_first_frame' && (
+                        <div className="pt-1.5 border-t border-studio-800/80 space-y-1.5">
+                          <div className="text-[11px] text-indigo-300 font-semibold">
+                            🎯 เฟรมสุดท้าย (Last Frame - ตัวเลือกเสริม FL2VA ล็อกท่าปลายทาง):
+                          </div>
+                          {lastFramePreview ? (
+                            <div className="flex items-center justify-between bg-studio-900 p-2 rounded-lg border border-indigo-500/40">
+                              <div className="flex items-center space-x-2 min-w-0">
+                                <img
+                                  src={lastFramePreview}
+                                  alt="Last Frame"
+                                  className="w-9 h-9 rounded object-cover border border-studio-700"
+                                />
+                                <span className="text-[11px] text-indigo-200 truncate">
+                                  ✓ Last Frame: {lastFrameFilename}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLastFramePreview(null);
+                                  setLastFrameFilename('');
+                                }}
+                                className="text-[11px] text-rose-400 hover:underline ml-2"
+                              >
+                                ลบออก
+                              </button>
+                            </div>
+                          ) : (
+                            <label className="block border border-dashed border-studio-700 hover:border-indigo-400 rounded-lg p-2 text-center cursor-pointer bg-studio-900/60 text-[11px] text-gray-300">
+                              ➕ คลิกแนบรูปเฟรมสุดท้าย (Last Frame) เพื่อล็อกไม่ให้รูปร่างไหลช่วงท้ายคลิป
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={handleLastFrameUpload}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {isUsingQwenImage && (
                     <div
@@ -1975,6 +2151,54 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
+                {/* Video Quality & Motion Naturalism Profile Picker */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-emerald-300">
+                    ✨ โปรไฟล์คุณภาพและการเคลื่อนไหว (MiniMax-H3):
+                  </label>
+                  <div className="space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectVideoQualityProfile('natural_master')}
+                      className={`w-full p-2.5 rounded-xl border text-left transition ${
+                        videoQualityProfile === 'natural_master'
+                          ? 'bg-emerald-500/15 border-emerald-400 text-white shadow'
+                          : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                      }`}
+                    >
+                      <div className="text-xs font-bold flex items-center justify-between gap-2">
+                        <span>🎬 Natural Master (Base 24 Steps · ปิด Turbo)</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500 text-black font-bold shrink-0">
+                          เนียนสุด
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-gray-400 mt-0.5 leading-relaxed">
+                        ใช้ res_multistep 24 Steps + 720p ({aspectRatio === '9:16' ? '704×1248' : aspectRatio === '16:9' ? '1248×704' : '896×896'}) สีธรรมดาเป็นธรรมชาติ และปลดล็อกฟิสิกส์การขยับทุกส่วนของร่างกาย
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSelectVideoQualityProfile('turbo_fast')}
+                      className={`w-full p-2.5 rounded-xl border text-left transition ${
+                        videoQualityProfile === 'turbo_fast'
+                          ? 'bg-indigo-500/20 border-indigo-400 text-white shadow'
+                          : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                      }`}
+                    >
+                      <div className="text-xs font-bold flex items-center justify-between gap-2">
+                        <span>⚡ Fast Preview (Turbo LoRA 8 Steps)</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-500/30 text-indigo-200 shrink-0">
+                          เรนเดอร์ไว
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-gray-400 mt-0.5 leading-relaxed">
+                        เรนเดอร์เร็ว ~30 วิ เหมาะสำหรับเทสต์มุมกล้อง/จังหวะก่อนสลับไปเรนเดอร์จริง
+                      </div>
+                    </button>
+                  </div>
+                </div>
+
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-gray-200">
                     📐 สัดส่วนวิดีโอ (Aspect Ratio):
@@ -2168,6 +2392,40 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       className="w-16 bg-studio-950 border border-studio-700 rounded px-2 py-1 text-right text-white"
                     />
                   </div>
+                  {!isImageTask && (
+                    <>
+                      <div className="flex items-center justify-between">
+                        <span className="text-gray-400">Turbo LoRA (0 = Natural Base):</span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={1.2}
+                          step={0.1}
+                          value={turboLoraStrength}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            setTurboLoraStrength(v);
+                            setVideoQualityProfile(v <= 0 ? 'natural_master' : 'turbo_fast');
+                          }}
+                          className="w-16 bg-studio-950 border border-studio-700 rounded px-2 py-1 text-right text-white"
+                        />
+                      </div>
+                      {taskMode === 'nsfw_motion' && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-gray-400">MysticXXX LoRA (0 = สี/ผิวธรรมชาติสุด):</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={1.0}
+                            step={0.1}
+                            value={uncensoredLoraStrength}
+                            onChange={(e) => setUncensoredLoraStrength(Number(e.target.value))}
+                            className="w-16 bg-studio-950 border border-studio-700 rounded px-2 py-1 text-right text-white"
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                   {isUsingQwenImage && (
                     <>
                       <div className="flex items-center justify-between">

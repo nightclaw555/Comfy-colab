@@ -24,6 +24,7 @@ import {
   PromptPlusStyle,
   SavedPromptEntry,
   TaskMode,
+  VideoReferenceMode,
 } from '../types';
 import {
   buildExpandMessages,
@@ -46,6 +47,7 @@ interface PromptPlusPanelProps {
   taskMode: TaskMode;
   normalImageEngine?: NormalImageEngine;
   nsfwImageEngine: NsfwImageEngine;
+  videoRefMode?: VideoReferenceMode;
   positivePrompt: string;
   audioPrompt: string;
   negativePrompt: string;
@@ -74,6 +76,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
   taskMode,
   normalImageEngine,
   nsfwImageEngine,
+  videoRefMode,
   positivePrompt,
   audioPrompt,
   negativePrompt,
@@ -111,7 +114,22 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
   const [justSaved, setJustSaved] = useState(false);
 
   useEffect(() => {
-    setStyle((prev) => (prev === 'manga_comic' ? prev : defaultStyleForTask(taskMode)));
+    setStyle((prev) => {
+      if (prev === 'manga_comic') return prev;
+      if (
+        prev === 'candid_natural_video' &&
+        (taskMode === 'tiktok' || taskMode === 'nsfw_motion' || taskMode === 'music_video')
+      ) {
+        return prev;
+      }
+      if (
+        prev === 'candid_natural_photo' &&
+        (taskMode === 'image_gen' || taskMode === 'nsfw_image')
+      ) {
+        return prev;
+      }
+      return defaultStyleForTask(taskMode);
+    });
     if (taskMode === 'nsfw_image' || taskMode === 'nsfw_motion') {
       setIntensity((prev) => (prev === 'sfw' ? 'explicit' : prev));
     }
@@ -146,6 +164,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
         taskMode,
         normalImageEngine,
         nsfwImageEngine,
+        videoRefMode,
         hasReferenceImage: Boolean(imagePreview),
         referenceImageBase64: visionImage,
         useVision: Boolean(visionImage),
@@ -159,7 +178,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
           apiKey: llmApiKey,
           temperature: 0.72,
           top_p: 0.85,
-          max_tokens: 1400,
+          max_tokens: 1850,
           reasoning_effort: 'off',
         },
         (partial) => setStreamPreview(partial)
@@ -209,7 +228,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
           model: llmModel,
           apiKey: llmApiKey,
           temperature: action === 'reroll' ? 0.85 : 0.65,
-          max_tokens: 1400,
+          max_tokens: 1850,
           reasoning_effort: 'off',
         },
         (partial) => setStreamPreview(partial)
@@ -369,16 +388,26 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
       <div className="flex flex-wrap gap-1.5">
         {(
           [
+            { id: 'candid_natural_video', label: '📱 วิดีโอธรรมชาติ (ขยับทั้งตัว)' },
+            { id: 'candid_natural_photo', label: '📷 ภาพธรรมชาติ (Keyframe)' },
+            { id: 'cinematic_video', label: '🎬 วิดีโอ Cinematic' },
             { id: 'nsfw_photo', label: '🔞 NSFW สมจริง' },
             { id: 'manga_comic', label: '📖 มังงะ / คอมิกส์' },
-            { id: 'cinematic_video', label: '🎬 วิดีโอ + เสียง' },
             { id: 'image_4k', label: '💎 ภาพนิ่ง 4K' },
           ] as const
         ).map((item) => (
           <button
             key={item.id}
             type="button"
-            onClick={() => setStyle(item.id)}
+            onClick={() => {
+              setStyle(item.id);
+              if (
+                (item.id === 'candid_natural_video' || item.id === 'candid_natural_photo') &&
+                lighting === 'auto'
+              ) {
+                setLighting('everyday_indoor');
+              }
+            }}
             className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${
               style === item.id
                 ? 'bg-fuchsia-600/30 border-fuchsia-400 text-white shadow-sm'
@@ -426,6 +455,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
             className="bg-transparent text-gray-100 font-semibold focus:outline-none"
           >
             <option value="auto" className="bg-studio-900">ให้ AI เลือก</option>
+            <option value="everyday_indoor" className="bg-studio-900">แสงในห้องธรรมดา (สีไม่ติด AI)</option>
             <option value="natural" className="bg-studio-900">แสงธรรมชาติ</option>
             <option value="golden_hour" className="bg-studio-900">Golden Hour</option>
             <option value="neon_night" className="bg-studio-900">กลางคืน / นีออน</option>
