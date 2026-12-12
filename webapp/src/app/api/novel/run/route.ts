@@ -22,7 +22,7 @@ const globalForNovel = globalThis as unknown as { __novelJobs?: Map<string, Nove
 const jobs: Map<string, NovelJob> = globalForNovel.__novelJobs || new Map<string, NovelJob>();
 globalForNovel.__novelJobs = jobs;
 
-const VALID_STAGES = new Set(['parse', 'analyze', 'storyboard', 'gen-refs', 'vision-sync', 'gen-panels']);
+const VALID_STAGES = new Set(['parse', 'analyze', 'storyboard', 'gen-refs', 'vision-sync', 'gen-panels', 'vision-qa']);
 
 export async function POST(req: NextRequest) {
   try {

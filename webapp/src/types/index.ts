@@ -206,6 +206,7 @@ export interface NovelCharacter {
   wardrobe_variants: NovelCharacterWardrobe[];
   voice_profile_hint?: string;
   ref_image_rel: string;
+  skip_ref?: boolean;
 }
 
 export interface NovelLocation {
@@ -257,6 +258,11 @@ export interface NovelShot {
   panel_image_rel: string;
   panel_status: 'pending' | 'completed' | 'failed';
   panel_engine_used?: string | null;
+  qa_status?: 'pass' | 'warn' | 'fail' | null;
+  qa_score?: number | null;
+  qa_issues_th?: string[];
+  qa_fix_suggestion?: string;
+  qa_checked_at?: string | null;
   video_status: 'pending' | 'completed' | 'failed';
   video_rel?: string | null;
 }

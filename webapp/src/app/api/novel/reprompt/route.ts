@@ -12,10 +12,12 @@ import { stripThinkingAndExtractJson } from '../../../../lib/promptPlus';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 240;
 
-function inferGenderLabel(visualAnchor: string, descriptionTh: string): 'male' | 'female' | 'person' {
+function inferGenderLabel(visualAnchor: string, descriptionTh: string): 'boy' | 'girl' | 'male' | 'female' | 'person' {
   const txt = `${visualAnchor || ''} ${descriptionTh || ''}`.toLowerCase();
-  if (/\b(?:female|woman|girl|mother|lady)\b|หญิง|สาว|แม่|ผู้หญิง/.test(txt)) return 'female';
-  if (/\b(?:male|man|boy|husband|fisherman)\b|ชาย|หนุ่ม|พ่อ|ผู้ชาย/.test(txt)) return 'male';
+  if (/\b(?:boy|teenage\s+boy|young\s+boy|schoolboy)\b|เด็กชาย|เด็กผู้ชาย|ลูกชายวัย\s*1[0-7]/.test(txt)) return 'boy';
+  if (/\b(?:girl|teenage\s+girl|young\s+girl|schoolgirl)\b|เด็กหญิง|เด็กผู้หญิง|ลูกสาววัย\s*1[0-7]/.test(txt)) return 'girl';
+  if (/\b(?:female|woman|mother|lady)\b|หญิง|สาว|แม่|ผู้หญิง/.test(txt)) return 'female';
+  if (/\b(?:male|man|husband|fisherman)\b|ชาย|หนุ่ม|พ่อ|ผู้ชาย/.test(txt)) return 'male';
   return 'person';
 }
 
@@ -136,14 +138,19 @@ export async function POST(req: NextRequest) {
         const matchedW =
           variants.find((w) => String(w?.id || '').toLowerCase() === selectedWid.toLowerCase()) || variants[0];
         const isNude = /\b(?:nude|naked|undressed|unclothed|topless)\b/i.test(selectedWid);
+        const isPartial = /\bpartial\b/i.test(selectedWid);
         return {
           id: c.id,
           name: c.name,
+          role: c.role || 'supporting',
+          ref_mode: c.skip_ref ? 'text_only_extra' : 'ref_locked',
           gender,
           visual_anchor_en: c.visual_anchor_en || '',
           selected_wardrobe_id: selectedWid || matchedW?.id || 'outfit_default',
           assigned_outfit_en: isNude
             ? 'FULLY NUDE / UNCLOTHED (no clothing)'
+            : isPartial
+            ? `PARTIALLY UNDRESSED keeping original garment (${matchedW?.outfit_en || c.default_outfit_en || 'scene outfit'}) — describe exact lifted/opened/lowered garment state faithfully`
             : matchedW?.outfit_en || c.default_outfit_en || 'casual attire',
           available_wardrobes: variants.map((w) => ({
             id: w.id,
@@ -175,29 +182,39 @@ export async function POST(req: NextRequest) {
     const mangaSubStyle = String(projMeta.manga_sub_style || bible.manga_sub_style || 'webtoon_color');
     const intensity = String(projMeta.intensity || 'sfw');
     const styleDir = String(bible.visual_style_prompt || getStyleDirective(visualStyle, mangaSubStyle));
+    const isGroup = activeCharIds.length >= 4;
     const isMulti = activeCharIds.length >= 2;
-    const targetWordRange = isMulti ? '140-210 words' : '110-185 words';
+    const targetWordRange = isGroup ? '150-220 words' : isMulti ? '115-175 words' : '95-155 words';
 
     const systemPrompt = [
-      'You are an elite Film Storyboard Visual Prompt Architect & Continuity Fixer.',
+      'You are an elite Film Storyboard Visual Prompt Architect & 3D Camera Continuity Fixer.',
       personaText ? `Director Persona Guidance:\n${personaText}` : '',
-      'Your task is to REWRITE and FIX a single storyboard shot prompt (`keyframe_prompt_en`, plus updated `negative_prompt_en`, `motion_prompt_en`, `shot_type`, `camera_angle`, and `wardrobe_map` if needed) so image generation (Qwen-Image 2.1 / MiniMax-H3 / FLUX) renders the exact intended scene accurately with ZERO outfit bleed, ZERO gender-clothing mix-ups, and ZERO anatomy distortion.',
+      'Your task is to REWRITE and FIX a single storyboard shot prompt (`keyframe_prompt_en`, plus updated `negative_prompt_en`, `motion_prompt_en`, `shot_type`, `camera_angle`, and `wardrobe_map` if needed) so image generation (Qwen-Image 2.1 / MiniMax-H3 / FLUX) renders the exact intended scene accurately with ZERO cloned heads/people, ZERO impossible 3D camera geometry, ZERO outfit bleed, and ZERO anatomy distortion.',
       'CRITICAL RULES:',
       '1. USER CORRECTION HAS HIGHEST PRIORITY: If the user gave a specific fix instruction (in Thai or English), obey it 100% and eliminate the problem they described.',
-      `2. TARGET LENGTH & DETAIL: Write \`keyframe_prompt_en\` in vivid photographic English of ${targetWordRange}.`,
-      '3. INLINE `[char_id]` TAGS & STRICT CHARACTER/GENDER/OUTFIT ISOLATION (SUPER IMPORTANT):',
-      '   - Tag EVERY character present with their exact `[char_id]` (e.g. `[char_444e20]`). NEVER write `<image1>` or `<Picture 1>` yourself.',
-      '   - Write EACH character in their OWN clearly separated sentence or clause stating: `[char_id]` -> explicit gender (`man` / `woman`) -> exact frame placement -> exact outfit from their own `assigned_outfit_en` -> stance/pose -> expression/gaze.',
-      '   - NEVER mix or bleed clothing between characters! Male characters MUST wear strictly masculine clothing (e.g. swim trunks/shorts/shirt/trousers — NEVER bikinis, bras, skirts, or women\'s swimwear). Keep male and female clothing descriptions strictly isolated inside their respective character sentences.',
-      '4. SPATIAL BLOCKING, STANCE, LIMBS & PROPORTIONS:',
-      '   - State exact frame placement & depth for every character (foreground left, midground right, distance apart).',
-      '   - State grounded standing/sitting/leaning/lying posture and how feet/hips contact the ground or furniture.',
-      '   - State exact placement of BOTH arms, hands, and legs for every character so limbs stay separated and natural.',
-      '   - Explicitly state accurate relative heights and natural head-to-body proportions matching perspective depth.',
-      '5. NATURAL ANATOMY — NO BUST/CURVE AMPLIFICATION: NEVER use exaggerated hype words (`voluptuous`, `large breasts`, `large bust`, `prominent breasts`, `huge`, `massive`, `busty`, `oversized`). Describe natural realistic body proportions matching the character reference.',
-      '6. CANDID ACTING: Characters must NEVER look at the camera; specify exact natural gaze targets.',
-      `7. Visual Style: ${styleDir}`,
-      `8. Content Tone: ${getIntensityDirective(intensity)}`,
+      `2. TARGET LENGTH & SINGLE FROZEN MOMENT: Write \`keyframe_prompt_en\` in crisp photographic English of ${targetWordRange} with ZERO Thai text. Depict ONE single frozen physical instant (never chain 3-4 sequential actions into one still frame).`,
+      '3. STRICT 3D CAMERA LINE-OF-SIGHT & OCCLUSION PHYSICS (CRITICAL):',
+      '   - OCCLUDED / REAR-VIEW / BURIED FACES: If a character is seen from behind, in Over-the-Shoulder foreground, or has their face buried against someone\'s chest/shoulder, NEVER describe their eyes, facial expression, mouth, or gaze! Describe ONLY the back of their head, hair, neck, shoulders, and clothing — describing an occluded face causes image models to clone a second head or twist necks backwards.',
+      '   - PHONES, SCREENS, BOOKS & PHOTO FRAMES (ONE SIDE ONLY): A single camera CANNOT see both the holder\'s face from the front AND the contents of the screen/page/photo they are looking at! Choose ONE: (a) Front reaction shot showing their face + ONLY the plain solid matte dark back casing/backing facing the camera (zero image on the back; NEVER describe what is displayed on screen/photo); OR (b) Over-the-Shoulder (OTS) / POV insert from behind showing the front screen/photo facing the camera naturally (holder\'s face hidden or blurred profile only).',
+      '   - VEHICLES (CARS / TAXIS / VANS — SAFE CINEMA ANGLES ONLY): All standard car seats face FORWARD in the same direction! NEVER place a driver seen from behind holding the steering wheel AND a back-seat passenger seen from the front; NEVER put a rearview mirror behind a back-seat passenger; NEVER describe the driver BOTH in a rearview mirror reflection AND in their seat; NEVER shoot from inside the back seat outward through an open rear door. Use ONLY: (a) Front dashboard/windshield looking straight back into cabin (front row in foreground facing forward, rear row cleanly behind facing the SAME forward direction), OR (b) Tight chest-up side-window profile / exterior shot from outside the car.',
+      '4. ONE `[char_id]` PER CHARACTER & STRICT GENDER/OUTFIT ISOLATION:',
+      '   - Tag EVERY visible character with their exact `[char_id]` ONCE at introduction (NEVER repeat `[char_id]` twice and NEVER write `<image1>` or `<Picture 1>` yourself). NEVER refer to the same character using an untagged generic noun (`her son`, `the boy`, `the woman`) BEFORE introducing their `[char_id]`, or the model will spawn a duplicate person!',
+      '   - Write EACH character in their OWN clearly separated sentence stating: `[char_id]` -> exact age/gender (`man`/`woman`/`boy`/`girl`) -> exact frame placement -> exact outfit from `assigned_outfit_en` -> grounded pose -> ONLY visible facial/head details.',
+      '   - Keep male and female clothing descriptions strictly isolated inside their respective character sentences.',
+      '   - PARTIAL UNDRESSING vs FULL NUDITY & ANATOMICAL GARMENT PLACEMENT: If the story says a skirt/dress is lifted up or a shirt stays on while pants are pulled down/off, use `wardrobe_map[char_id] = "partial"` and keep the exact original outfit color/fabric with the specific lifted/lowered state (NEVER force completely naked when clothes stay partially on, NEVER leave a man\'s pants pulled up during sexual penetration, and NEVER place skirts/underwear on elbows or arms — lower garments only rest at waist/hips/thighs/knees/ankles/floor!).',
+      '5. SPATIAL BLOCKING, STANCE, LIMBS & PROPORTIONS:',
+      '   - State exact frame placement & depth for every character (far left, center-left, center-right, far right, foreground, midground, background, and distance apart).',
+      isGroup
+        ? '   - GROUP SCENE (4+ CHARACTERS): Use wider framing (Wide Shot / Medium Wide / Ensemble) and lay out every character clearly left-to-right and foreground-to-background with clean spacing so no faces merge or overlap. Place `ref_locked` main characters in clearer focus and `text_only_extra` supporting characters naturally in their scene positions.'
+        : '',
+      '   - SEATED AT TABLES / DESKS / COUNTERS (LOWER-BODY OCCLUSION): Whenever a character sits behind a solid table, desk, or counter, NEVER describe their shoes, heels, pumps, sneakers, socks, or lower legs — describing hidden footwear forces the image model to clip/embed the character through the table or pull their legs out sideways.',
+      '   - ZERO OFF-FRAME / UNSEEN HANDS: NEVER write "unseen hands from off-frame" or "off-frame arms gripping" in a Medium or Wide shot! Anyone holding, escorting, or supporting a character MUST be visibly placed inside the frame with their full body, left/right position, outfit, and arms connected to their own shoulders.',
+      '   - SLEEPING / UNCONSCIOUS EYE-STATE LOCK & HAIRSTYLE CONTINUITY: If the story beat says a character is asleep, unconscious, or has eyes closed (หลับ/สลบ/หลับตา), ALWAYS explicitly write "eyes completely closed" so open-eyed reference portraits never open their eyes! Keep each character\'s exact hairstyle & hair color identical to their reference/previous shot (avoid writing "reddish-brown eyes" which bleeds red dye onto black hair). For crowd scenes, space background bodies cleanly apart in soft focus so limbs never tangle.',
+      '   - Explicitly state accurate relative heights and natural proportions matching perspective depth.',
+      '6. NATURAL ANATOMY — NO BUST/CURVE AMPLIFICATION: NEVER use exaggerated hype words (`voluptuous`, `large breasts`, `large bust`, `prominent breasts`, `huge`, `massive`, `busty`, `oversized`). Describe natural realistic body proportions matching the character reference.',
+      '7. CANDID ACTING: Characters must NEVER look directly into the camera lens; specify natural gaze targets.',
+      `8. Visual Style: ${styleDir}`,
+      `9. Content Tone: ${getIntensityDirective(intensity)}`,
       'Return ONLY valid JSON (no markdown fences, no commentary) matching:',
       '{',
       '  "keyframe_prompt_en": "Rewritten detailed English still-frame prompt",',
@@ -263,7 +280,7 @@ export async function POST(req: NextRequest) {
       ],
       temperature: effectiveTemp,
       top_p: 0.88,
-      max_tokens: 1800,
+      max_tokens: isGroup ? 2200 : 1800,
       stream: false,
     };
     if (!isOpenRouter || llmPayload.model.includes('thinking')) {

@@ -115,7 +115,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [shotsPerChapter, setShotsPerChapter] = useState<number>(6);
   const [forceStoryboard, setForceStoryboard] = useState(false);
   const [maxPanelsInput, setMaxPanelsInput] = useState('');
-  const [useLocationRef, setUseLocationRef] = useState(false);
+  const [useLocationRef, setUseLocationRef] = useState(true);
   const [autoDisconnect, setAutoDisconnect] = useState(false);
   const [forcePanels, setForcePanels] = useState(false);
   const [expandedShotIds, setExpandedShotIds] = useState<Record<number, boolean>>({});
@@ -152,6 +152,8 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         return 'ซิงก์ลักษณะตัวละคร (Vision)';
       case 'gen-panels':
         return 'เจนภาพ Storyboard';
+      case 'vision-qa':
+        return 'ตรวจคุณภาพภาพ (Vision QA)';
       default:
         return stage.toUpperCase();
     }
@@ -1744,6 +1746,18 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                 </span>
                                 <button
                                   type="button"
+                                  onClick={() => updateChar({ skip_ref: !char.skip_ref })}
+                                  title="โหมดตัวประกอบ: ไม่ต้องเจน/ส่งภาพ Ref หน้าในฉาก (ใช้คำบรรยาย Text แทน) ช่วยประหยัดสล็อต Ref ให้ตัวหลัก"
+                                  className={`text-[10px] px-2 py-0.5 rounded border transition ${
+                                    char.skip_ref
+                                      ? 'bg-cyan-600/25 border-cyan-400/70 text-cyan-200 font-semibold'
+                                      : 'bg-studio-900 border-studio-700 text-gray-400 hover:text-cyan-200'
+                                  }`}
+                                >
+                                  {char.skip_ref ? '🎭 ตัวประกอบ (Text-only)' : '🎭 ตัวประกอบ'}
+                                </button>
+                                <button
+                                  type="button"
                                   onClick={() => {
                                     const next = characters.filter((_, i) => i !== idx);
                                     setDraftBible({ ...draftBible, characters: next });
@@ -2193,6 +2207,22 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                     <button
                       type="button"
                       onClick={() =>
+                        startNovelJob('vision-qa', {
+                          chapter: sbChapterFilter === 'all' ? '' : sbChapterFilter,
+                          force: forcePanels,
+                        })
+                      }
+                      disabled={activeJob?.status === 'running' || shots.length === 0}
+                      title="ให้ Qwen4 Vision สแกนตรวจหาหัว/แขนขาเกิน, โครงสร้างรถ/มือถือผิดฟิสิกส์ หรือไม่ตรงเนื้อเรื่อง"
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-semibold flex items-center space-x-1"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      <span>ตรวจภาพ QA</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
                         startNovelJob('gen-panels', {
                           chapter: sbChapterFilter === 'all' ? '' : sbChapterFilter,
                           maxPanels: maxPanelsInput ? Number(maxPanelsInput) : undefined,
@@ -2234,16 +2264,37 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                       }));
                     };
 
+                    const MAX_SHOT_CHARACTERS = 8;
+                    const MAX_CHARACTER_REFS = 6;
+
                     const toggleCharacter = (cid: string) => {
                       const currentIds = shot.character_ids || [];
                       if (currentIds.includes(cid)) {
                         updateDraft({ character_ids: currentIds.filter((x) => x !== cid) });
-                      } else if (currentIds.length < 3) {
+                      } else if (currentIds.length < MAX_SHOT_CHARACTERS) {
                         updateDraft({ character_ids: [...currentIds, cid] });
                       } else {
                         updateDraft({ character_ids: [...currentIds.slice(1), cid] });
                       }
                     };
+
+                    // Precompute which active characters get image Ref slots (Ref1..Ref6) vs Text-only (extra/no-ref/>6)
+                    const refSlotByCharId: Record<string, number> = {};
+                    let assignedRefCount = 0;
+                    for (const cid of (shot.character_ids || []).slice(0, MAX_SHOT_CHARACTERS)) {
+                      const cObj = characters.find((x) => x.id === cid);
+                      if (!cObj || cObj.skip_ref || assignedRefCount >= MAX_CHARACTER_REFS) continue;
+                      const selWid = (shot.wardrobe_map || {})[cid] || '';
+                      const isNudeW = /nude|naked|undressed/i.test(selWid);
+                      const wFn = !isNudeW && selWid ? `${cid}__${selWid}.png` : '';
+                      const hasAnyRef = Boolean(
+                        (wFn && currentProject.files.refs[wFn]) || currentProject.files.refs[`${cid}.png`]
+                      );
+                      if (hasAnyRef) {
+                        assignedRefCount += 1;
+                        refSlotByCharId[cid] = assignedRefCount;
+                      }
+                    }
 
                     return (
                       <div
@@ -2352,10 +2403,14 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                         {characters.length > 0 && (
                           <div className="space-y-1.5">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[10px] text-gray-400">ล็อกตัวละคร (สูงสุด 3):</span>
+                              <span className="text-[10px] text-gray-400">
+                                ตัวละครในฉาก (สูงสุด 8 • ล็อกภาพ Ref สูงสุด 6):
+                              </span>
                               {characters.map((c) => {
                                 const idxInShot = (shot.character_ids || []).indexOf(c.id);
                                 const active = idxInShot >= 0;
+                                const refSlot = refSlotByCharId[c.id];
+                                const isTextOnly = active && !refSlot;
                                 const selectedWid = (shot.wardrobe_map || {})[c.id] || '';
                                 const isNudeW = /nude|naked|undressed/i.test(selectedWid);
                                 const wFname = !isNudeW && selectedWid ? `${c.id}__${selectedWid}.png` : '';
@@ -2369,13 +2424,24 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                     key={c.id}
                                     type="button"
                                     onClick={() => toggleCharacter(c.id)}
+                                    title={
+                                      isTextOnly
+                                        ? c.skip_ref
+                                          ? 'ตัวประกอบ (Text-only): บรรยายด้วยข้อความใน Prompt โดยไม่ใช้สล็อตภาพ Ref'
+                                          : 'Text-only: ยังไม่มีภาพ Ref หรือเกิน 6 ภาพ Ref แรก (จะบรรยายด้วยข้อความใน Prompt แทน)'
+                                        : refSlot
+                                        ? `ส่งภาพ Ref เป็น <image${refSlot}> / <Picture ${refSlot}>`
+                                        : 'คลิกเพื่อเพิ่มตัวละครเข้าฉากนี้'
+                                    }
                                     className={`px-2 py-0.5 rounded-full text-[10px] border flex items-center space-x-1 transition ${
-                                      active
+                                      refSlot
                                         ? 'bg-fuchsia-600/30 border-fuchsia-400 text-white font-semibold'
+                                        : isTextOnly
+                                        ? 'bg-cyan-600/25 border-cyan-400/70 text-cyan-100 font-semibold'
                                         : 'bg-studio-900 border-studio-700 text-gray-400 hover:text-gray-200'
                                     }`}
                                   >
-                                    {refMeta && (
+                                    {refMeta && !c.skip_ref && (
                                       <img
                                         src={mediaUrl(thumbRel, refMeta.mtimeMs)}
                                         alt=""
@@ -2383,7 +2449,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                       />
                                     )}
                                     <span>
-                                      {active ? `Ref${idxInShot + 1}: ` : ''}
+                                      {refSlot ? `Ref${refSlot}: ` : isTextOnly ? 'Text: ' : ''}
                                       {c.name}
                                     </span>
                                   </button>
@@ -2395,7 +2461,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                             {(shot.character_ids || []).length > 0 && (
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-[10px] text-fuchsia-300/90">👗 ชุดในช็อตนี้:</span>
-                                {(shot.character_ids || []).slice(0, 3).map((cid) => {
+                                {(shot.character_ids || []).slice(0, MAX_SHOT_CHARACTERS).map((cid) => {
                                   const cObj = characters.find((x) => x.id === cid);
                                   if (!cObj) return null;
                                   const variants = cObj.wardrobe_variants || [];
@@ -2532,6 +2598,50 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           </div>
                         )}
 
+                        {/* Vision QA Result Banner */}
+                        {shot.qa_status && (
+                          <div
+                            className={`rounded-xl px-2.5 py-2 text-[11px] border flex flex-col gap-1 ${
+                              shot.qa_status === 'pass'
+                                ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200'
+                                : shot.qa_status === 'warn'
+                                ? 'bg-amber-950/35 border-amber-500/40 text-amber-200'
+                                : 'bg-rose-950/40 border-rose-500/45 text-rose-200'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold">
+                                {shot.qa_status === 'pass'
+                                  ? `✅ Vision QA ผ่าน (${shot.qa_score ?? 9}/10)`
+                                  : shot.qa_status === 'warn'
+                                  ? `⚠️ Vision QA พบข้อควรแก้ (${shot.qa_score ?? 6}/10)`
+                                  : `❌ Vision QA พบภาพเพี้ยน (${shot.qa_score ?? 3}/10)`}
+                              </span>
+                              {shot.qa_status !== 'pass' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const hint =
+                                      shot.qa_fix_suggestion ||
+                                      (shot.qa_issues_th || []).join(' + ') ||
+                                      'แก้สัดส่วน จำนวนคน และมุมกล้องให้ถูกหลักฟิสิกส์ 3 มิติ';
+                                    setRepromptNotes((prev) => ({ ...prev, [shot.shot_id]: hint }));
+                                    setRepromptOpenShotId(shot.shot_id);
+                                  }}
+                                  className="px-2 py-0.5 rounded bg-fuchsia-600/80 hover:bg-fuchsia-500 text-white text-[10px] font-semibold"
+                                >
+                                  ส่งเข้า Re-Prompt
+                                </button>
+                              )}
+                            </div>
+                            {Array.isArray(shot.qa_issues_th) && shot.qa_issues_th.length > 0 && (
+                              <div className="text-[10px] opacity-90 leading-snug">
+                                • {shot.qa_issues_th.join(' • ')}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         {/* Inline AI Re-Prompt Fix Panel */}
                         {repromptOpenShotId === shot.shot_id && (
                           <div className="bg-fuchsia-950/30 border border-fuchsia-500/40 rounded-xl p-2.5 space-y-2 text-[11px]">
@@ -2574,6 +2684,14 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                 {
                                   label: '📐 เปลี่ยนมุมกล้องใหม่',
                                   text: 'เปลี่ยนมุมกล้องและองค์ประกอบภาพใหม่ให้ไดนามิก เป็นธรรมชาติ และเห็นตัวละครชัดเจนขึ้น',
+                                },
+                                {
+                                  label: '🚫 แก้หัว/คนโคลนซ้ำ',
+                                  text: 'แก้จำนวนคนให้ตรงเป๊ะ ห้ามมีหัวซ้ำหรือมือเกิน ห้ามบรรยายสีหน้าของคนที่หันหลังหรือหน้าซุกอก',
+                                },
+                                {
+                                  label: '🚗📱 แก้ฟิสิกส์รถ/จอมือถือ',
+                                  text: 'แก้ทิศทางกล้องให้ถูกหลักฟิสิกส์ 3 มิติ: ห้ามโชว์ทั้งหน้าคนดูและภาพบนจอมือถือพร้อมกัน (เห็นแค่หลังเครื่องหรือเปลี่ยนเป็นมุม OTS) และในรถเบาะทุกแถวต้องหันไปข้างหน้าทิศเดียวกัน',
                                 },
                               ].map((preset) => (
                                 <button
