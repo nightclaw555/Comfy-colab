@@ -66,7 +66,10 @@ export class ComfyApiClient {
     }
   }
 
-  static async testLlm(llmUrl: string, apiKey?: string): Promise<{ online: boolean; model?: string; error?: string }> {
+  static async testLlm(
+    llmUrl: string,
+    apiKey?: string
+  ): Promise<{ online: boolean; model?: string; models?: string[]; error?: string }> {
     const cleanUrl = llmUrl.replace(/\/+$/, '');
     if (!cleanUrl) return { online: false };
 
@@ -112,8 +115,11 @@ export class ComfyApiClient {
       clearTimeout(timer);
       if (directRes.ok) {
         const data = await directRes.json();
-        const model = data?.data?.[0]?.id;
-        return { online: true, model };
+        const models: string[] = Array.isArray(data?.data)
+          ? data.data.map((item: any) => String(item?.id || '')).filter(Boolean)
+          : [];
+        const model = models[0];
+        return { online: true, model, models };
       }
     } catch {
       // Fallback to /api/proxy
@@ -122,7 +128,8 @@ export class ComfyApiClient {
     try {
       const data = await this.proxyRequest(modelsUrl, 'GET');
       if (data && Array.isArray(data.data)) {
-        return { online: true, model: data.data[0]?.id };
+        const models: string[] = data.data.map((item: any) => String(item?.id || '')).filter(Boolean);
+        return { online: true, model: models[0], models };
       }
     } catch {
       // Offline
@@ -256,6 +263,23 @@ export class ComfyApiClient {
       output_filename: outputFilename,
     };
     return this.proxyRequest(`${cleanUrl}/videos/extract_last_frame`, 'POST', payload);
+  }
+
+  static async stageVideoToInput(
+    sidecarUrl: string,
+    videoFilename: string,
+    targetFilename?: string
+  ): Promise<{
+    success: boolean;
+    input_filename: string;
+    size_mb?: number;
+    message?: string;
+  }> {
+    const cleanUrl = sidecarUrl.replace(/\/+$/, '');
+    return this.proxyRequest(`${cleanUrl}/videos/stage_to_input`, 'POST', {
+      video: videoFilename,
+      target_filename: targetFilename,
+    });
   }
 
   static getDirectRemoteMediaUrl(baseUrl: string, filename: string, subfolder: string = '', type: string = 'output') {

@@ -94,7 +94,11 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
         {/* Auto-Selected Image Precision / Prompt Mode Badge */}
         <div className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-xs">
           <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
-          {!isConnected && isLlmConnected && llmProviderMode !== 'colab_local' ? (
+          {!isConnected && isLlmConnected && llmProviderMode === 'ollama_local' ? (
+            <span className="font-bold text-emerald-300">
+              🦙 AI Prompt Plus กำลังใช้ Ollama Local บนเครื่อง (ฟรี 100% ไม่เสียเครดิต Colab)
+            </span>
+          ) : !isConnected && isLlmConnected && llmProviderMode !== 'colab_local' ? (
             <span className="font-bold text-cyan-300">
               ⚡ AI Prompt Plus กำลังใช้ API (ไม่เสียเครดิต Colab — เตรียมคิวเสร็จค่อยเปิด A100)
             </span>

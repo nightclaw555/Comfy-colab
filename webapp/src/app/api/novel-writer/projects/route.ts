@@ -62,6 +62,8 @@ export async function POST(req: NextRequest) {
         ...body,
         slug,
         title,
+        characters: [],
+        chapters: [],
         created_at: now,
         updated_at: now,
       },

@@ -12,7 +12,13 @@ import { PromptVaultDrawer } from '../components/PromptVaultDrawer';
 import { MvDirectorStudio } from '../components/MvDirectorStudio';
 import { NovelDirectorStudio } from '../components/NovelDirectorStudio';
 import { NovelWriterStudio } from '../components/NovelWriterStudio';
+import { StudioSidebarNav, StudioTabId } from '../components/StudioSidebarNav';
 import { ComfyApiClient } from '../lib/comfyApi';
+import {
+  DEFAULT_OLLAMA_MODEL,
+  DEFAULT_OLLAMA_URL,
+  pickPreferredOllamaModel,
+} from '../lib/promptPlus';
 import { buildComfyPrompt } from '../lib/workflowBuilder';
 import {
   exportVaultJsonFile,
@@ -70,7 +76,7 @@ export default function StudioDashboard() {
   });
 
   const [isConnecting, setIsConnecting] = useState(false);
-  const [studioTab, setStudioTab] = useState<'main_studio' | 'mv_director' | 'novel_studio' | 'novel_writer'>('main_studio');
+  const [studioTab, setStudioTab] = useState<StudioTabId>('main_studio');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [savedPrompts, setSavedPrompts] = useState<SavedPromptEntry[]>([]);
   const [isStoryboardOpen, setIsStoryboardOpen] = useState(false);
@@ -133,10 +139,16 @@ export default function StudioDashboard() {
       localStorage.getItem('llm_url') ||
       (savedMode === 'openrouter'
         ? 'https://openrouter.ai/api/v1'
+        : savedMode === 'ollama_local'
+        ? localStorage.getItem('ollama_url') || DEFAULT_OLLAMA_URL
         : `${savedSidecar.replace(/\/+$/, '')}/llm`);
     const savedModel =
       localStorage.getItem('llm_model') ||
-      (savedMode === 'openrouter' ? 'thedrummer/cydonia-24b-v4.1' : 'qwen4-35b-a3b-uncensored');
+      (savedMode === 'openrouter'
+        ? 'thedrummer/cydonia-24b-v4.1'
+        : savedMode === 'ollama_local'
+        ? localStorage.getItem('ollama_model') || DEFAULT_OLLAMA_MODEL
+        : 'qwen4-35b-a3b-uncensored');
 
     setConnection((prev) => ({
       ...prev,
@@ -218,6 +230,7 @@ export default function StudioDashboard() {
     let gpuStats = undefined;
     let availableTextEncoders: string[] = [];
     let llmModel: string | undefined = llmModelOverride || undefined;
+    let ollamaModels: string[] | undefined = connection.ollamaModels;
     let llmProfile: string | undefined = undefined;
     let llmVisionEnabled: boolean | undefined = undefined;
     let serverMode: string | undefined = undefined;
@@ -226,6 +239,8 @@ export default function StudioDashboard() {
       llmUrl ||
       (llmProviderMode === 'openrouter'
         ? 'https://openrouter.ai/api/v1'
+        : llmProviderMode === 'ollama_local'
+        ? (typeof window !== 'undefined' ? localStorage.getItem('ollama_url') : null) || DEFAULT_OLLAMA_URL
         : sidecarUrl
         ? `${sidecarUrl.replace(/\/+$/, '')}/llm`
         : '');
@@ -256,7 +271,16 @@ export default function StudioDashboard() {
       const llmCheck = await ComfyApiClient.testLlm(effectiveLlmUrl, llmApiKey);
       if (llmCheck.online) {
         isLlmOk = true;
-        llmModel = llmModel || llmCheck.model;
+        if (llmProviderMode === 'ollama_local') {
+          if (Array.isArray(llmCheck.models) && llmCheck.models.length > 0) {
+            ollamaModels = llmCheck.models;
+            llmModel = pickPreferredOllamaModel(llmCheck.models, llmModel);
+          } else {
+            llmModel = llmModel || llmCheck.model || DEFAULT_OLLAMA_MODEL;
+          }
+        } else {
+          llmModel = llmModel || llmCheck.model;
+        }
       }
     }
 
@@ -272,6 +296,7 @@ export default function StudioDashboard() {
       gpuStats,
       availableTextEncoders,
       llmModel,
+      ollamaModels,
       llmProfile,
       llmVisionEnabled,
       serverMode,
@@ -293,6 +318,10 @@ export default function StudioDashboard() {
     localStorage.setItem('llm_provider_mode', llmProviderMode);
     localStorage.setItem('llm_api_key', llmApiKey);
     if (llmModel) localStorage.setItem('llm_model', llmModel);
+    if (llmProviderMode === 'ollama_local') {
+      if (effectiveLlmUrl) localStorage.setItem('ollama_url', effectiveLlmUrl);
+      if (llmModel) localStorage.setItem('ollama_model', llmModel);
+    }
 
     if (isSidecarOk && !hasAutoPulledDriveRef.current) {
       hasAutoPulledDriveRef.current = true;
@@ -456,15 +485,24 @@ export default function StudioDashboard() {
   };
 
   const handleSwitchLlmMode = (mode: LlmProviderMode) => {
+    const savedOllamaUrl =
+      (typeof window !== 'undefined' ? localStorage.getItem('ollama_url') : null) || DEFAULT_OLLAMA_URL;
+    const savedOllamaModel =
+      (typeof window !== 'undefined' ? localStorage.getItem('ollama_model') : null) || DEFAULT_OLLAMA_MODEL;
+
     const nextUrl =
       mode === 'openrouter'
         ? 'https://openrouter.ai/api/v1'
+        : mode === 'ollama_local'
+        ? savedOllamaUrl
         : `${(connection.sidecarUrl || 'https://sidecar.ayaigaldie.site').replace(/\/+$/, '')}/llm`;
     const nextModel =
       mode === 'openrouter'
-        ? connection.llmModel && connection.llmModel.includes('/')
+        ? connection.llmModel && connection.llmModel.includes('/') && !connection.ollamaModels?.includes(connection.llmModel)
           ? connection.llmModel
           : 'thedrummer/cydonia-24b-v4.1'
+        : mode === 'ollama_local'
+        ? pickPreferredOllamaModel(connection.ollamaModels, savedOllamaModel)
         : 'qwen4-35b-a3b-uncensored';
 
     checkConnections(
@@ -479,6 +517,9 @@ export default function StudioDashboard() {
 
   const handleChangeLlmModel = (model: string) => {
     localStorage.setItem('llm_model', model);
+    if (connection.llmProviderMode === 'ollama_local') {
+      localStorage.setItem('ollama_model', model);
+    }
     setConnection((prev) => ({ ...prev, llmModel: model }));
   };
 
@@ -652,18 +693,20 @@ export default function StudioDashboard() {
           mode: isImage ? 't2i' : 't2v',
           imagePrecision: 'auto',
           nsfwImageEngine: targetMode === 'nsfw_image' ? 'qwen21_uncensored' : undefined,
+          videoQualityProfile: !isImage ? 'natural_master' : undefined,
+          videoRefMode: !isImage ? 'i2v_first_frame' : undefined,
           positivePrompt: p.visualPrompt,
           audioPrompt: p.audioPrompt || '',
           negativePrompt: p.negativePrompt || 'blur, low quality, bad anatomy, watermark',
           aspectRatio: '9:16',
-          width: isImage ? 1024 : 576,
-          height: isImage ? 1536 : 1024,
+          width: isImage ? 864 : 704,
+          height: isImage ? 1536 : 1248,
           frames: isImage ? 1 : 124,
-          steps: 8,
-          cfg: isImage ? 1.0 : 2.0,
+          steps: isImage ? (targetMode === 'image_gen' ? 6 : 8) : 24,
+          cfg: 1.0,
           seed: Math.floor(Math.random() * 9007199254740991),
           randomizeSeed: true,
-          turboLoraStrength: targetMode === 'nsfw_motion' ? 0.9 : 1.0,
+          turboLoraStrength: isImage ? 1.0 : 0,
           uncensoredLoraStrength: targetMode === 'nsfw_motion' ? 0.5 : 0.8,
           originalThaiPrompt: p.thaiSummary || entry.inputThai,
         },
@@ -679,18 +722,20 @@ export default function StudioDashboard() {
           mode: isImage ? 't2i' : 't2v',
           imagePrecision: 'auto',
           nsfwImageEngine: targetMode === 'nsfw_image' ? 'qwen21_uncensored' : undefined,
+          videoQualityProfile: !isImage ? 'natural_master' : undefined,
+          videoRefMode: !isImage ? 'i2v_first_frame' : undefined,
           positivePrompt: entry.expandedPrompt,
           audioPrompt: entry.audioPrompt || '',
           negativePrompt: entry.negativePrompt || 'blur, low quality, bad anatomy, watermark',
           aspectRatio: '9:16',
-          width: isImage ? 1024 : 576,
-          height: isImage ? 1536 : 1024,
+          width: isImage ? 864 : 704,
+          height: isImage ? 1536 : 1248,
           frames: isImage ? 1 : 124,
-          steps: 8,
-          cfg: isImage ? 1.0 : 2.0,
+          steps: isImage ? (targetMode === 'image_gen' ? 6 : 8) : 24,
+          cfg: 1.0,
           seed: Math.floor(Math.random() * 9007199254740991),
           randomizeSeed: true,
-          turboLoraStrength: targetMode === 'nsfw_motion' ? 0.9 : 1.0,
+          turboLoraStrength: isImage ? 1.0 : 0,
           uncensoredLoraStrength: targetMode === 'nsfw_motion' ? 0.5 : 0.8,
           originalThaiPrompt: entry.inputThai,
         },
@@ -820,6 +865,27 @@ export default function StudioDashboard() {
           ? Math.floor(Math.random() * 9007199254740991)
           : (item.config.seed || 42);
 
+        let stagedUpscaleFilename = item.config.upscaleSourceFilename;
+        if (
+          item.config.taskMode === 'video_upscale_4k' &&
+          !stagedUpscaleFilename &&
+          item.config.upscaleSourceOutputFilename
+        ) {
+          if (!connection.sidecarUrl) {
+            throw new Error(
+              'กรุณาเชื่อมต่อ Sidecar URL เพื่อส่งไฟล์คลิปจาก Gallery/Drive เข้าคิวอัปสเกล 4K ครับ'
+            );
+          }
+          setQueue((prev) =>
+            prev.map((q) => (q.id === item.id ? { ...q, status: 'uploading' } : q))
+          );
+          const stageRes = await ComfyApiClient.stageVideoToInput(
+            connection.sidecarUrl,
+            item.config.upscaleSourceOutputFilename
+          );
+          stagedUpscaleFilename = stageRes.input_filename;
+        }
+
         const finalConfig: PromptConfig = {
           ...item.config,
           seed: resolvedSeed,
@@ -828,6 +894,7 @@ export default function StudioDashboard() {
           inputImageFilename: uploadedImageFilename,
           lastFrameImageFilename: uploadedLastFrameFilename,
           referenceVideoFilename: uploadedVideoFilename,
+          upscaleSourceFilename: stagedUpscaleFilename,
         };
 
         const promptGraph = buildComfyPrompt(finalConfig);
@@ -848,10 +915,19 @@ export default function StudioDashboard() {
           throw new Error('ComfyUI did not return a valid prompt_id: ' + JSON.stringify(promptRes));
         }
 
-        // Poll history until done (15 min for 10s/15s Single-Pass videos, 10 min otherwise)
+        // Poll history until done:
+        // - Image jobs: ~10 min (150 polls x 4s)
+        // - Fast 8-step 5s video: ~20 min (300 polls x 4s)
+        // - Natural Master (24-step 720p) or 10s/15s Single-Pass video: ~45 min (675 polls x 4s)
         let isDone = false;
         let pollCount = 0;
-        const maxPolls = !isImageJob && (item.config.frames || 124) > 200 ? 225 : 150;
+        const isHeavyVideoJob =
+          !isImageJob &&
+          (item.config.taskMode === 'video_upscale_4k' ||
+            (item.config.frames || 124) > 200 ||
+            (item.config.steps || 8) >= 16 ||
+            item.config.videoQualityProfile === 'natural_master');
+        const maxPolls = isImageJob ? 150 : isHeavyVideoJob ? 675 : 300;
         let outputVideoUrl = '';
         let outputFilename = '';
         let outputSubfolder = '';
@@ -1219,6 +1295,23 @@ export default function StudioDashboard() {
   };
 
   const completedVideos = queue.filter((i) => i.status === 'completed');
+  const pendingQueueCount = queue.filter((i) => i.status === 'pending').length;
+
+  const handleSelectStudioTab = (nextTab: StudioTabId) => {
+    if (nextTab === studioTab) return;
+    setStudioTab(nextTab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleJumpToQueue = () => {
+    setStudioTab('main_studio');
+    setTimeout(() => {
+      const el = document.getElementById('batch-queue-section');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 60);
+  };
 
   return (
     <div className="min-h-screen bg-studio-950 text-gray-100 flex flex-col">
@@ -1287,67 +1380,35 @@ export default function StudioDashboard() {
         </div>
       )}
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5 w-full space-y-5 flex-1">
-        <CreditMonitor
-          isConnected={connection.isConnected}
-          isSidecarConnected={connection.isSidecarConnected}
-          isLlmConnected={connection.isLlmConnected}
-          llmProviderMode={connection.llmProviderMode}
-          llmProfile={connection.llmProfile}
-          onEmergencyShutdown={handleTriggerKillSwitch}
-          activeJobCount={isProcessing ? 1 : 0}
-          isLocal={connection.comfyUrl.includes('127.0.0.1') || connection.comfyUrl.includes('localhost')}
-          gpuName={connection.gpuStats?.name || ''}
-          vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
+      <div className="flex flex-1 w-full">
+        <StudioSidebarNav
+          activeTab={studioTab}
+          onSelectTab={handleSelectStudioTab}
+          pendingQueueCount={pendingQueueCount}
+          isProcessing={isProcessing}
+          vaultCount={savedPrompts.length}
+          onOpenVault={() => setIsVaultOpen(true)}
+          onOpenStoryboard={() => {
+            setEditingStoryboard(null);
+            setIsStoryboardOpen(true);
+          }}
+          onJumpToQueue={handleJumpToQueue}
         />
 
-        {/* Workspace Mode Switcher */}
-        <div className="flex flex-wrap items-center gap-2 bg-studio-900 border border-studio-800 p-1.5 rounded-xl w-fit">
-          <button
-            type="button"
-            onClick={() => setStudioTab('main_studio')}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
-              studioTab === 'main_studio'
-                ? 'bg-indigo-600 text-white shadow'
-                : 'text-gray-400 hover:text-white hover:bg-studio-800/60'
-            }`}
-          >
-            ⚡ Studio หลัก (Video / 4K Image / Qwen 2.1 / Prompt Plus)
-          </button>
-          <button
-            type="button"
-            onClick={() => setStudioTab('mv_director')}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
-              studioTab === 'mv_director'
-                ? 'bg-indigo-600 text-white shadow'
-                : 'text-gray-400 hover:text-white hover:bg-studio-800/60'
-            }`}
-          >
-            🎬 AI Music Video Director (3-Phase Studio)
-          </button>
-          <button
-            type="button"
-            onClick={() => setStudioTab('novel_studio')}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
-              studioTab === 'novel_studio'
-                ? 'bg-fuchsia-600 text-white shadow'
-                : 'text-gray-400 hover:text-white hover:bg-studio-800/60'
-            }`}
-          >
-            📚 AI Novel Storyboard Studio (PDF/MD → Bible → Images)
-          </button>
-          <button
-            type="button"
-            onClick={() => setStudioTab('novel_writer')}
-            className={`px-4 py-2 rounded-lg text-xs font-semibold transition ${
-              studioTab === 'novel_writer'
-                ? 'bg-emerald-600 text-white shadow'
-                : 'text-gray-400 hover:text-white hover:bg-studio-800/60'
-            }`}
-          >
-            ✍️ AI Novel Writer (Qwen4 แต่งนิยายหลายตอน)
-          </button>
-        </div>
+        <main className="flex-1 min-w-0 px-4 sm:px-6 py-5 pb-24 md:pb-6">
+          <div className="max-w-7xl mx-auto w-full space-y-5">
+            <CreditMonitor
+              isConnected={connection.isConnected}
+              isSidecarConnected={connection.isSidecarConnected}
+              isLlmConnected={connection.isLlmConnected}
+              llmProviderMode={connection.llmProviderMode}
+              llmProfile={connection.llmProfile}
+              onEmergencyShutdown={handleTriggerKillSwitch}
+              activeJobCount={isProcessing ? 1 : 0}
+              isLocal={connection.comfyUrl.includes('127.0.0.1') || connection.comfyUrl.includes('localhost')}
+              gpuName={connection.gpuStats?.name || ''}
+              vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
+            />
 
         {studioTab === 'mv_director' ? (
           <MvDirectorStudio
@@ -1391,13 +1452,18 @@ export default function StudioDashboard() {
                 fd.append('intensity', writerProj.intensity);
                 fd.append('aspectRatio', '16:9');
                 fd.append('imageEngine', 'auto');
+                fd.append('writerCharacters', JSON.stringify(writerProj.characters || []));
+                if (writerProj.genre) fd.append('genre', writerProj.genre);
+                if (writerProj.synopsis) fd.append('synopsis', writerProj.synopsis);
 
                 const res = await fetch('/api/novel/upload', { method: 'POST', body: fd });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data.error || 'ส่งเข้า Storyboard Studio ไม่สำเร็จ');
 
+                const charCount = Array.isArray(writerProj.characters) ? writerProj.characters.length : 0;
+                const charNote = charCount > 0 ? ` + ตัวละคร ${charCount} ตัว` : '';
                 showNotification(
-                  `📚 ส่งนิยาย "${writerProj.title}" เข้า AI Novel Storyboard Studio แล้ว! (${data.parsedSummary?.total_chapters || 0} ตอน) พร้อมสร้าง Character Bible & ภาพประกอบต่อได้เลย`,
+                  `📚 ส่งนิยาย "${writerProj.title}" เข้า AI Novel Storyboard Studio แล้ว! (${data.parsedSummary?.total_chapters || 0} ตอน${charNote}) พร้อมสร้าง Character Bible & ภาพประกอบต่อได้เลย`,
                   'success'
                 );
                 setPreferredNovelSlug(data.slug || writerProj.slug);
@@ -1439,6 +1505,7 @@ export default function StudioDashboard() {
               llmProviderMode={connection.llmProviderMode}
               llmApiKey={connection.llmApiKey}
               llmModel={connection.llmModel}
+              ollamaModels={connection.ollamaModels}
               isLlmConnected={connection.isLlmConnected}
               llmProfile={connection.llmProfile}
               llmVisionEnabled={connection.llmVisionEnabled}
@@ -1462,6 +1529,9 @@ export default function StudioDashboard() {
                   completedItems={completedVideos}
                   queueItems={queue}
                   sidecarUrl={connection.sidecarUrl}
+                  comfyUrl={connection.comfyUrl}
+                  isConnected={connection.isConnected}
+                  onEnqueueUpscale4K={(cfg, autoRun) => handleAddToQueue(cfg, Boolean(autoRun))}
                   onClearQueueHistory={() => setQueue((prev) => prev.filter((item) => item.status !== 'completed'))}
                   onDeleteQueueItem={(id, filename) =>
                     setQueue((prev) =>
@@ -1497,7 +1567,7 @@ export default function StudioDashboard() {
                 />
               </div>
 
-              <div className="lg:col-span-4 space-y-4">
+              <div id="batch-queue-section" className="lg:col-span-4 space-y-4">
                 <BatchQueuePanel
                   queue={queue}
                   isProcessing={isProcessing}
@@ -1522,9 +1592,11 @@ export default function StudioDashboard() {
             </div>
           </>
         )}
-      </main>
+          </div>
+        </main>
+      </div>
 
-      <footer className="border-t border-studio-850 py-4 text-center text-xs text-gray-500">
+      <footer className="border-t border-studio-850 py-4 pb-20 md:pb-4 text-center text-xs text-gray-500">
         MiniMax-H3 Turbo Studio • High-Performance Colab GPU SSD Pipeline • Zero-Drive Direct Local Save
       </footer>
 
@@ -1544,6 +1616,7 @@ export default function StudioDashboard() {
         llmProviderMode={connection.llmProviderMode}
         llmApiKey={connection.llmApiKey}
         llmModel={connection.llmModel}
+        ollamaModels={connection.ollamaModels}
         isLlmConnected={connection.isLlmConnected}
         llmVisionEnabled={connection.llmVisionEnabled}
         onSwitchLlmMode={handleSwitchLlmMode}

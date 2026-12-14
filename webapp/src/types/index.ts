@@ -1,5 +1,5 @@
 export type GenerationMode = 't2v' | 'i2v' | 't2i' | 'i2i';
-export type TaskMode = 'tiktok' | 'nsfw_motion' | 'music_video' | 'image_gen' | 'nsfw_image';
+export type TaskMode = 'tiktok' | 'nsfw_motion' | 'music_video' | 'image_gen' | 'nsfw_image' | 'video_upscale_4k';
 export type ExtensionStrategy = 'last_frame' | 'multi_angle' | 'storyboard';
 export type GenerationStyle = 'sequential_storyboard' | 'single_pass_take';
 export type ModelEngine = TaskMode | 'minimax' | 'wan22' | 'wan21'; // Backward compatibility
@@ -10,6 +10,8 @@ export type QwenReferenceMode = 'vision_ref' | 'pixel_edit';
 export type VideoQualityProfile = 'turbo_fast' | 'natural_master';
 export type VideoReferenceMode = 'i2v_first_frame' | 'r2v_character_ref';
 export type VideoR2vCheckpoint = 'hybrid' | 'pure_ref2va';
+export type VideoUpscalerEngine = 'relayvsr_x2' | 'relayvsr_x4' | 'seedvr2_7b_2x' | 'seedvr2_7b_3x';
+export type SeedVR2ColorFix = 'lab' | 'wavelet' | 'adain' | 'none';
 
 export interface PromptConfig {
   taskMode: TaskMode;
@@ -63,6 +65,14 @@ export interface PromptConfig {
   batchGroupId?: string;
   variationIndex?: number;
   variationTotal?: number;
+
+  // Studio 4K Video Upscaler (RelayVSR 2x/4x & SeedVR2 7B Sharp)
+  upscalerEngine?: VideoUpscalerEngine;
+  upscaleSourceFilename?: string;
+  upscaleSourceOutputFilename?: string;
+  upscaleDetail?: number;
+  upscaleColorFix?: SeedVR2ColorFix;
+  upscaleCrf?: number;
 }
 
 export type QueueItemStatus = 'pending' | 'uploading' | 'queued' | 'rendering' | 'completed' | 'failed';
@@ -104,7 +114,7 @@ export interface SidecarHealth {
   server_mode?: 'comfy_and_llm' | 'llm_only' | 'comfy_only' | 'standby';
 }
 
-export type LlmProviderMode = 'colab_local' | 'openrouter' | 'custom_api';
+export type LlmProviderMode = 'colab_local' | 'ollama_local' | 'openrouter' | 'custom_api';
 
 export interface ConnectionConfig {
   comfyUrl: string;
@@ -118,6 +128,7 @@ export interface ConnectionConfig {
   gpuStats?: GpuStats;
   availableTextEncoders?: string[];
   llmModel?: string;
+  ollamaModels?: string[];
   llmProfile?: string;
   llmVisionEnabled?: boolean;
   serverMode?: string;
@@ -184,14 +195,18 @@ export interface PromptVaultPayload {
 export type NovelVisualStyle = 'realistic' | 'manga';
 export type NovelImageEngine = 'auto' | 'minimax_h3' | 'qwen21' | 'local_flux';
 export type NovelAspectRatio = '16:9' | '9:16' | '1:1';
-export type NovelSceneReality = 'real' | 'imagination' | 'flashback' | 'dream';
+export type NovelFramingFocus = 'full_scene' | 'face_ecu' | 'body_detail' | 'object_atmosphere';
 
-export interface NovelCharacterWardrobe {
+export interface NovelCinemaStyle {
   id: string;
-  label_th: string;
-  outfit_en: string;
-  occasion_th?: string;
-  ref_image_rel?: string;
+  name: string;
+  director_ref: string;
+  description_th: string;
+  default_artistic_ratio: number;
+  shot_grammar_prompt: string;
+  preferred_inserts: string[];
+  is_builtin?: boolean;
+  updated_at?: string;
 }
 
 export interface NovelCharacter {
@@ -203,7 +218,6 @@ export interface NovelCharacter {
   visual_anchor_en: string;
   portrait_prompt_en: string;
   default_outfit_en: string;
-  wardrobe_variants: NovelCharacterWardrobe[];
   voice_profile_hint?: string;
   ref_image_rel: string;
   skip_ref?: boolean;
@@ -240,13 +254,12 @@ export interface NovelShot {
   title: string;
   thai_story_beat: string;
   character_ids: string[];
-  wardrobe_map: Record<string, string>;
   location_id: string;
   shot_type: string;
   camera_angle: string;
   camera_movement: string;
   mood: string;
-  scene_reality?: NovelSceneReality;
+  framing_focus?: NovelFramingFocus;
   continuity_mode: 'new_cut' | 'continue_prev';
   estimated_duration_sec: number;
   lighting_lock_en: string;
@@ -315,6 +328,8 @@ export interface NovelProjectConfig {
   image_engine: NovelImageEngine;
   director_persona_id?: string;
   llm_temperature?: number;
+  cinema_style_id?: string;
+  artistic_shot_ratio?: number;
   source_filename: string;
   created_at: string;
   updated_at: string;

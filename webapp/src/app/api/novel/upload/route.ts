@@ -31,6 +31,10 @@ export async function POST(req: NextRequest) {
     const intensity = String(form.get('intensity') || 'sfw');
     const aspectRatio = String(form.get('aspectRatio') || '16:9');
     const imageEngine = String(form.get('imageEngine') || 'auto');
+    const hasWriterCharacters = form.has('writerCharacters');
+    const writerCharactersRaw = hasWriterCharacters ? String(form.get('writerCharacters') || '') : '';
+    const genreInput = String(form.get('genre') || '').trim();
+    const synopsisInput = String(form.get('synopsis') || '').trim();
 
     if (!file && !novelText) {
       return NextResponse.json(
@@ -82,6 +86,41 @@ export async function POST(req: NextRequest) {
     fs.writeFileSync(savedSourcePath, buffer);
 
     const now = new Date().toISOString();
+    const writerCharsPath = path.join(sourceDir, 'writer_characters.json');
+    let writerCharactersCount = 0;
+    if (hasWriterCharacters) {
+      let parsedChars: any[] = [];
+      try {
+        const maybe = JSON.parse(writerCharactersRaw || '[]');
+        if (Array.isArray(maybe)) {
+          parsedChars = maybe.filter((c) => c && typeof c === 'object' && String(c.name || '').trim());
+        }
+      } catch {
+        parsedChars = [];
+      }
+      if (parsedChars.length > 0) {
+        writerCharactersCount = parsedChars.length;
+        writeJsonAtomic(writerCharsPath, {
+          source: 'novel_writer',
+          genre: genreInput,
+          synopsis: synopsisInput,
+          updated_at: now,
+          characters: parsedChars,
+        });
+      } else if (fs.existsSync(writerCharsPath)) {
+        try {
+          fs.unlinkSync(writerCharsPath);
+        } catch {
+          // ignore
+        }
+      }
+    } else {
+      const existingWriterChars = safeReadJson(writerCharsPath);
+      if (existingWriterChars && Array.isArray(existingWriterChars.characters)) {
+        writerCharactersCount = existingWriterChars.characters.length;
+      }
+    }
+
     const projectConfig = {
       slug,
       title: titleInput || path.basename(originalName, ext) || slug,
@@ -91,6 +130,7 @@ export async function POST(req: NextRequest) {
       aspect_ratio: aspectRatio,
       image_engine: imageEngine,
       source_filename: originalName,
+      writer_characters_count: writerCharactersCount,
       created_at: now,
       updated_at: now,
     };

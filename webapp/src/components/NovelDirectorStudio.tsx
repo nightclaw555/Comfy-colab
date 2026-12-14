@@ -29,6 +29,8 @@ import {
   RotateCcw,
   CopyPlus,
   Wand2,
+  Languages,
+  Check,
 } from 'lucide-react';
 import {
   ConnectionConfig,
@@ -37,6 +39,7 @@ import {
   NovelAspectRatio,
   NovelBible,
   NovelCharacter,
+  NovelCinemaStyle,
   NovelDirectorPersona,
   NovelImageEngine,
   NovelLocation,
@@ -46,9 +49,208 @@ import {
   PromptConfig,
   PromptIntensity,
   QueueItem,
+  VideoQualityProfile,
 } from '../types';
-import { OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
+import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
 import { triggerStudioAlert } from '../lib/studioAlerts';
+import { containsThai, translateBatchLightweight } from '../lib/lightTranslate';
+import { BilingualPromptField } from './BilingualPromptField';
+
+type ShotThaiField = 'keyframe_prompt_en' | 'motion_prompt_en' | 'audio_prompt_en';
+type QuickInsertCategory = 'chars' | 'camera' | 'light';
+
+interface PromptQuickSnippet {
+  label: string;
+  en: string;
+  th: string;
+  prepend?: boolean;
+  /** 'shot_type' replaces existing shot distance & updates shot.shot_type/framing_focus;
+   *  'camera_angle' replaces existing camera angle & updates shot.camera_angle;
+   *  undefined = normal text insert (e.g. pose/blocking or lighting). */
+  cameraKind?: 'shot_type' | 'camera_angle';
+  shotTypeValue?: string;
+  cameraAngleValue?: string;
+  framingFocusValue?: 'full_scene' | 'face_ecu' | 'body_detail' | 'object_atmosphere';
+}
+
+const PROMPT_CAMERA_SNIPPETS: PromptQuickSnippet[] = [
+  {
+    label: '📷 Close-up',
+    en: 'intimate close-up shot, shallow depth of field,',
+    th: 'ภาพระยะใกล้ (Close-up) ชัดตื้นหน้าชัดหลังเบลอ,',
+    prepend: true,
+    cameraKind: 'shot_type',
+    shotTypeValue: 'Close-up',
+    framingFocusValue: 'full_scene',
+  },
+  {
+    label: '👁️ ECU ตา/ปาก',
+    en: 'extreme close-up (ECU) focusing tightly on eyes and lips, razor-thin depth of field,',
+    th: 'ภาพซูมใกล้มาก (ECU) เน้นดวงตาและริมฝีปาก ระยะชัดตื้นจัด,',
+    prepend: true,
+    cameraKind: 'shot_type',
+    shotTypeValue: 'Extreme Close-up (ECU)',
+    framingFocusValue: 'face_ecu',
+  },
+  {
+    label: '✋ ซูมมือ/ผิว',
+    en: 'tight macro detail shot of hands and skin texture, face cropped out of frame,',
+    th: 'ภาพโคลสอัพซูมมือและรายละเอียดผิว ไม่เห็นใบหน้า,',
+    prepend: true,
+    cameraKind: 'shot_type',
+    shotTypeValue: 'Macro Body Detail',
+    framingFocusValue: 'body_detail',
+  },
+  {
+    label: '🎞️ ครึ่งตัว (Medium)',
+    en: 'medium shot framing waist-up, natural candid posture,',
+    th: 'ภาพระยะกลางครึ่งตัว ท่าทางเป็นธรรมชาติ,',
+    prepend: true,
+    cameraKind: 'shot_type',
+    shotTypeValue: 'Medium Shot',
+    framingFocusValue: 'full_scene',
+  },
+  {
+    label: '🌄 มุมกว้าง (Wide)',
+    en: 'wide establishing shot showing full environment and spatial depth,',
+    th: 'ภาพมุมกว้างเห็นฉากและบรรยากาศทั้งหมด,',
+    prepend: true,
+    cameraKind: 'shot_type',
+    shotTypeValue: 'Wide Establishing',
+    framingFocusValue: 'full_scene',
+  },
+  {
+    label: '🪞 ข้ามไหล่ (OTS)',
+    en: 'over-the-shoulder perspective shot, foreground shoulder softly blurred,',
+    th: 'มุมกล้องมองข้ามไหล่ ด้านหน้าเบลอเล็กน้อย,',
+    prepend: true,
+    cameraKind: 'shot_type',
+    shotTypeValue: 'Over-the-Shoulder',
+    framingFocusValue: 'full_scene',
+  },
+  {
+    label: '🐜 มุมมด/เสยต่ำ',
+    en: "extreme worm's-eye low-angle shot, camera placed flat on the floor tilted steeply upward toward the ceiling, dramatic upward foreshortening with subject towering over the lens,",
+    th: 'มุมมองมด (กล้องวางแนบพื้นเสยขึ้น 60 องศาเห็นเพดานด้านบน ตัวละครสูงตระหง่านเหนือกล้อง),',
+    prepend: true,
+    cameraKind: 'camera_angle',
+    cameraAngleValue: "Low-angle worm's-eye view",
+  },
+  {
+    label: '🦅 มุมนก/มุมสูงกด',
+    en: "steep bird's-eye high-angle overhead shot, camera mounted high near the ceiling looking steeply downward toward the floor, dramatic downward foreshortening,",
+    th: 'มุมมองนก (กล้องอยู่สูงระดับเพดานกดลง 60 องศาเห็นพื้นด้านล่าง),',
+    prepend: true,
+    cameraKind: 'camera_angle',
+    cameraAngleValue: "High-angle bird's-eye view",
+  },
+  {
+    label: '👁️ ระดับสายตา',
+    en: 'eye-level natural cinema camera angle,',
+    th: 'มุมกล้องระดับสายตาธรรมชาติ,',
+    prepend: true,
+    cameraKind: 'camera_angle',
+    cameraAngleValue: 'Eye-level',
+  },
+  {
+    label: '🔥 หว่างขา/เอวชิดเป้า',
+    en: 'his hips positioned tightly between her parted thighs with his pelvis pressed flush directly against her groin with zero air gap, candid three-quarter side angle,',
+    th: 'สะโพกและเอวผู้ชายแทรกแนบชิดระหว่างต้นขาทั้งสองข้างของฝ่ายหญิง เอวและเป้าแนบสนิทติดอวัยวะของฝ่ายหญิงไม่มีช่องว่าง มุมแคนดิดเฉียงข้าง,',
+  },
+  {
+    label: '🔥 เข้าด้านหลัง/เอวชิดก้น',
+    en: 'positioned tightly behind her with his waist and pelvis pressed flush directly against her buttocks and rear groin with zero air gap, hands gripping her hips, candid side-profile angle,',
+    th: 'ประชิดจากด้านหลังโดยเอวและสะโพกผู้ชายแนบสนิทติดบั้นท้ายและอวัยวะด้านหลังของฝ่ายหญิงไม่มีช่องว่าง มือจับสะโพกแน่น มุมแคนดิดด้านข้าง,',
+  },
+];
+
+function stripConflictingCameraPhrases(
+  text: string,
+  kind: 'shot_type' | 'camera_angle',
+  isThai: boolean
+): string {
+  let cleaned = text;
+  // 1. Strip exact previously inserted presets of the same kind
+  for (const sn of PROMPT_CAMERA_SNIPPETS) {
+    if (sn.cameraKind !== kind) continue;
+    const target = isThai ? sn.th : sn.en;
+    if (!target) continue;
+    const escaped = target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    cleaned = cleaned.replace(new RegExp(`\\s*${escaped}\\s*`, 'gi'), ' ');
+  }
+
+  // 2. Strip generic free-form shot-type or camera-angle clauses so old & new never conflict
+  if (kind === 'shot_type') {
+    if (isThai) {
+      cleaned = cleaned.replace(
+        /(?:ภาพระยะใกล้\s*(?:\([^)]*\))?[^,。\n]*|ภาพซูมใกล้มาก[^,。\n]*|ภาพโคลสอัพ[^,。\n]*|ภาพระยะกลาง[^,。\n]*|ภาพมุมกว้าง[^,。\n]*|มุมกล้องมองข้ามไหล่[^,。\n]*|ช็อตมุมกว้าง[^,。\n]*|ช็อตระยะใกล้[^,。\n]*|ช็อตครึ่งตัว[^,。\n]*),?\s*/gi,
+        ''
+      );
+    } else {
+      cleaned = cleaned.replace(
+        /\b(?:(?:intimate|tight|dramatic|cinematic|candid)\s+)?(?:extreme\s+close[\s-]?up(?:\s*\(ecu\))?|medium\s+close[\s-]?up|close[\s-]?up|macro\s+(?:body\s+)?detail|wide\s+establishing|establishing|wide|medium\s+wide|medium|full[\s-]?body|full|two|over[\s-]?the[\s-]?shoulder(?:\s+perspective)?)\s+(?:shot|framing|frame|view|crop)(?:\s+(?:of|framing|showing|focusing(?:\s+tightly)?\s+on))?\s*(?:,)?\s*/gi,
+        (match) => (/\bof\s*$/i.test(match) ? '' : '')
+      );
+      cleaned = cleaned.replace(/\b(?:shallow|razor-thin)\s+depth\s+of\s+field\s*,?\s*/gi, '');
+    }
+  } else {
+    if (isThai) {
+      cleaned = cleaned.replace(
+        /(?:มุมมองมด[^,。\n]*|มุมมองนก[^,。\n]*|มุมกล้องเสย[^,。\n]*|มุมกล้องมุมสูง[^,。\n]*|มุมกล้องระดับสายตา[^,。\n]*|มุมต่ำ[^,。\n]*|มุมสูง[^,。\n]*),?\s*/gi,
+        ''
+      );
+    } else {
+      cleaned = cleaned.replace(
+        /\b(?:(?:dramatic|steep|sharp|extreme|natural|cinema)\s+)?(?:low[\s-]?angle(?:\s+worm['’]?s?[\s-]?eye(?:\s+view)?)?|worm['’]?s?[\s-]?eye(?:\s+view)?|high[\s-]?angle(?:\s+bird['’]?s?[\s-]?eye(?:\s+view)?)?|bird['’]?s?[\s-]?eye(?:\s+view)?|top[\s-]?down(?:\s+overhead)?|overhead|eye[\s-]?level|dutch\s+angle|tilted\s+camera)(?:\s+(?:cinema\s+)?(?:camera\s+)?(?:angle|perspective|view))?(?:\s+looking\s+(?:sharply\s+)?(?:upward|downward|up|down)(?:\s+from\s+(?:near\s+ground\s+level|above|below))?)?\s*,?\s*/gi,
+        ''
+      );
+    }
+  }
+
+  return cleaned
+    .replace(/^[\s,;]+/, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/,\s*,+/g, ',')
+    .trim();
+}
+
+const PROMPT_LIGHTING_SNIPPETS: PromptQuickSnippet[] = [
+  {
+    label: '🌅 แสงทองอบอุ่น',
+    en: 'warm golden-hour sunlight streaming through window, soft rim light',
+    th: 'แสงแดดอบอุ่นยามเย็นส่องผ่านหน้าต่าง มีแสงขอบนุ่มนวล',
+  },
+  {
+    label: '🌙 กลางคืน/นีออน',
+    en: 'moody night lighting, cinematic neon reflections and deep shadows',
+    th: 'แสงกลางคืนบรรยากาศหม่น สะท้อนแสงนีออนและเงาลึก',
+  },
+  {
+    label: '💡 แสงเงาดราม่า',
+    en: 'dramatic chiaroscuro lighting, strong light and shadow contrast',
+    th: 'แสงเงาจัดแบบภาพยนตร์ ตัดแสงกับเงาคมชัด',
+  },
+  {
+    label: '🪟 แสงลอดหน้าต่าง',
+    en: 'soft directional window light casting natural shadows across the room',
+    th: 'แสงธรรมชาติลอดผ่านหน้าต่างทอดเงาลงในห้อง',
+  },
+  {
+    label: '🌫️ หมอก/นุ่มฟุ้ง',
+    en: 'soft misty atmosphere, dreamy rim lighting, gentle bokeh',
+    th: 'บรรยากาศหมอกนุ่มฟุ้ง แสงขอบชวนฝัน โบเก้ละมุน',
+  },
+  {
+    label: '🎬 ฟิล์ม 35mm',
+    en: '35mm cinema film aesthetic, subtle film grain, natural skin texture',
+    th: 'โทนภาพยนตร์ฟิล์ม 35mm เกรนละเอียด ผิวสมจริง',
+  },
+  {
+    label: '🔍 ชัดตื้นโบเก้',
+    en: 'shallow depth of field, creamy background bokeh, crisp subject focus',
+    th: 'ระยะชัดตื้น โบเก้หลังละลาย โฟกัสตัวแบบคมชัด',
+  },
+];
 
 interface NovelDirectorStudioProps {
   connection: ConnectionConfig;
@@ -119,11 +321,20 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [autoDisconnect, setAutoDisconnect] = useState(false);
   const [forcePanels, setForcePanels] = useState(false);
   const [expandedShotIds, setExpandedShotIds] = useState<Record<number, boolean>>({});
+  const [quickInsertTabByShot, setQuickInsertTabByShot] = useState<
+    Record<number, QuickInsertCategory | null>
+  >({});
+  const keyframeTextareaRefs = useRef<Record<number, HTMLTextAreaElement | null>>({});
   const [shotDrafts, setShotDrafts] = useState<Record<number, NovelShot>>({});
+  const [dirtyShotIds, setDirtyShotIds] = useState<Record<number, boolean>>({});
   const [savingShotId, setSavingShotId] = useState<number | null>(null);
   const [repromptOpenShotId, setRepromptOpenShotId] = useState<number | null>(null);
   const [repromptNotes, setRepromptNotes] = useState<Record<number, string>>({});
   const [repromptingShotId, setRepromptingShotId] = useState<number | null>(null);
+  const [shotThaiDrafts, setShotThaiDrafts] = useState<
+    Record<number, Partial<Record<ShotThaiField, string>>>
+  >({});
+  const [translatingShotId, setTranslatingShotId] = useState<number | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<{ url: string; title: string } | null>(null);
 
   // Running job tracking
@@ -164,6 +375,12 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [showPersonaEditor, setShowPersonaEditor] = useState(false);
   const [personaDraft, setPersonaDraft] = useState<NovelDirectorPersona | null>(null);
   const [savingPersona, setSavingPersona] = useState(false);
+
+  // Cinematography / Film Directing Style library & editor state
+  const [cinemaStyles, setCinemaStyles] = useState<NovelCinemaStyle[]>([]);
+  const [showCinemaStyleEditor, setShowCinemaStyleEditor] = useState(false);
+  const [cinemaStyleDraft, setCinemaStyleDraft] = useState<NovelCinemaStyle | null>(null);
+  const [savingCinemaStyle, setSavingCinemaStyle] = useState(false);
 
   // Keep latest onNotify in a ref so loadProjects & polling intervals never reset on parent re-renders
   const onNotifyRef = useRef(onNotify);
@@ -215,9 +432,23 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   }, []);
 
+  const loadCinemaStyles = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/novel/cinema-styles?_t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (Array.isArray(data.styles)) {
+        setCinemaStyles(data.styles);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     loadProjects();
     loadPersonas();
+    loadCinemaStyles();
     // Re-attach to any still-running background job (e.g. after tab switch or page reload)
     (async () => {
       try {
@@ -257,6 +488,28 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   }, [activePersona?.id, activePersona?.updated_at]);
 
+  const activeCinemaStyleId = currentProject?.project.cinema_style_id || 'classic_balanced';
+  const activeCinemaStyle =
+    cinemaStyles.find((s) => s.id === activeCinemaStyleId) ||
+    cinemaStyles.find((s) => s.id === 'classic_balanced') ||
+    cinemaStyles[0] ||
+    null;
+  const activeArtisticRatio =
+    typeof currentProject?.project.artistic_shot_ratio === 'number'
+      ? currentProject.project.artistic_shot_ratio
+      : activeCinemaStyle?.default_artistic_ratio ?? 0.25;
+
+  useEffect(() => {
+    if (activeCinemaStyle) {
+      setCinemaStyleDraft({
+        ...activeCinemaStyle,
+        preferred_inserts: Array.isArray(activeCinemaStyle.preferred_inserts)
+          ? [...activeCinemaStyle.preferred_inserts]
+          : [],
+      });
+    }
+  }, [activeCinemaStyle?.id, activeCinemaStyle?.updated_at]);
+
   useEffect(() => {
     if (currentProject?.bible) {
       setDraftBible(JSON.parse(JSON.stringify(currentProject.bible)));
@@ -275,6 +528,8 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     } else {
       setShotDrafts({});
     }
+    setShotThaiDrafts({});
+    setDirtyShotIds({});
   }, [currentProject?.slug, currentProject?.storyboard?.updated_at, currentProject?.storyboard?.total_shots]);
 
   // Scroll ONLY inside the log box (never scroll the outer page)
@@ -469,6 +724,8 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       llmApiKey: connection.llmApiKey,
       directorPersonaId: activePersonaId,
       llmTemperature: activePersona?.temperature,
+      cinemaStyleId: activeCinemaStyleId,
+      artisticShotRatio: activeArtisticRatio,
       comfyUrl: connection.comfyUrl,
       sidecarUrl: connection.sidecarUrl,
       visualStyle: currentProject.project.visual_style,
@@ -611,6 +868,101 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   };
 
+  const handleSaveCinemaStyle = async (createNew = false) => {
+    if (!cinemaStyleDraft) return;
+    const targetName = createNew
+      ? window.prompt(
+          'ตั้งชื่อสไตล์ภาพยนตร์ใหม่ (เช่น นัวร์สายฝน / ละครเวทีลองเทก):',
+          `${cinemaStyleDraft.name} (Copy)`
+        )
+      : cinemaStyleDraft.name;
+    if (createNew && (!targetName || !targetName.trim())) return;
+
+    setSavingCinemaStyle(true);
+    try {
+      const res = await fetch('/api/novel/cinema-styles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: createNew ? '' : cinemaStyleDraft.id,
+          name: (targetName || cinemaStyleDraft.name).trim(),
+          director_ref: cinemaStyleDraft.director_ref,
+          description_th: cinemaStyleDraft.description_th,
+          default_artistic_ratio: cinemaStyleDraft.default_artistic_ratio,
+          shot_grammar_prompt: cinemaStyleDraft.shot_grammar_prompt,
+          preferred_inserts: cinemaStyleDraft.preferred_inserts,
+          createNew,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Save cinema style failed');
+      if (Array.isArray(data.styles)) setCinemaStyles(data.styles);
+      if (data.style) {
+        setCinemaStyleDraft({ ...data.style });
+        if (currentProject) {
+          await handlePatchProject({
+            cinema_style_id: data.style.id,
+            artistic_shot_ratio: data.style.default_artistic_ratio,
+          });
+        }
+      }
+      onNotify(
+        createNew
+          ? `สร้างและเลือกสไตล์ภาพยนตร์ "${data.style?.name}" แล้ว!`
+          : `บันทึกสไตล์ภาพยนตร์ "${data.style?.name}" แล้ว`,
+        'success'
+      );
+    } catch (e: any) {
+      onNotify(e.message, 'warn');
+    } finally {
+      setSavingCinemaStyle(false);
+    }
+  };
+
+  const handleResetCinemaStyle = async () => {
+    if (!cinemaStyleDraft || !cinemaStyleDraft.is_builtin) return;
+    if (!window.confirm(`รีเซ็ตสไตล์ "${cinemaStyleDraft.name}" กลับเป็นค่าเริ่มต้นของระบบใช่ไหม?`)) return;
+    setSavingCinemaStyle(true);
+    try {
+      const res = await fetch('/api/novel/cinema-styles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset', id: cinemaStyleDraft.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Reset failed');
+      if (Array.isArray(data.styles)) setCinemaStyles(data.styles);
+      if (data.style) setCinemaStyleDraft({ ...data.style });
+      onNotify(`รีเซ็ตสไตล์ "${cinemaStyleDraft.name}" กลับเป็นค่าเริ่มต้นแล้ว`, 'info');
+    } catch (e: any) {
+      onNotify(e.message, 'warn');
+    } finally {
+      setSavingCinemaStyle(false);
+    }
+  };
+
+  const handleDeleteCinemaStyle = async () => {
+    if (!cinemaStyleDraft || cinemaStyleDraft.is_builtin) return;
+    if (!window.confirm(`ต้องการลบสไตล์ภาพยนตร์ "${cinemaStyleDraft.name}" ใช่ไหม?`)) return;
+    setSavingCinemaStyle(true);
+    try {
+      const res = await fetch(`/api/novel/cinema-styles?id=${encodeURIComponent(cinemaStyleDraft.id)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Delete failed');
+      if (Array.isArray(data.styles)) setCinemaStyles(data.styles);
+      if (currentProject) {
+        await handlePatchProject({ cinema_style_id: 'classic_balanced' });
+      }
+      onNotify(`ลบสไตล์ภาพยนตร์ "${cinemaStyleDraft.name}" แล้ว`, 'info');
+    } catch (e: any) {
+      onNotify(e.message, 'warn');
+    } finally {
+      setSavingCinemaStyle(false);
+    }
+  };
+
   const handleSaveBible = async () => {
     if (!currentProject || !draftBible) return;
     setSavingBible(true);
@@ -669,8 +1021,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const handleUploadEntityRef = async (
     kind: 'character' | 'location',
     entityId: string,
-    file: File,
-    wardrobeId?: string
+    file: File
   ) => {
     if (!currentProject) return;
     try {
@@ -678,18 +1029,12 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       fd.append('project', currentProject.slug);
       fd.append('kind', kind);
       fd.append('entityId', entityId);
-      if (wardrobeId) fd.append('wardrobeId', wardrobeId);
       fd.append('file', file);
       const res = await fetch('/api/novel/bible', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload ref failed');
       await loadProjects();
-      onNotify(
-        wardrobeId
-          ? `อัปโหลดรูปชุด ${wardrobeId} สำหรับ ${entityId} แล้ว`
-          : `อัปโหลดรูป Ref สำหรับ ${entityId} แล้ว`,
-        'success'
-      );
+      onNotify(`อัปโหลดรูป Ref สำหรับ ${entityId} แล้ว`, 'success');
     } catch (e: any) {
       onNotify(e.message, 'warn');
     }
@@ -706,51 +1051,164 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       aliases: [],
       description_th: '',
       visual_anchor_en: 'young adult, expressive eyes, natural proportions, detailed face',
-      portrait_prompt_en: 'portrait facing camera, clean neutral studio background',
+      portrait_prompt_en: 'clean head-and-shoulders portrait facing camera, clear facial features',
       default_outfit_en: 'casual modern attire',
-      wardrobe_variants: [
-        {
-          id: 'outfit_default',
-          label_th: 'ชุดหลัก',
-          occasion_th: 'ฉากทั่วไป',
-          outfit_en: 'casual modern attire',
-          ref_image_rel: `bible/refs/${newId}__outfit_default.png`,
-        },
-      ],
       ref_image_rel: `bible/refs/${newId}.png`,
     };
     setDraftBible({ ...draftBible, characters: [...draftBible.characters, newChar] });
+  };
+
+  const setShotFieldThaiDraft = (
+    shotId: number,
+    field: ShotThaiField,
+    draft: string | undefined
+  ) => {
+    setShotThaiDrafts((prev) => {
+      const curr = { ...(prev[shotId] || {}) };
+      if (draft === undefined) {
+        delete curr[field];
+      } else {
+        curr[field] = draft;
+      }
+      if (Object.keys(curr).length === 0) {
+        const next = { ...prev };
+        delete next[shotId];
+        return next;
+      }
+      return { ...prev, [shotId]: curr };
+    });
+  };
+
+  const handleTranslateShotToThai = async (shot: NovelShot) => {
+    if (translatingShotId !== null) return;
+    setExpandedShotIds((prev) => ({ ...prev, [shot.shot_id]: true }));
+    const fieldsToTranslate: ShotThaiField[] = [];
+    const texts: string[] = [];
+
+    if (shot.keyframe_prompt_en?.trim()) {
+      fieldsToTranslate.push('keyframe_prompt_en');
+      texts.push(shot.keyframe_prompt_en);
+    }
+    if (shot.motion_prompt_en?.trim()) {
+      fieldsToTranslate.push('motion_prompt_en');
+      texts.push(shot.motion_prompt_en);
+    }
+    if (shot.audio_prompt_en?.trim()) {
+      fieldsToTranslate.push('audio_prompt_en');
+      texts.push(shot.audio_prompt_en);
+    }
+    if (fieldsToTranslate.length === 0) return;
+
+    setTranslatingShotId(shot.shot_id);
+    try {
+      const translated = await translateBatchLightweight(texts, 'en2th');
+      const nextMap: Partial<Record<ShotThaiField, string>> = {};
+      fieldsToTranslate.forEach((f, idx) => {
+        nextMap[f] = translated[idx] ?? texts[idx];
+      });
+      setShotThaiDrafts((prev) => ({
+        ...prev,
+        [shot.shot_id]: { ...(prev[shot.shot_id] || {}), ...nextMap },
+      }));
+    } catch (e: any) {
+      onNotify(e?.message || 'แปลเป็นภาษาไทยไม่สำเร็จ', 'warn');
+    } finally {
+      setTranslatingShotId(null);
+    }
+  };
+
+  const resolveShotToEnglish = async (shot: NovelShot): Promise<NovelShot> => {
+    const draftsForShot = shotThaiDrafts[shot.shot_id] || {};
+    const fields: ShotThaiField[] = ['keyframe_prompt_en', 'motion_prompt_en', 'audio_prompt_en'];
+    const pendingFields: ShotThaiField[] = [];
+    const sourceTexts: string[] = [];
+
+    for (const f of fields) {
+      const thDraft = draftsForShot[f];
+      if (thDraft !== undefined) {
+        pendingFields.push(f);
+        sourceTexts.push(thDraft);
+      } else if (containsThai(shot[f])) {
+        pendingFields.push(f);
+        sourceTexts.push(shot[f]);
+      }
+    }
+
+    if (pendingFields.length === 0) return shot;
+
+    setTranslatingShotId(shot.shot_id);
+    try {
+      const translated = await translateBatchLightweight(sourceTexts, 'th2en');
+      const updatedShot: NovelShot = { ...shot };
+      pendingFields.forEach((f, idx) => {
+        updatedShot[f] = translated[idx] ?? sourceTexts[idx];
+      });
+      setShotDrafts((prev) => ({ ...prev, [shot.shot_id]: updatedShot }));
+      setShotThaiDrafts((prev) => {
+        if (!prev[shot.shot_id]) return prev;
+        const next = { ...prev };
+        delete next[shot.shot_id];
+        return next;
+      });
+      return updatedShot;
+    } finally {
+      setTranslatingShotId(null);
+    }
+  };
+
+  const handleTranslateShotBackToEn = async (shot: NovelShot) => {
+    if (translatingShotId !== null) return;
+    try {
+      await resolveShotToEnglish(shot);
+      onNotify(`แปล Shot #${shot.shot_id} กลับเป็นภาษาอังกฤษพร้อมใช้งานแล้ว`, 'success');
+    } catch (e: any) {
+      onNotify(e?.message || 'แปลกลับเป็นภาษาอังกฤษไม่สำเร็จ', 'warn');
+    }
   };
 
   const handleSaveShot = async (shot: NovelShot, silent = false): Promise<boolean> => {
     if (!currentProject) return false;
     setSavingShotId(shot.shot_id);
     try {
+      const resolvedShot = await resolveShotToEnglish(shot);
+      const knownCharIds = new Set(
+        (currentProject.bible?.characters || []).map((c) => c.id)
+      );
+      const taggedIds: string[] = [];
+      const tagRegex = /\[(char_[a-zA-Z0-9_-]+)\]/g;
+      let tagMatch: RegExpExecArray | null;
+      while ((tagMatch = tagRegex.exec(resolvedShot.keyframe_prompt_en || '')) !== null) {
+        const cid = tagMatch[1];
+        if (knownCharIds.has(cid) && !taggedIds.includes(cid)) {
+          taggedIds.push(cid);
+        }
+      }
+      const syncedCharacterIds =
+        taggedIds.length > 0 ? taggedIds.slice(0, 8) : resolvedShot.character_ids;
       const res = await fetch('/api/novel/storyboard', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           project: currentProject.slug,
-          shotId: shot.shot_id,
+          shotId: resolvedShot.shot_id,
           updates: {
-            title: shot.title,
-            thai_story_beat: shot.thai_story_beat,
-            character_ids: shot.character_ids,
-            wardrobe_map: shot.wardrobe_map,
-            location_id: shot.location_id,
-            shot_type: shot.shot_type,
-            camera_angle: shot.camera_angle,
-            camera_movement: shot.camera_movement,
-            mood: shot.mood,
-            scene_reality: shot.scene_reality,
-            continuity_mode: shot.continuity_mode,
-            estimated_duration_sec: shot.estimated_duration_sec,
-            lighting_lock_en: shot.lighting_lock_en,
-            keyframe_prompt_en: shot.keyframe_prompt_en,
-            negative_prompt_en: shot.negative_prompt_en,
-            motion_prompt_en: shot.motion_prompt_en,
-            audio_prompt_en: shot.audio_prompt_en,
-            dialogue_or_narration_th: shot.dialogue_or_narration_th,
+            title: resolvedShot.title,
+            thai_story_beat: resolvedShot.thai_story_beat,
+            character_ids: syncedCharacterIds,
+            location_id: resolvedShot.location_id,
+            shot_type: resolvedShot.shot_type,
+            camera_angle: resolvedShot.camera_angle,
+            camera_movement: resolvedShot.camera_movement,
+            mood: resolvedShot.mood,
+            framing_focus: resolvedShot.framing_focus,
+            continuity_mode: resolvedShot.continuity_mode,
+            estimated_duration_sec: resolvedShot.estimated_duration_sec,
+            lighting_lock_en: resolvedShot.lighting_lock_en,
+            keyframe_prompt_en: resolvedShot.keyframe_prompt_en,
+            negative_prompt_en: resolvedShot.negative_prompt_en,
+            motion_prompt_en: resolvedShot.motion_prompt_en,
+            audio_prompt_en: resolvedShot.audio_prompt_en,
+            dialogue_or_narration_th: resolvedShot.dialogue_or_narration_th,
           },
         }),
       });
@@ -758,9 +1216,15 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         const d = await res.json();
         throw new Error(d.error || 'Save shot failed');
       }
+      setDirtyShotIds((prev) => {
+        if (!prev[shot.shot_id]) return prev;
+        const next = { ...prev };
+        delete next[shot.shot_id];
+        return next;
+      });
       await loadProjects(true);
       if (!silent) {
-        onNotify(`บันทึก Shot #${shot.shot_id} แล้ว`, 'success');
+        onNotify(`บันทึก Shot #${resolvedShot.shot_id} แล้ว`, 'success');
       }
       return true;
     } catch (e: any) {
@@ -790,6 +1254,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
           llmApiKey: connection.llmApiKey,
           directorPersonaId: activePersonaId,
           llmTemperature: activePersona?.temperature,
+          cinemaStyleId: activeCinemaStyleId,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -800,11 +1265,25 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         ...prev,
         [shot.shot_id]: data.shot,
       }));
+      setShotThaiDrafts((prev) => {
+        if (!prev[shot.shot_id]) return prev;
+        const next = { ...prev };
+        delete next[shot.shot_id];
+        return next;
+      });
+      setDirtyShotIds((prev) => {
+        if (!prev[shot.shot_id]) return prev;
+        const next = { ...prev };
+        delete next[shot.shot_id];
+        return next;
+      });
       setExpandedShotIds((prev) => ({ ...prev, [shot.shot_id]: true }));
       setRepromptOpenShotId(null);
       await loadProjects(true);
       onNotify(
-        `✨ Re-Prompt Shot #${shot.shot_id} สำเร็จ: ${data.summary_th || 'อัปเดต Prompt แล้ว'}`,
+        `✨ Re-Prompt${data.used_vision ? ' (👁️ Vision เห็นภาพเดิม)' : ''} Shot #${shot.shot_id} สำเร็จ: ${
+          data.summary_th || 'อัปเดต Prompt แล้ว'
+        }`,
         'success'
       );
       if (alsoRenderImage) {
@@ -821,7 +1300,10 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   };
 
-  const handleSendToVideoQueue = async (shot: NovelShot) => {
+  const handleSendToVideoQueue = async (
+    shot: NovelShot,
+    profile: VideoQualityProfile = 'turbo_fast'
+  ) => {
     if (!currentProject) return;
     const panelFname = `shot_${String(shot.shot_id).padStart(3, '0')}.png`;
     const meta = currentProject.files.panels[panelFname];
@@ -831,7 +1313,8 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
 
     try {
-      const url = mediaUrl(shot.panel_image_rel || `storyboard/panels/${panelFname}`, meta.mtimeMs);
+      const resolvedShot = await resolveShotToEnglish(shot);
+      const url = mediaUrl(resolvedShot.panel_image_rel || `storyboard/panels/${panelFname}`, meta.mtimeMs);
       const res = await fetch(url);
       if (!res.ok) throw new Error('โหลดภาพ Storyboard ไม่สำเร็จ');
       const blob = await res.blob();
@@ -843,35 +1326,48 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       });
 
       const aspect = currentProject.project.aspect_ratio;
+      const isNatural = profile === 'natural_master';
       const dims =
         aspect === '9:16'
-          ? { w: 576, h: 1024 }
+          ? isNatural
+            ? { w: 704, h: 1248 }
+            : { w: 576, h: 1024 }
           : aspect === '1:1'
-          ? { w: 768, h: 768 }
+          ? isNatural
+            ? { w: 896, h: 896 }
+            : { w: 768, h: 768 }
+          : isNatural
+          ? { w: 1248, h: 704 }
           : { w: 1024, h: 576 };
 
-      const dur = shot.estimated_duration_sec || 5;
+      const dur = resolvedShot.estimated_duration_sec || 5;
       const frames = dur <= 3 ? 73 : dur >= 10 ? 243 : 124;
 
       const config: PromptConfig = {
         taskMode: currentProject.project.intensity === 'explicit' ? 'nsfw_motion' : 'music_video',
         mode: 'i2v',
-        positivePrompt: `${shot.motion_prompt_en || shot.keyframe_prompt_en}. Lighting: ${shot.lighting_lock_en}`,
-        audioPrompt: shot.audio_prompt_en || 'subtle cinematic ambient sound',
-        negativePrompt: shot.negative_prompt_en || 'blurry, jitter, distorted face',
+        videoQualityProfile: profile,
+        videoRefMode: 'i2v_first_frame',
+        positivePrompt: `${resolvedShot.motion_prompt_en || resolvedShot.keyframe_prompt_en}. Lighting: ${resolvedShot.lighting_lock_en}`,
+        audioPrompt: resolvedShot.audio_prompt_en || 'subtle cinematic ambient sound',
+        negativePrompt: resolvedShot.negative_prompt_en || 'blurry, jitter, distorted face',
         aspectRatio: aspect,
         width: dims.w,
         height: dims.h,
         frames,
-        steps: 8,
-        cfg: 2.0,
+        steps: isNatural ? 24 : 8,
+        cfg: 1.0,
         seed: Math.floor(Math.random() * 9007199254740991),
         randomizeSeed: true,
-        turboLoraStrength: currentProject.project.intensity === 'explicit' ? 0.9 : 1.0,
+        turboLoraStrength: isNatural
+          ? 0
+          : currentProject.project.intensity === 'explicit'
+          ? 0.9
+          : 1.0,
         uncensoredLoraStrength: currentProject.project.intensity === 'explicit' ? 0.5 : 0,
         inputImageBase64: base64,
         inputImageFilename: `${currentProject.slug}_${panelFname}`,
-        originalThaiPrompt: `[${shot.shot_code}] ${shot.thai_story_beat}`,
+        originalThaiPrompt: `[${resolvedShot.shot_code}] ${resolvedShot.thai_story_beat}`,
       };
 
       const item: QueueItem = {
@@ -881,7 +1377,12 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         status: 'pending',
       };
       onSendShotToVideoQueue(item);
-      onNotify(`ส่ง Shot #${shot.shot_id} เข้าคิว MiniMax-H3 I2V ใน Studio หลักแล้ว!`, 'success');
+      onNotify(
+        `ส่ง Shot #${shot.shot_id} เข้าคิว MiniMax-H3 I2V (${
+          isNatural ? `Natural Master 24 Steps · ${dims.w}×${dims.h}` : `Fast Preview 8 Steps · ${dims.w}×${dims.h}`
+        }) ใน Studio หลักแล้ว!`,
+        'success'
+      );
     } catch (e: any) {
       onNotify(e.message, 'warn');
     }
@@ -1001,7 +1502,18 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                   : 'text-gray-400 hover:text-white'
               }`}
             >
-              🖥️ Qwen4 Colab/Local
+              🖥️ Qwen4 Colab
+            </button>
+            <button
+              type="button"
+              onClick={() => onSwitchLlmMode('ollama_local')}
+              className={`px-2 py-1 rounded font-semibold transition ${
+                connection.llmProviderMode === 'ollama_local'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              🦙 Gemma 4 Local
             </button>
             <button
               type="button"
@@ -1015,6 +1527,22 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
               ⚡ OpenRouter API
             </button>
           </div>
+          {connection.llmProviderMode === 'ollama_local' && (
+            <select
+              value={connection.llmModel || DEFAULT_OLLAMA_MODEL}
+              onChange={(e) => onChangeLlmModel(e.target.value)}
+              className="bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-mono max-w-[210px]"
+            >
+              {(connection.ollamaModels && connection.ollamaModels.length > 0
+                ? connection.ollamaModels
+                : [connection.llmModel || DEFAULT_OLLAMA_MODEL]
+              ).map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          )}
           {connection.llmProviderMode === 'openrouter' && (
             <select
               value={
@@ -1445,6 +1973,218 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             )}
           </div>
 
+          {/* Cinematography / Film Directing Style Selector & Editable Preset Manager */}
+          <div className="bg-studio-950/80 border border-amber-500/30 rounded-xl p-3 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                <span className="text-[11px] font-bold text-amber-300 flex items-center space-x-1.5 shrink-0">
+                  <Film className="w-3.5 h-3.5" />
+                  <span>สไตล์การกำกับภาพยนตร์:</span>
+                </span>
+                <select
+                  value={activeCinemaStyleId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    const nextStyle = cinemaStyles.find((s) => s.id === nextId);
+                    handlePatchProject({
+                      cinema_style_id: nextId,
+                      artistic_shot_ratio: nextStyle?.default_artistic_ratio ?? 0.25,
+                    });
+                  }}
+                  className="bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white max-w-[320px]"
+                >
+                  {cinemaStyles.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.director_ref})
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={String(Math.round(activeArtisticRatio * 100))}
+                  onChange={(e) =>
+                    handlePatchProject({ artistic_shot_ratio: Number(e.target.value) / 100 })
+                  }
+                  title="สัดส่วนช็อตศิลปะ / ECU ซูมนิ้ว-มือ-ตา-ปาก / ช็อตแทรกบรรยากาศ"
+                  className="bg-studio-900 border border-amber-500/35 rounded-lg px-2 py-1.5 text-[11px] text-amber-200"
+                >
+                  <option value="20">ช็อตศิลปะ 20% (สมดุล)</option>
+                  <option value="25">ช็อตศิลปะ 25% (หนังโรง)</option>
+                  <option value="35">ช็อตศิลปะ 35% (อาร์ตกลาง)</option>
+                  <option value="40">ช็อตศิลปะ 40% (อาร์ตเด่น)</option>
+                  <option value="45">ช็อตศิลปะ 45% (หว่อง/A24)</option>
+                  <option value="50">ช็อตศิลปะ 50% (ศิลปะจัด)</option>
+                  <option value="60">ช็อตศิลปะ 60% (กวีภาพ)</option>
+                </select>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowCinemaStyleEditor((v) => !v)}
+                className="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-amber-200 text-[11px] font-semibold flex items-center space-x-1 transition"
+              >
+                <span>{showCinemaStyleEditor ? 'ซ่อนตัวแก้ไขสไตล์ภาพ' : 'แก้ไข / สร้างสไตล์ภาพใหม่'}</span>
+                {showCinemaStyleEditor ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+            </div>
+
+            {activeCinemaStyle && !showCinemaStyleEditor && activeCinemaStyle.description_th && (
+              <p className="text-[11px] text-gray-400 leading-relaxed">
+                {activeCinemaStyle.description_th}
+              </p>
+            )}
+
+            {showCinemaStyleEditor && cinemaStyleDraft && (
+              <div className="border-t border-studio-800 pt-3 space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[10px] text-gray-400 mb-1">ชื่อสไตล์ภาพยนตร์</label>
+                    <input
+                      type="text"
+                      value={cinemaStyleDraft.name}
+                      onChange={(e) => setCinemaStyleDraft({ ...cinemaStyleDraft, name: e.target.value })}
+                      className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-gray-400 mb-1">ผู้กำกับ / แนวอ้างอิง</label>
+                    <input
+                      type="text"
+                      value={cinemaStyleDraft.director_ref}
+                      onChange={(e) =>
+                        setCinemaStyleDraft({ ...cinemaStyleDraft, director_ref: e.target.value })
+                      }
+                      placeholder="เช่น Wong Kar-wai • Christopher Doyle"
+                      className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-gray-400 mb-1">
+                      สัดส่วนช็อตศิลปะเริ่มต้น:{' '}
+                      <strong className="text-amber-300">
+                        {Math.round((cinemaStyleDraft.default_artistic_ratio ?? 0.35) * 100)}%
+                      </strong>
+                    </label>
+                    <input
+                      type="range"
+                      min={0}
+                      max={0.7}
+                      step={0.05}
+                      value={cinemaStyleDraft.default_artistic_ratio ?? 0.35}
+                      onChange={(e) =>
+                        setCinemaStyleDraft({
+                          ...cinemaStyleDraft,
+                          default_artistic_ratio: Number(e.target.value),
+                        })
+                      }
+                      className="w-full accent-amber-500 mt-1"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-gray-400 mb-1">คำอธิบายสไตล์ภาพ (ภาษาไทย)</label>
+                  <input
+                    type="text"
+                    value={cinemaStyleDraft.description_th}
+                    onChange={(e) =>
+                      setCinemaStyleDraft({ ...cinemaStyleDraft, description_th: e.target.value })
+                    }
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-200"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-gray-400 mb-1">
+                    ช็อตแทรกประจำสไตล์ (คั่นด้วยเครื่องหมายจุลภาค , หรือขึ้นบรรทัดใหม่)
+                  </label>
+                  <input
+                    type="text"
+                    value={(cinemaStyleDraft.preferred_inserts || []).join(', ')}
+                    onChange={(e) =>
+                      setCinemaStyleDraft({
+                        ...cinemaStyleDraft,
+                        preferred_inserts: e.target.value
+                          .split(',')
+                          .map((x) => x.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-200"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] text-gray-400 mb-1">
+                    คำสั่งไวยากรณ์ภาพยนตร์ (Shot Grammar Prompt — ส่งให้ Qwen4 ตอนแตก Storyboard &amp; Re-Prompt)
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={cinemaStyleDraft.shot_grammar_prompt}
+                    onChange={(e) =>
+                      setCinemaStyleDraft({
+                        ...cinemaStyleDraft,
+                        shot_grammar_prompt: e.target.value,
+                      })
+                    }
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg p-2.5 text-xs font-mono text-gray-100 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveCinemaStyle(false)}
+                      disabled={savingCinemaStyle}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5"
+                    >
+                      {savingCinemaStyle ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Save className="w-3.5 h-3.5" />
+                      )}
+                      <span>บันทึกทับสไตล์นี้</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleSaveCinemaStyle(true)}
+                      disabled={savingCinemaStyle}
+                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5"
+                    >
+                      <CopyPlus className="w-3.5 h-3.5" />
+                      <span>บันทึกเป็นสไตล์ใหม่</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {cinemaStyleDraft.is_builtin ? (
+                      <button
+                        type="button"
+                        onClick={handleResetCinemaStyle}
+                        disabled={savingCinemaStyle}
+                        className="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-300 text-[11px] flex items-center space-x-1"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>รีเซ็ตค่าเริ่มต้น</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleDeleteCinemaStyle}
+                        disabled={savingCinemaStyle}
+                        className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-200 text-[11px] flex items-center space-x-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        <span>ลบสไตล์นี้</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* 3-Phase Stepper Tabs */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {[
@@ -1718,18 +2458,18 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           className="bg-studio-950 border border-studio-800 rounded-xl p-4 space-y-3"
                         >
                           <div className="flex gap-3.5">
-                            <div className="w-28 h-36 rounded-xl bg-studio-900 border border-studio-700 overflow-hidden shrink-0 flex items-center justify-center relative group">
+                            <div className="w-36 h-36 rounded-xl bg-studio-950 border border-studio-700 overflow-hidden shrink-0 flex items-center justify-center relative group p-0.5">
                               {refImgSrc ? (
                                 <>
                                   <img
                                     src={refImgSrc}
                                     alt={char.name}
-                                    className="w-full h-full object-cover cursor-pointer"
-                                    onClick={() => setLightboxUrl({ url: refImgSrc, title: char.name })}
+                                    className="w-full h-full object-contain cursor-pointer rounded-lg"
+                                    onClick={() => setLightboxUrl({ url: refImgSrc, title: `${char.name} (Character Ref)` })}
                                   />
                                 </>
                               ) : (
-                                <span className="text-[11px] text-gray-500 text-center px-2">ยังไม่มีรูป Ref</span>
+                                <span className="text-[11px] text-gray-500 text-center px-2">ยังไม่มีแผ่น Ref หลายมุม</span>
                               )}
                             </div>
 
@@ -1781,25 +2521,11 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                   }
                                   disabled={activeJob?.status === 'running'}
                                   className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center space-x-1"
-                                  title="เจนหน้า Master และรูปตัวแบบครบทุกชุดของตัวละครนี้"
+                                  title="เจนแผ่น Ref หลายมุม (หัว หน้าตรง/3-4/หันข้าง + เต็มตัว หน้า/หันข้าง/หลัง) รวมเป็น 1 แผ่นเพื่อล็อกหน้าและสัดส่วนรูปร่างทุกมุม"
                                 >
                                   <Sparkles className="w-3 h-3" />
-                                  <span>{refImgSrc ? 'เจนหน้า+ทุกชุด' : 'เจนรูปตัวละคร'}</span>
+                                  <span>{refImgSrc ? 'เจน Ref หลายมุมใหม่' : 'เจน Ref หลายมุม'}</span>
                                 </button>
-
-                                {refImgSrc && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      saveBibleAndGenRefs({ charId: char.id, wardrobeId: '__master__', force: true })
-                                    }
-                                    disabled={activeJob?.status === 'running'}
-                                    className="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 text-indigo-200 text-[11px] font-semibold"
-                                    title="เจนเฉพาะรูปหน้า Master (ไม่ทับรูปชุดที่มีอยู่)"
-                                  >
-                                    เจนเฉพาะหน้า
-                                  </button>
-                                )}
 
                                 <label className="px-2.5 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-200 text-[11px] font-semibold cursor-pointer flex items-center space-x-1">
                                   <Upload className="w-3 h-3" />
@@ -1832,180 +2558,32 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           </div>
 
                           <div className="space-y-2 text-[11px]">
-                            <div>
-                              <label className="block text-[10px] text-amber-300 mb-0.5">
-                                🧬 Visual Anchor (EN — ใช้ล็อกหน้า/ทรงผมทุกช็อต)
-                              </label>
-                              <textarea
-                                rows={2}
-                                value={char.visual_anchor_en}
-                                onChange={(e) => updateChar({ visual_anchor_en: e.target.value })}
-                                className="w-full bg-studio-900 border border-studio-800 rounded-lg p-2 text-gray-100"
-                              />
-                            </div>
+                            <BilingualPromptField
+                              label="🧬 Visual Anchor (EN — ใช้ล็อกหน้า/ทรงผมทุกช็อต)"
+                              labelClassName="text-[10px] text-amber-300 flex items-center gap-1.5"
+                              rows={2}
+                              compact
+                              value={char.visual_anchor_en}
+                              onChange={(val) => updateChar({ visual_anchor_en: val })}
+                              onError={(msg) => onNotify(msg, 'warn')}
+                            />
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              <div>
-                                <label className="block text-[10px] text-gray-400 mb-0.5">Portrait Prompt (EN)</label>
-                                <textarea
-                                  rows={2}
-                                  value={char.portrait_prompt_en}
-                                  onChange={(e) => updateChar({ portrait_prompt_en: e.target.value })}
-                                  className="w-full bg-studio-900 border border-studio-800 rounded-lg p-2 text-gray-200"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[10px] text-gray-400 mb-0.5">Default Outfit (EN)</label>
-                                <textarea
-                                  rows={2}
-                                  value={char.default_outfit_en}
-                                  onChange={(e) => updateChar({ default_outfit_en: e.target.value })}
-                                  className="w-full bg-studio-900 border border-studio-800 rounded-lg p-2 text-gray-200"
-                                />
-                              </div>
-                            </div>
-
-                            {/* Per-Wardrobe Reference Portraits */}
-                            <div className="pt-2 border-t border-studio-800/80 space-y-2">
-                              <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-semibold text-fuchsia-300">
-                                  👗 รูปตัวแบบแยกตามชุดในฉาก ({(char.wardrobe_variants || []).length} ชุด — ล็อกชุดไม่ให้ AI หลุด)
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const list = [...(char.wardrobe_variants || [])];
-                                    const n = list.length + 1;
-                                    const newWid = `outfit_${n}_${Date.now().toString(36).slice(-3)}`;
-                                    list.push({
-                                      id: newWid,
-                                      label_th: `ชุดที่ ${n}`,
-                                      occasion_th: 'ระบุสถานที่/โอกาส',
-                                      outfit_en: '',
-                                      ref_image_rel: `bible/refs/${char.id}__${newWid}.png`,
-                                    });
-                                    updateChar({ wardrobe_variants: list });
-                                  }}
-                                  className="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-[10px] text-fuchsia-200 flex items-center space-x-1"
-                                >
-                                  <Plus className="w-3 h-3" />
-                                  <span>เพิ่มชุด</span>
-                                </button>
-                              </div>
-
-                              <div className="space-y-2">
-                                {(char.wardrobe_variants || []).map((w, wIdx) => {
-                                  const wFname = `${char.id}__${w.id}.png`;
-                                  const wMeta = currentProject.files.refs[wFname];
-                                  const wImgSrc = wMeta
-                                    ? mediaUrl(w.ref_image_rel || `bible/refs/${wFname}`, wMeta.mtimeMs)
-                                    : '';
-
-                                  const updateWardrobe = (patch: Partial<typeof w>) => {
-                                    const nextW = [...(char.wardrobe_variants || [])];
-                                    nextW[wIdx] = { ...w, ...patch };
-                                    updateChar({ wardrobe_variants: nextW });
-                                  };
-
-                                  return (
-                                    <div
-                                      key={w.id || wIdx}
-                                      className="flex gap-2.5 bg-studio-900/70 border border-studio-800 rounded-lg p-2"
-                                    >
-                                      <div className="w-16 h-20 rounded-lg bg-studio-950 border border-studio-700 overflow-hidden shrink-0 flex items-center justify-center">
-                                        {wImgSrc ? (
-                                          <img
-                                            src={wImgSrc}
-                                            alt={`${char.name} - ${w.label_th}`}
-                                            className="w-full h-full object-cover cursor-pointer"
-                                            onClick={() =>
-                                              setLightboxUrl({
-                                                url: wImgSrc,
-                                                title: `${char.name} — ${w.label_th}`,
-                                              })
-                                            }
-                                          />
-                                        ) : (
-                                          <span className="text-[9px] text-gray-500 text-center px-1">ยังไม่เจน</span>
-                                        )}
-                                      </div>
-
-                                      <div className="flex-1 min-w-0 space-y-1.5">
-                                        <div className="flex items-center gap-1.5">
-                                          <input
-                                            type="text"
-                                            value={w.label_th}
-                                            onChange={(e) => updateWardrobe({ label_th: e.target.value })}
-                                            placeholder="ชื่อชุด (เช่น ชุดดินเนอร์)"
-                                            className="bg-studio-950 border border-studio-700 rounded px-1.5 py-0.5 text-[11px] font-semibold text-white w-32"
-                                          />
-                                          <input
-                                            type="text"
-                                            value={w.occasion_th || ''}
-                                            onChange={(e) => updateWardrobe({ occasion_th: e.target.value })}
-                                            placeholder="สถานที่/เหตุการณ์ที่ใส่"
-                                            className="bg-studio-950 border border-studio-700 rounded px-1.5 py-0.5 text-[10px] text-amber-200 flex-1 min-w-0"
-                                          />
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              const nextW = (char.wardrobe_variants || []).filter((_, i) => i !== wIdx);
-                                              updateChar({ wardrobe_variants: nextW });
-                                            }}
-                                            className="p-0.5 text-gray-500 hover:text-rose-400"
-                                            title="ลบชุดนี้"
-                                          >
-                                            <Trash2 className="w-3 h-3" />
-                                          </button>
-                                        </div>
-
-                                        <input
-                                          type="text"
-                                          value={w.outfit_en}
-                                          onChange={(e) => updateWardrobe({ outfit_en: e.target.value })}
-                                          placeholder="English outfit prompt (top, bottom, colors, fabric)..."
-                                          className="w-full bg-studio-950 border border-studio-800 rounded px-1.5 py-1 text-[10px] text-gray-200"
-                                        />
-
-                                        <div className="flex flex-wrap items-center gap-1.5">
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              saveBibleAndGenRefs({
-                                                charId: char.id,
-                                                wardrobeId: w.id,
-                                                force: true,
-                                              })
-                                            }
-                                            disabled={activeJob?.status === 'running' || !w.outfit_en.trim()}
-                                            className="px-2 py-0.5 rounded bg-fuchsia-600/80 hover:bg-fuchsia-500 disabled:opacity-40 text-white text-[10px] font-semibold flex items-center space-x-1"
-                                          >
-                                            <Sparkles className="w-2.5 h-2.5" />
-                                            <span>{wImgSrc ? 'เจนชุดใหม่' : 'เจนชุดนี้'}</span>
-                                          </button>
-
-                                          <label className="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-gray-200 text-[10px] cursor-pointer flex items-center space-x-1">
-                                            <Upload className="w-2.5 h-2.5" />
-                                            <span>อัปโหลด</span>
-                                            <input
-                                              type="file"
-                                              accept="image/*"
-                                              className="hidden"
-                                              onChange={(e) => {
-                                                const f = e.target.files?.[0];
-                                                if (f) handleUploadEntityRef('character', char.id, f, w.id);
-                                              }}
-                                            />
-                                          </label>
-
-                                          <span className="text-[9px] text-gray-500 ml-auto font-mono">
-                                            id: {w.id}
-                                          </span>
-                                        </div>
-                                      </div>
-                                    </div>
-                                  );
-                                })}
-                              </div>
+                              <BilingualPromptField
+                                label="Portrait Prompt (EN)"
+                                rows={2}
+                                compact
+                                value={char.portrait_prompt_en}
+                                onChange={(val) => updateChar({ portrait_prompt_en: val })}
+                                onError={(msg) => onNotify(msg, 'warn')}
+                              />
+                              <BilingualPromptField
+                                label="Default Outfit (EN — แนวทางชุดพื้นฐานให้ LLM เขียนลง Prompt)"
+                                rows={2}
+                                compact
+                                value={char.default_outfit_en}
+                                onChange={(val) => updateChar({ default_outfit_en: val })}
+                                onError={(msg) => onNotify(msg, 'warn')}
+                              />
                             </div>
                           </div>
                         </div>
@@ -2069,12 +2647,14 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                   className="w-full h-32 object-cover rounded-lg border border-studio-700 cursor-pointer"
                                 />
                               )}
-                              <textarea
+                              <BilingualPromptField
+                                label="Environment Visual Prompt (EN)"
                                 rows={2}
+                                compact
                                 value={loc.visual_prompt_en}
-                                onChange={(e) => updateLoc({ visual_prompt_en: e.target.value })}
-                                className="w-full bg-studio-950 border border-studio-800 rounded-lg p-2 text-[11px] text-gray-200"
+                                onChange={(val) => updateLoc({ visual_prompt_en: val })}
                                 placeholder="Environment visual prompt (EN)"
+                                onError={(msg) => onNotify(msg, 'warn')}
                               />
                               <input
                                 type="text"
@@ -2101,9 +2681,16 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                 {/* Left: Qwen4 Storyboard Breakdown */}
                 <div className="bg-studio-950 border border-studio-800 rounded-xl p-3.5 space-y-2.5">
-                  <div className="text-xs font-bold text-fuchsia-300 flex items-center space-x-1.5">
-                    <Sparkles className="w-4 h-4" />
-                    <span>1. ให้ Qwen4 แตกนิยายเป็น Storyboard</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-fuchsia-300 flex items-center space-x-1.5">
+                      <Sparkles className="w-4 h-4" />
+                      <span>1. ให้ Qwen4 แตกนิยายเป็น Storyboard</span>
+                    </div>
+                    {activeCinemaStyle && (
+                      <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[10px] text-amber-200">
+                        {activeCinemaStyle.name} • ช็อตศิลปะ {Math.round(activeArtisticRatio * 100)}%
+                      </span>
+                    )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <select
@@ -2222,16 +2809,31 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
                     <button
                       type="button"
-                      onClick={() =>
-                        startNovelJob('gen-panels', {
+                      onClick={async () => {
+                        const pendingShotIds = Array.from(
+                          new Set([
+                            ...Object.keys(shotThaiDrafts).map(Number),
+                            ...Object.keys(dirtyShotIds)
+                              .filter((k) => dirtyShotIds[Number(k)])
+                              .map(Number),
+                          ])
+                        );
+                        for (const sid of pendingShotIds) {
+                          const draftShot = shotDrafts[sid] || shots.find((s) => s.shot_id === sid);
+                          if (draftShot) {
+                            const ok = await handleSaveShot(draftShot, true);
+                            if (!ok) return;
+                          }
+                        }
+                        await startNovelJob('gen-panels', {
                           chapter: sbChapterFilter === 'all' ? '' : sbChapterFilter,
                           maxPanels: maxPanelsInput ? Number(maxPanelsInput) : undefined,
                           useLocationRef,
                           force: forcePanels,
                           autoDisconnect,
-                        })
-                      }
-                      disabled={activeJob?.status === 'running' || shots.length === 0}
+                        });
+                      }}
+                      disabled={activeJob?.status === 'running' || shots.length === 0 || translatingShotId !== null}
                       className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5 ml-auto"
                     >
                       <Play className="w-3.5 h-3.5" />
@@ -2262,39 +2864,103 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                         ...prev,
                         [shot.shot_id]: { ...shot, ...patch },
                       }));
+                      setDirtyShotIds((prev) => ({ ...prev, [shot.shot_id]: true }));
                     };
 
-                    const MAX_SHOT_CHARACTERS = 8;
-                    const MAX_CHARACTER_REFS = 6;
+                    const activeQuickTab = quickInsertTabByShot[shot.shot_id] ?? null;
+                    const keyframeThaiDraft = shotThaiDrafts[shot.shot_id]?.keyframe_prompt_en;
+                    const isKeyframeThaiMode = keyframeThaiDraft !== undefined;
+                    const activeKeyframeText = isKeyframeThaiMode
+                      ? keyframeThaiDraft
+                      : shot.keyframe_prompt_en || '';
 
-                    const toggleCharacter = (cid: string) => {
-                      const currentIds = shot.character_ids || [];
-                      if (currentIds.includes(cid)) {
-                        updateDraft({ character_ids: currentIds.filter((x) => x !== cid) });
-                      } else if (currentIds.length < MAX_SHOT_CHARACTERS) {
-                        updateDraft({ character_ids: [...currentIds, cid] });
+                    const insertIntoKeyframePrompt = (
+                      snippetText: string,
+                      opts?: { charId?: string; prepend?: boolean }
+                    ) => {
+                      const el = keyframeTextareaRefs.current[shot.shot_id];
+                      const current = activeKeyframeText;
+                      const isFocused = typeof document !== 'undefined' && document.activeElement === el;
+                      let nextText = current;
+                      let nextCursor = current.length;
+
+                      if (el && (isFocused || (typeof el.selectionStart === 'number' && el.selectionStart > 0))) {
+                        const start = el.selectionStart ?? current.length;
+                        const end = el.selectionEnd ?? start;
+                        const before = current.slice(0, start);
+                        const after = current.slice(end);
+                        const needSpaceBefore = before.length > 0 && !/\s$/.test(before);
+                        const needSpaceAfter = after.length > 0 && !/^[\s,.;:!?]/.test(after);
+                        const inserted = `${needSpaceBefore ? ' ' : ''}${snippetText}${needSpaceAfter ? ' ' : ''}`;
+                        nextText = `${before}${inserted}${after}`;
+                        nextCursor = before.length + inserted.length;
+                      } else if (opts?.prepend) {
+                        const trimmed = current.trimStart();
+                        nextText = trimmed ? `${snippetText} ${trimmed}` : snippetText;
+                        nextCursor = snippetText.length + (trimmed ? 1 : 0);
                       } else {
-                        updateDraft({ character_ids: [...currentIds.slice(1), cid] });
+                        const trimmed = current.trimEnd();
+                        const sep = !trimmed
+                          ? ''
+                          : opts?.charId
+                          ? ' '
+                          : /[,.;:!?]$/.test(trimmed)
+                          ? ' '
+                          : ', ';
+                        nextText = `${trimmed}${sep}${snippetText}`;
+                        nextCursor = nextText.length;
+                      }
+
+                      if (isKeyframeThaiMode) {
+                        setShotFieldThaiDraft(shot.shot_id, 'keyframe_prompt_en', nextText);
+                        if (opts?.charId && !(shot.character_ids || []).includes(opts.charId)) {
+                          const nextIds = [...(shot.character_ids || []), opts.charId].slice(-8);
+                          updateDraft({ character_ids: nextIds });
+                        }
+                      } else {
+                        const patch: Partial<NovelShot> = { keyframe_prompt_en: nextText };
+                        if (opts?.charId && !(shot.character_ids || []).includes(opts.charId)) {
+                          patch.character_ids = [...(shot.character_ids || []), opts.charId].slice(-8);
+                        }
+                        updateDraft(patch);
+                      }
+
+                      if (el) {
+                        requestAnimationFrame(() => {
+                          el.focus();
+                          try {
+                            el.setSelectionRange(nextCursor, nextCursor);
+                          } catch {
+                            // ignore
+                          }
+                        });
                       }
                     };
 
-                    // Precompute which active characters get image Ref slots (Ref1..Ref6) vs Text-only (extra/no-ref/>6)
-                    const refSlotByCharId: Record<string, number> = {};
-                    let assignedRefCount = 0;
-                    for (const cid of (shot.character_ids || []).slice(0, MAX_SHOT_CHARACTERS)) {
-                      const cObj = characters.find((x) => x.id === cid);
-                      if (!cObj || cObj.skip_ref || assignedRefCount >= MAX_CHARACTER_REFS) continue;
-                      const selWid = (shot.wardrobe_map || {})[cid] || '';
-                      const isNudeW = /nude|naked|undressed/i.test(selWid);
-                      const wFn = !isNudeW && selWid ? `${cid}__${selWid}.png` : '';
-                      const hasAnyRef = Boolean(
-                        (wFn && currentProject.files.refs[wFn]) || currentProject.files.refs[`${cid}.png`]
-                      );
-                      if (hasAnyRef) {
-                        assignedRefCount += 1;
-                        refSlotByCharId[cid] = assignedRefCount;
+                    const applyCameraPreset = (sn: PromptQuickSnippet) => {
+                      if (!sn.cameraKind) {
+                        insertIntoKeyframePrompt(isKeyframeThaiMode ? sn.th : sn.en, {
+                          prepend: sn.prepend,
+                        });
+                        return;
                       }
-                    }
+
+                      const kind = sn.cameraKind;
+                      const cleanedEn = stripConflictingCameraPhrases(shot.keyframe_prompt_en || '', kind, false);
+                      const nextEn = cleanedEn ? `${sn.en} ${cleanedEn}` : sn.en;
+
+                      const patch: Partial<NovelShot> = { keyframe_prompt_en: nextEn };
+                      if (sn.shotTypeValue) patch.shot_type = sn.shotTypeValue;
+                      if (sn.cameraAngleValue) patch.camera_angle = sn.cameraAngleValue;
+                      if (sn.framingFocusValue) patch.framing_focus = sn.framingFocusValue;
+                      updateDraft(patch);
+
+                      if (isKeyframeThaiMode) {
+                        const cleanedTh = stripConflictingCameraPhrases(activeKeyframeText || '', kind, true);
+                        const nextTh = cleanedTh ? `${sn.th} ${cleanedTh}` : sn.th;
+                        setShotFieldThaiDraft(shot.shot_id, 'keyframe_prompt_en', nextTh);
+                      }
+                    };
 
                     return (
                       <div
@@ -2320,37 +2986,6 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                               <span className="px-1.5 py-0.5 rounded bg-studio-900 border border-studio-800 text-fuchsia-300">
                                 ⏱️ {shot.estimated_duration_sec}s • {shot.continuity_mode}
                               </span>
-                              <select
-                                value={shot.scene_reality || 'real'}
-                                onChange={(e) =>
-                                  updateDraft({
-                                    scene_reality: e.target.value as 'real' | 'imagination' | 'flashback' | 'dream',
-                                  })
-                                }
-                                title="แยกภาพเหตุการณ์จริง vs ฉากจินตนาการ/ความฝัน/ย้อนอดีต"
-                                className={`px-1.5 py-0.5 rounded border text-[10px] font-semibold focus:outline-none cursor-pointer ${
-                                  shot.scene_reality === 'imagination'
-                                    ? 'bg-violet-600/30 border-violet-400 text-violet-200'
-                                    : shot.scene_reality === 'dream'
-                                    ? 'bg-sky-600/30 border-sky-400 text-sky-200'
-                                    : shot.scene_reality === 'flashback'
-                                    ? 'bg-amber-600/30 border-amber-400 text-amber-200'
-                                    : 'bg-studio-900 border-studio-700 text-gray-300'
-                                }`}
-                              >
-                                <option value="real" className="bg-studio-950 text-gray-200">
-                                  🎬 เหตุการณ์จริง
-                                </option>
-                                <option value="imagination" className="bg-studio-950 text-violet-200">
-                                  💭 จินตนาการ (ฟุ้ง/เบลอ)
-                                </option>
-                                <option value="dream" className="bg-studio-950 text-sky-200">
-                                  🌙 ความฝัน (หมอกฟุ้ง)
-                                </option>
-                                <option value="flashback" className="bg-studio-950 text-amber-200">
-                                  🎞️ ย้อนอดีต (ฟิล์มเก่า)
-                                </option>
-                              </select>
                             </div>
                           </div>
 
@@ -2399,144 +3034,220 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           )}
                         </div>
 
-                        {/* Character Lock Pills */}
-                        {characters.length > 0 && (
+                        {/* Direct Keyframe Prompt Editor + Zero-LLM Quick-Insert Tools */}
+                        <div className="space-y-2">
+                          <BilingualPromptField
+                            label="Keyframe Image Prompt (แก้ไขตรงนี้ได้เลย)"
+                            rows={4}
+                            textareaRef={(el) => {
+                              keyframeTextareaRefs.current[shot.shot_id] = el;
+                            }}
+                            value={shot.keyframe_prompt_en}
+                            onChange={(val) => updateDraft({ keyframe_prompt_en: val })}
+                            thaiDraft={keyframeThaiDraft}
+                            onThaiDraftChange={(d) =>
+                              setShotFieldThaiDraft(shot.shot_id, 'keyframe_prompt_en', d)
+                            }
+                            isTranslatingExternal={translatingShotId === shot.shot_id}
+                            onError={(msg) => onNotify(msg, 'warn')}
+                          />
+
+                          {/* Quick-Insert Bar (Character [char_id] tags, Camera Framing, Lighting & Style) */}
                           <div className="space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[10px] text-gray-400">
-                                ตัวละครในฉาก (สูงสุด 8 • ล็อกภาพ Ref สูงสุด 6):
-                              </span>
-                              {characters.map((c) => {
-                                const idxInShot = (shot.character_ids || []).indexOf(c.id);
-                                const active = idxInShot >= 0;
-                                const refSlot = refSlotByCharId[c.id];
-                                const isTextOnly = active && !refSlot;
-                                const selectedWid = (shot.wardrobe_map || {})[c.id] || '';
-                                const isNudeW = /nude|naked|undressed/i.test(selectedWid);
-                                const wFname = !isNudeW && selectedWid ? `${c.id}__${selectedWid}.png` : '';
-                                const wMeta = wFname ? currentProject.files.refs[wFname] : undefined;
-                                const refMeta = wMeta || currentProject.files.refs[`${c.id}.png`];
-                                const thumbRel = wMeta
-                                  ? `bible/refs/${wFname}`
-                                  : c.ref_image_rel || `bible/refs/${c.id}.png`;
-                                return (
-                                  <button
-                                    key={c.id}
-                                    type="button"
-                                    onClick={() => toggleCharacter(c.id)}
-                                    title={
-                                      isTextOnly
-                                        ? c.skip_ref
-                                          ? 'ตัวประกอบ (Text-only): บรรยายด้วยข้อความใน Prompt โดยไม่ใช้สล็อตภาพ Ref'
-                                          : 'Text-only: ยังไม่มีภาพ Ref หรือเกิน 6 ภาพ Ref แรก (จะบรรยายด้วยข้อความใน Prompt แทน)'
-                                        : refSlot
-                                        ? `ส่งภาพ Ref เป็น <image${refSlot}> / <Picture ${refSlot}>`
-                                        : 'คลิกเพื่อเพิ่มตัวละครเข้าฉากนี้'
-                                    }
-                                    className={`px-2 py-0.5 rounded-full text-[10px] border flex items-center space-x-1 transition ${
-                                      refSlot
-                                        ? 'bg-fuchsia-600/30 border-fuchsia-400 text-white font-semibold'
-                                        : isTextOnly
-                                        ? 'bg-cyan-600/25 border-cyan-400/70 text-cyan-100 font-semibold'
-                                        : 'bg-studio-900 border-studio-700 text-gray-400 hover:text-gray-200'
-                                    }`}
-                                  >
-                                    {refMeta && !c.skip_ref && (
-                                      <img
-                                        src={mediaUrl(thumbRel, refMeta.mtimeMs)}
-                                        alt=""
-                                        className="w-3.5 h-3.5 rounded-full object-cover"
-                                      />
-                                    )}
-                                    <span>
-                                      {refSlot ? `Ref${refSlot}: ` : isTextOnly ? 'Text: ' : ''}
-                                      {c.name}
-                                    </span>
-                                  </button>
-                                );
-                              })}
+                            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                              <span className="text-gray-500 mr-0.5">แทรกลง Prompt:</span>
+                              {characters.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setQuickInsertTabByShot((prev) => ({
+                                      ...prev,
+                                      [shot.shot_id]: activeQuickTab === 'chars' ? null : 'chars',
+                                    }))
+                                  }
+                                  className={`px-2 py-0.5 rounded-md border font-semibold transition ${
+                                    activeQuickTab === 'chars'
+                                      ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100'
+                                      : 'bg-studio-900 border-studio-700 text-gray-300 hover:border-fuchsia-500/50 hover:text-white'
+                                  }`}
+                                >
+                                  👤 ตัวละคร ({characters.length})
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setQuickInsertTabByShot((prev) => ({
+                                    ...prev,
+                                    [shot.shot_id]: activeQuickTab === 'camera' ? null : 'camera',
+                                  }))
+                                }
+                                className={`px-2 py-0.5 rounded-md border font-semibold transition ${
+                                  activeQuickTab === 'camera'
+                                    ? 'bg-amber-600/30 border-amber-400 text-amber-100'
+                                    : 'bg-studio-900 border-studio-700 text-gray-300 hover:border-amber-500/50 hover:text-white'
+                                }`}
+                              >
+                                📷 มุมกล้อง
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setQuickInsertTabByShot((prev) => ({
+                                    ...prev,
+                                    [shot.shot_id]: activeQuickTab === 'light' ? null : 'light',
+                                  }))
+                                }
+                                className={`px-2 py-0.5 rounded-md border font-semibold transition ${
+                                  activeQuickTab === 'light'
+                                    ? 'bg-sky-600/30 border-sky-400 text-sky-100'
+                                    : 'bg-studio-900 border-studio-700 text-gray-300 hover:border-sky-500/50 hover:text-white'
+                                }`}
+                              >
+                                💡 แสง &amp; โทน
+                              </button>
                             </div>
 
-                            {/* Per-shot Wardrobe Ref Selector for active characters */}
-                            {(shot.character_ids || []).length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="text-[10px] text-fuchsia-300/90">👗 ชุดในช็อตนี้:</span>
-                                {(shot.character_ids || []).slice(0, MAX_SHOT_CHARACTERS).map((cid) => {
-                                  const cObj = characters.find((x) => x.id === cid);
-                                  if (!cObj) return null;
-                                  const variants = cObj.wardrobe_variants || [];
-                                  const currentWid =
-                                    (shot.wardrobe_map || {})[cid] || variants[0]?.id || 'outfit_default';
+                            {activeQuickTab === 'chars' && characters.length > 0 && (
+                              <div className="flex flex-wrap gap-1 p-1.5 rounded-lg bg-studio-900/70 border border-fuchsia-500/25">
+                                {characters.map((c) => {
+                                  const tagStr = `[${c.id}]`;
+                                  const isInPrompt = activeKeyframeText.includes(tagStr);
+                                  const refMeta = currentProject.files.refs[`${c.id}.png`];
                                   return (
-                                    <div
-                                      key={cid}
-                                      className="flex items-center space-x-1 bg-studio-900 border border-studio-700 rounded-lg px-1.5 py-0.5"
+                                    <button
+                                      key={c.id}
+                                      type="button"
+                                      onClick={() => insertIntoKeyframePrompt(tagStr, { charId: c.id })}
+                                      title={`คลิกเพื่อแทรก ${tagStr} ลงในช่อง Prompt ตรงตำแหน่งเคอร์เซอร์ (ล็อกภาพ Ref อัตโนมัติ)`}
+                                      className={`px-2 py-0.5 rounded-full text-[10px] border flex items-center space-x-1 transition ${
+                                        isInPrompt
+                                          ? 'bg-fuchsia-600/25 border-fuchsia-400/70 text-fuchsia-100 font-semibold'
+                                          : 'bg-studio-950 border-studio-700 text-gray-300 hover:border-fuchsia-400 hover:text-white'
+                                      }`}
                                     >
-                                      <span className="text-[10px] text-gray-300 font-medium">{cObj.name}:</span>
-                                      <select
-                                        value={currentWid}
-                                        onChange={(e) =>
-                                          updateDraft({
-                                            wardrobe_map: {
-                                              ...(shot.wardrobe_map || {}),
-                                              [cid]: e.target.value,
-                                            },
-                                          })
-                                        }
-                                        className="bg-transparent text-[10px] text-fuchsia-200 focus:outline-none max-w-[160px]"
-                                      >
-                                        {variants.map((w) => {
-                                          const hasRef = Boolean(
-                                            currentProject.files.refs[`${cid}__${w.id}.png`]
-                                          );
-                                          return (
-                                            <option
-                                              key={w.id}
-                                              value={w.id}
-                                              className="bg-studio-950 text-white"
-                                            >
-                                              {hasRef ? '✅ ' : '⏳ '}
-                                              {w.label_th || w.id}
-                                            </option>
-                                          );
-                                        })}
-                                        {currentProject.project.intensity !== 'sfw' && (
-                                          <option value="nude" className="bg-studio-950 text-rose-300">
-                                            🔥 เปลือย/ถอดชุด (ใช้หน้า Master)
-                                          </option>
-                                        )}
-                                      </select>
-                                    </div>
+                                      {refMeta && !c.skip_ref && (
+                                        <img
+                                          src={mediaUrl(c.ref_image_rel || `bible/refs/${c.id}.png`, refMeta.mtimeMs)}
+                                          alt=""
+                                          className="w-3.5 h-3.5 rounded-full object-cover"
+                                        />
+                                      )}
+                                      <span>+ {c.name}</span>
+                                      <code className="text-[9px] opacity-70">{tagStr}</code>
+                                    </button>
                                   );
                                 })}
                               </div>
                             )}
-                          </div>
-                        )}
 
-                        {/* Expandable Prompt & Phase 3 Video Editor */}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedShotIds((prev) => ({ ...prev, [shot.shot_id]: !isExpanded }))
-                          }
-                          className="text-[11px] text-indigo-300 hover:text-indigo-200 flex items-center space-x-1 w-fit"
-                        >
-                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                          <span>{isExpanded ? 'ซ่อน Prompt & ข้อมูลวิดีโอ' : 'แก้ไข Prompt & ข้อมูลวิดีโอ Phase 3'}</span>
-                        </button>
+                            {activeQuickTab === 'camera' && (
+                              <div className="flex flex-wrap gap-1 p-1.5 rounded-lg bg-studio-900/70 border border-amber-500/25">
+                                {PROMPT_CAMERA_SNIPPETS.map((sn) => {
+                                  const isActivePreset =
+                                    (sn.shotTypeValue &&
+                                      (shot.shot_type || '').toLowerCase() === sn.shotTypeValue.toLowerCase()) ||
+                                    (sn.cameraAngleValue &&
+                                      (shot.camera_angle || '').toLowerCase() === sn.cameraAngleValue.toLowerCase());
+                                  return (
+                                    <button
+                                      key={sn.label}
+                                      type="button"
+                                      onClick={() => applyCameraPreset(sn)}
+                                      title={
+                                        sn.cameraKind
+                                          ? `แทนที่${sn.cameraKind === 'shot_type' ? 'ระยะช็อต' : 'มุมกล้อง'}เดิมอัตโนมัติ: ${
+                                              isKeyframeThaiMode ? sn.th : sn.en
+                                            }`
+                                          : isKeyframeThaiMode
+                                          ? sn.th
+                                          : sn.en
+                                      }
+                                      className={`px-2 py-0.5 rounded-full text-[10px] border transition ${
+                                        isActivePreset
+                                          ? 'bg-amber-500/30 border-amber-400 text-amber-100 font-semibold'
+                                          : 'bg-studio-950 hover:bg-amber-600/25 border-studio-700 hover:border-amber-400/70 text-amber-200'
+                                      }`}
+                                    >
+                                      {sn.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {activeQuickTab === 'light' && (
+                              <div className="flex flex-wrap gap-1 p-1.5 rounded-lg bg-studio-900/70 border border-sky-500/25">
+                                {PROMPT_LIGHTING_SNIPPETS.map((sn) => (
+                                  <button
+                                    key={sn.label}
+                                    type="button"
+                                    onClick={() =>
+                                      insertIntoKeyframePrompt(isKeyframeThaiMode ? sn.th : sn.en)
+                                    }
+                                    title={isKeyframeThaiMode ? sn.th : sn.en}
+                                    className="px-2 py-0.5 rounded-full text-[10px] bg-studio-950 hover:bg-sky-600/25 border border-studio-700 hover:border-sky-400/70 text-sky-200 transition"
+                                  >
+                                    {sn.label}
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Expandable Phase 3 Video / Audio / Dialogue Editor + Whole-Shot Thai Translate */}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedShotIds((prev) => ({ ...prev, [shot.shot_id]: !isExpanded }))
+                            }
+                            className="text-[11px] text-indigo-300 hover:text-indigo-200 flex items-center space-x-1 w-fit"
+                          >
+                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                            <span>{isExpanded ? 'ซ่อนข้อมูลวิดีโอ Phase 3' : 'ตั้งค่าวิดีโอ Phase 3 (Motion / Audio / บทพูด)'}</span>
+                          </button>
+
+                          {Object.keys(shotThaiDrafts[shot.shot_id] || {}).length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => handleTranslateShotBackToEn(shot)}
+                              disabled={translatingShotId === shot.shot_id}
+                              className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[10px] font-semibold flex items-center space-x-1 shadow-sm transition"
+                              title="แปล Prompt ภาษาไทยที่แก้ไขแล้วในช็อตนี้ทั้งหมดกลับเป็นอังกฤษ"
+                            >
+                              {translatingShotId === shot.shot_id ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Check className="w-3 h-3" />
+                              )}
+                              <span>
+                                {translatingShotId === shot.shot_id ? 'กำลังแปลกลับ EN...' : 'แปลกลับ EN ทั้งช็อต'}
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleTranslateShotToThai(shot)}
+                              disabled={translatingShotId === shot.shot_id}
+                              className="px-2 py-0.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/35 text-teal-200 text-[10px] font-semibold flex items-center space-x-1 transition disabled:opacity-50"
+                              title="แปล Prompt อังกฤษของช็อตนี้เป็นภาษาไทยเพื่ออ่านและแก้ไขได้ง่าย (ใช้ตัวแปลเบา ไม่ใช้โมเดลใหญ่)"
+                            >
+                              {translatingShotId === shot.shot_id ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Languages className="w-3 h-3" />
+                              )}
+                              <span>
+                                {translatingShotId === shot.shot_id ? 'กำลังแปลเป็นไทย...' : 'แปลทั้งช็อตเป็นไทย'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
 
                         {isExpanded && (
-                          <div className="space-y-2 text-[11px] border-t border-studio-800 pt-2">
-                            <div>
-                              <label className="block text-[10px] text-gray-400 mb-0.5">Keyframe Image Prompt (EN)</label>
-                              <textarea
-                                rows={3}
-                                value={shot.keyframe_prompt_en}
-                                onChange={(e) => updateDraft({ keyframe_prompt_en: e.target.value })}
-                                className="w-full bg-studio-900 border border-studio-800 rounded-lg p-2 text-gray-100"
-                              />
-                            </div>
+                          <div className="space-y-2.5 text-[11px] border-t border-studio-800 pt-2">
                             <div className="grid grid-cols-2 gap-2">
                               <div>
                                 <label className="block text-[10px] text-gray-400 mb-0.5">Continuity (Phase 3)</label>
@@ -2568,24 +3279,31 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                 </select>
                               </div>
                             </div>
-                            <div>
-                              <label className="block text-[10px] text-gray-400 mb-0.5">Motion Prompt (Phase 3 I2V)</label>
-                              <textarea
-                                rows={2}
-                                value={shot.motion_prompt_en}
-                                onChange={(e) => updateDraft({ motion_prompt_en: e.target.value })}
-                                className="w-full bg-studio-900 border border-studio-800 rounded-lg p-2 text-gray-200"
-                              />
-                            </div>
-                            <div>
-                              <label className="block text-[10px] text-gray-400 mb-0.5">Audio / Foley Prompt (Phase 3)</label>
-                              <input
-                                type="text"
-                                value={shot.audio_prompt_en}
-                                onChange={(e) => updateDraft({ audio_prompt_en: e.target.value })}
-                                className="w-full bg-studio-900 border border-studio-800 rounded-lg px-2 py-1 text-gray-200"
-                              />
-                            </div>
+                            <BilingualPromptField
+                              label="Motion Prompt (Phase 3 I2V)"
+                              rows={2}
+                              value={shot.motion_prompt_en}
+                              onChange={(val) => updateDraft({ motion_prompt_en: val })}
+                              thaiDraft={shotThaiDrafts[shot.shot_id]?.motion_prompt_en}
+                              onThaiDraftChange={(d) =>
+                                setShotFieldThaiDraft(shot.shot_id, 'motion_prompt_en', d)
+                              }
+                              isTranslatingExternal={translatingShotId === shot.shot_id}
+                              onError={(msg) => onNotify(msg, 'warn')}
+                            />
+                            <BilingualPromptField
+                              label="Audio / Foley Prompt (Phase 3)"
+                              as="input"
+                              compact
+                              value={shot.audio_prompt_en}
+                              onChange={(val) => updateDraft({ audio_prompt_en: val })}
+                              thaiDraft={shotThaiDrafts[shot.shot_id]?.audio_prompt_en}
+                              onThaiDraftChange={(d) =>
+                                setShotFieldThaiDraft(shot.shot_id, 'audio_prompt_en', d)
+                              }
+                              isTranslatingExternal={translatingShotId === shot.shot_id}
+                              onError={(msg) => onNotify(msg, 'warn')}
+                            />
                             <div>
                               <label className="block text-[10px] text-gray-400 mb-0.5">บทพูด / เสียงพากย์ (TH)</label>
                               <input
@@ -2674,8 +3392,16 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                             <div className="flex flex-wrap gap-1">
                               {[
                                 {
+                                  label: '🎥 แคนดิด/หันหากันธรรมชาติ',
+                                  text: 'ปรับเป็นมุมกล้องแคนดิด 100% ห้ามตัวละครมองกล้องหรือหันหน้า/หันลำตัวออกหากล้องทั้งคู่ ให้ตัวละครหันหน้าและร่างกายเข้าหากันตามหลักกายวิภาคจริง (ใช้มุมหันข้าง Side Profile, มุมเฉียง 3/4 หรือข้ามไหล่แทน เพื่อให้ท่ายืนและท่าร่วมรักสมจริงไม่ผิดรูป)',
+                                },
+                                {
+                                  label: '🔥 แนบชิดเอว-เป้า (ไร้ช่องว่าง)',
+                                  text: 'จัดตำแหน่งร่างกายท่าร่วมรักให้สมจริงไร้ช่องว่าง: ถ้าอยู่หว่างขาให้สะโพกและเอวผู้ชายแทรกแนบสนิทติดอวัยวะฝ่ายหญิงโดยตรง (pelvis pressed flush against her groin, zero gap) ถ้าเข้าจากด้านหลังให้เอวและสะโพกผู้ชายแนบสนิทติดบั้นท้ายและอวัยวะด้านหลังของฝ่ายหญิง (waist and pelvis pressed flush against her buttocks and rear groin, zero gap) และใช้มุมแคนดิดด้านข้างหรือเฉียง 3/4',
+                                },
+                                {
                                   label: '👕 แยกชุดชาย/หญิงให้ชัด',
-                                  text: 'แยกชุดของตัวละครชายและหญิงให้ชัดเจนตาม wardrobe_map ผู้ชายต้องใส่ชุดผู้ชายเท่านั้น ห้ามเอาชุดผู้หญิงหรือบิกินี่ไปปนกับผู้ชาย',
+                                  text: 'แยกชุดของตัวละครชายและหญิงใน Prompt ให้ชัดเจน ผู้ชายต้องใส่ชุดผู้ชายเท่านั้น ห้ามเอาชุดผู้หญิงมาปนกับผู้ชาย',
                                 },
                                 {
                                   label: '🧍 แก้ท่ายืน/สัดส่วนหลายคน',
@@ -2692,6 +3418,22 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                 {
                                   label: '🚗📱 แก้ฟิสิกส์รถ/จอมือถือ',
                                   text: 'แก้ทิศทางกล้องให้ถูกหลักฟิสิกส์ 3 มิติ: ห้ามโชว์ทั้งหน้าคนดูและภาพบนจอมือถือพร้อมกัน (เห็นแค่หลังเครื่องหรือเปลี่ยนเป็นมุม OTS) และในรถเบาะทุกแถวต้องหันไปข้างหน้าทิศเดียวกัน',
+                                },
+                                {
+                                  label: '👁️ ECU ดวงตา/ริมฝีปาก',
+                                  text: 'เปลี่ยนเป็น Extreme Close-up (ECU) ซูมใกล้มากที่ดวงตา แววตา ขนตา หรือริมฝีปากที่สื่ออารมณ์ลึกซึ้ง ระยะชัดตื้นจัด ตั้ง framing_focus="face_ecu" และ shot_type="Extreme Close-up (ECU)"',
+                                },
+                                {
+                                  label: '✋ ซูมมือ/นิ้ว/แขนขา',
+                                  text: 'เปลี่ยนเป็น Macro Body Detail ซูมใกล้มากที่ปลายนิ้ว มือ ข้อมือ แขน ขา เท้า หรือผิวสัมผัสในฉาก โดยครอปใบหน้าและศีรษะออกจากเฟรมอย่างตั้งใจ ตั้ง framing_focus="body_detail" และ shot_type="Macro Body Detail"',
+                                },
+                                {
+                                  label: '🪞 มุมมองผ่านกรอบ/เงาสะท้อน',
+                                  text: 'จัดองค์ประกอบแบบ Frame-within-Frame (แอบมองผ่านกรอบประตู ม่าน ราวบันได) หรือ Reflection Shot (เงาสะท้อนในกระจก/หน้าต่าง) พร้อมพื้นที่ว่างและแสงเงาแบบภาพยนตร์',
+                                },
+                                {
+                                  label: '🌫️ ช็อตสัญลักษณ์/บรรยากาศ',
+                                  text: 'เปลี่ยนเป็น Symbolic Insert ซูมวัตถุสำคัญ แสงลอดหน้าต่าง เงา หรือบรรยากาศที่สื่ออารมณ์แทนคน โดยไม่มีตัวละครในเฟรม (character_ids=[], framing_focus="object_atmosphere", shot_type="Symbolic Insert")',
                                 },
                               ].map((preset) => (
                                 <button
@@ -2804,15 +3546,26 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           </button>
 
                           {imgSrc && (
-                            <button
-                              type="button"
-                              onClick={() => handleSendToVideoQueue(shot)}
-                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold flex items-center space-x-1 ml-auto"
-                              title="ส่งภาพนี้เข้าคิว MiniMax-H3 I2V ใน Studio หลัก"
-                            >
-                              <Film className="w-3 h-3" />
-                              <span>ส่งทำวิดีโอ I2V</span>
-                            </button>
+                            <div className="flex items-center gap-1.5 ml-auto">
+                              <button
+                                type="button"
+                                onClick={() => handleSendToVideoQueue(shot, 'turbo_fast')}
+                                className="px-2.5 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/40 text-sky-200 text-[11px] font-semibold flex items-center space-x-1"
+                                title="ส่งเข้าคิว MiniMax-H3 I2V แบบเร็ว (Turbo 8 Steps · 576p · ~6 นาที)"
+                              >
+                                <Film className="w-3 h-3" />
+                                <span>⚡ I2V 8 Steps</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSendToVideoQueue(shot, 'natural_master')}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold flex items-center space-x-1"
+                                title="ส่งเข้าคิว MiniMax-H3 I2V แบบละเอียดสุด (Natural Master 24 Steps · ปิด Turbo · 720p · ~18 นาที)"
+                              >
+                                <Film className="w-3 h-3" />
+                                <span>🎬 I2V 24 Steps</span>
+                              </button>
+                            </div>
                           )}
                         </div>
                       </div>

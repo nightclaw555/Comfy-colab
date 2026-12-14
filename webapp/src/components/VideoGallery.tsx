@@ -31,15 +31,19 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
-import { QueueItem } from '../types';
+import { PromptConfig, QueueItem } from '../types';
 import { ComfyApiClient } from '../lib/comfyApi';
 import { MergeModal, VideoOption } from './MergeModal';
+import { Upscale4KModal } from './Upscale4KModal';
 
 interface VideoGalleryProps {
   completedItems: QueueItem[];
   queueItems?: QueueItem[];
   sidecarUrl?: string;
+  comfyUrl?: string;
+  isConnected?: boolean;
   onSendImageToVideo?: (imageUrl: string, filename: string, promptText?: string) => void;
+  onEnqueueUpscale4K?: (config: PromptConfig, autoRun?: boolean) => void;
   onClearQueueHistory?: () => void;
   onDeleteQueueItem?: (itemId: string, filename?: string) => void;
   onDeleteQueueItems?: (targets: Array<{ id?: string; filename?: string }>) => void;
@@ -124,7 +128,10 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
   completedItems,
   queueItems = [],
   sidecarUrl = '',
+  comfyUrl = '',
+  isConnected = false,
   onSendImageToVideo,
+  onEnqueueUpscale4K,
   onClearQueueHistory,
   onDeleteQueueItem,
   onDeleteQueueItems,
@@ -178,6 +185,12 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
   const [mergePreselect1, setMergePreselect1] = useState<string | undefined>();
   const [mergePreselect2, setMergePreselect2] = useState<string | undefined>();
 
+  // 4K Studio Upscale modal state
+  const [upscaleModalState, setUpscaleModalState] = useState<{
+    open: boolean;
+    filename?: string;
+  }>({ open: false });
+
   const prevCompletedCountRef = useRef<number>(completedItems.length);
 
   const fetchLocalFiles = useCallback(() => {
@@ -215,10 +228,18 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
         const isNsfwImg =
           item.config.taskMode === 'nsfw_image' || isNsfwFilename(item.outputFilename);
 
+        const isUpscaled4K =
+          item.config.taskMode === 'video_upscale_4k' ||
+          /Studio_4K_|RelayVSR4x|SeedVR2/i.test(item.outputFilename || '');
+        const isUpscaled2K = /Studio_2K_|RelayVSR2x/i.test(item.outputFilename || '');
         const badgeText = isNsfwImg
           ? '🔞 NSFW Image'
           : isImg
           ? '🖼️ 4K Image'
+          : isUpscaled4K
+          ? '✨ 4K MASTER'
+          : isUpscaled2K
+          ? '✨ 2.5K MASTER'
           : `🎬 ${item.config.mode.toUpperCase()}`;
 
         return {
@@ -251,10 +272,16 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
       .map((lf) => {
         const isImg = !!lf.isImage || isImageFile(lf.filename);
         const isNsfwImg = isImg && isNsfwFilename(lf.filename);
+        const isUpscaled4K = /Studio_4K_|RelayVSR4x|SeedVR2/i.test(lf.filename);
+        const isUpscaled2K = /Studio_2K_|RelayVSR2x/i.test(lf.filename);
         const badgeText = isNsfwImg
           ? '🔞 NSFW Image'
           : isImg
           ? '🖼️ รูปภาพในเครื่อง'
+          : isUpscaled4K
+          ? '✨ 4K MASTER'
+          : isUpscaled2K
+          ? '✨ 2.5K MASTER'
           : '🎬 วิดีโอในเครื่อง';
 
         return {
@@ -1284,6 +1311,23 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
 
         {/* Action Controls */}
         <div className="flex flex-wrap items-center gap-3">
+          {onEnqueueUpscale4K && (
+            <button
+              type="button"
+              onClick={() =>
+                setUpscaleModalState({
+                  open: true,
+                  filename: !activeMedia?.isImage ? activeMedia?.filename : availableVideos[0]?.filename,
+                })
+              }
+              className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-semibold shadow-md transition"
+              title="อัปสเกลคลิปที่คัดผ่านแล้วหรืออัปโหลดคลิปขึ้น 4K Studio บน Colab A100/L4"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>✨ อัปสเกล 4K Studio</span>
+            </button>
+          )}
+
           {availableVideos.length >= 2 && (
             <button
               type="button"
@@ -1701,6 +1745,24 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
                   </button>
                 )}
 
+                {/* 1-Click Send Video to 4K Studio Upscale */}
+                {!activeMedia.isImage && activeMedia.filename && onEnqueueUpscale4K && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsLightboxOpen(false);
+                      setUpscaleModalState({
+                        open: true,
+                        filename: activeMedia.filename,
+                      });
+                    }}
+                    className="w-full flex items-center justify-center space-x-1.5 py-2.5 px-3 rounded-xl bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 hover:from-amber-400 hover:to-rose-400 text-white text-xs font-bold transition shadow-md"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>✨ อัปสเกลคลิปนี้เป็น 4K Studio</span>
+                  </button>
+                )}
+
                 <div className="flex items-center gap-2">
                   <a
                     href={activeMedia.url}
@@ -1947,6 +2009,22 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
                         className="p-1.5 rounded-lg bg-rose-600/85 hover:bg-rose-500 text-white transition"
                       >
                         <Wand2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+
+                    {!item.isImage && item.filename && onEnqueueUpscale4K && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setUpscaleModalState({
+                            open: true,
+                            filename: item.filename,
+                          })
+                        }
+                        title="อัปสเกลคลิปนี้เป็น 4K Studio"
+                        className="p-1.5 rounded-lg bg-amber-500/85 hover:bg-amber-400 text-white transition"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
                       </button>
                     )}
 
@@ -2298,6 +2376,18 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
             .catch(() => {});
         }}
       />
+
+      {onEnqueueUpscale4K && (
+        <Upscale4KModal
+          isOpen={upscaleModalState.open}
+          onClose={() => setUpscaleModalState({ open: false })}
+          availableVideos={availableVideos}
+          comfyUrl={comfyUrl}
+          isConnected={isConnected}
+          initialVideoFilename={upscaleModalState.filename}
+          onEnqueueUpscale={onEnqueueUpscale4K}
+        />
+      )}
     </div>
   );
 };

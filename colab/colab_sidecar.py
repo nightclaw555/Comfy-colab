@@ -697,6 +697,62 @@ def extract_last_frame(req: ExtractFrameRequest):
     }
 
 
+class StageVideoRequest(BaseModel):
+    video: str
+    target_filename: Optional[str] = None
+
+
+@app.post("/videos/stage_to_input")
+def stage_video_to_input(req: StageVideoRequest):
+    """
+    Copy an existing rendered video from ComfyUI output/ or Google Drive
+    directly into ComfyUI's input/ folder for server-side 4K upscaling.
+    """
+    base_v = os.path.basename((req.video or "").strip())
+    if not base_v:
+        raise HTTPException(status_code=400, detail="Video filename is required")
+
+    candidates = [
+        os.path.join(OUTPUT_DIR, base_v),
+        os.path.join(OUTPUT_DIR, "video", base_v),
+        os.path.join(GDRIVE_DEST_DIR, base_v),
+        os.path.join(GDRIVE_DEST_DIR, "video", base_v),
+        os.path.join("/content/drive/MyDrive/ComfyUI_Studio/outputs", base_v),
+    ]
+    src_video = next((p for p in candidates if os.path.isfile(p)), None)
+
+    if not src_video and os.path.exists(OUTPUT_DIR):
+        for root, _, files in os.walk(OUTPUT_DIR):
+            if base_v in files:
+                cand = os.path.join(root, base_v)
+                if os.path.isfile(cand):
+                    src_video = cand
+                    break
+
+    if not src_video:
+        raise HTTPException(status_code=404, detail=f"Video file not found: {req.video}")
+
+    input_dir = os.environ.get("COMFY_INPUT_DIR", "/content/ComfyUI/input")
+    os.makedirs(input_dir, exist_ok=True)
+    out_name = os.path.basename(req.target_filename) if req.target_filename else f"upscale_src_{base_v}"
+    dst_path = os.path.join(input_dir, out_name)
+
+    src_stat = os.stat(src_video)
+    if (
+        not os.path.isfile(dst_path)
+        or os.stat(dst_path).st_size != src_stat.st_size
+        or int(os.stat(dst_path).st_mtime) != int(src_stat.st_mtime)
+    ):
+        shutil.copy2(src_video, dst_path)
+
+    return {
+        "success": True,
+        "input_filename": out_name,
+        "size_mb": round(os.path.getsize(dst_path) / (1024 * 1024), 2),
+        "message": f"Staged {out_name} into ComfyUI input directory."
+    }
+
+
 COMFY_LOG_FILE = os.environ.get("COMFY_LOG_FILE", "/content/comfyui.log")
 
 

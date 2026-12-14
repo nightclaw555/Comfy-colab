@@ -37,6 +37,7 @@ export async function POST(req: NextRequest) {
       .replace(/\/v1$/i, '');
 
     const isOpenRouter = cleanBase.includes('openrouter.ai');
+    const isOllama = cleanBase.includes(':11434') || cleanBase.toLowerCase().includes('ollama');
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       Accept: 'application/json',
@@ -63,23 +64,83 @@ export async function POST(req: NextRequest) {
     if (typeof presence_penalty === 'number') {
       payload.presence_penalty = presence_penalty;
     }
-    if (typeof top_k === 'number') {
+    if (!isOllama && typeof top_k === 'number') {
       payload.top_k = top_k;
     }
-    if (typeof min_p === 'number') {
+    if (!isOllama && typeof min_p === 'number') {
       payload.min_p = min_p;
     }
-    if (!isOpenRouter && typeof repeat_penalty === 'number') {
+    if (!isOpenRouter && !isOllama && typeof repeat_penalty === 'number') {
       payload.repeat_penalty = repeat_penalty;
     }
-    if (!isOpenRouter && typeof repeat_last_n === 'number') {
+    if (!isOpenRouter && !isOllama && typeof repeat_last_n === 'number') {
       payload.repeat_last_n = repeat_last_n;
     }
-    if (!isOpenRouter && typeof grammar === 'string' && grammar.trim()) {
+    if (!isOpenRouter && !isOllama && typeof grammar === 'string' && grammar.trim()) {
       payload.grammar = grammar;
     }
-    if (reasoning_effort && (!isOpenRouter || String(model).includes('thinking'))) {
+    if (reasoning_effort && !isOllama && (!isOpenRouter || String(model).includes('thinking'))) {
       payload.reasoning_effort = reasoning_effort;
+    }
+
+    if (isOllama) {
+      const ollamaMessages = messages.map((msg: any) => {
+        const role = msg?.role || 'user';
+        const c = msg?.content;
+        if (Array.isArray(c)) {
+          const texts: string[] = [];
+          const images: string[] = [];
+          for (const part of c) {
+            if (part?.type === 'text' && typeof part.text === 'string') {
+              texts.push(part.text);
+            } else if (part?.type === 'image_url' && typeof part?.image_url?.url === 'string') {
+              const u = part.image_url.url;
+              images.push(u.includes(',') ? u.split(',', 2)[1] : u);
+            }
+          }
+          const out: Record<string, any> = { role, content: texts.join('\n') };
+          if (images.length > 0) out.images = images;
+          return out;
+        }
+        return { role, content: String(c ?? '') };
+      });
+
+      const numPredict = Math.max(256, Number(max_tokens) || 1600);
+      const numCtx = Math.max(16384, Math.min(32768, numPredict + 6144));
+      const enableThink = Boolean(reasoning_effort && reasoning_effort !== 'off');
+
+      const ollamaPayload: Record<string, any> = {
+        model,
+        messages: ollamaMessages,
+        stream: false,
+        think: enableThink,
+        options: {
+          num_ctx: numCtx,
+          num_predict: numPredict,
+          temperature,
+          top_p,
+        },
+      };
+
+      const upstream = await fetch(`${cleanBase}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(ollamaPayload),
+        cache: 'no-store',
+      });
+
+      const data = await upstream.json().catch(() => ({}));
+      if (!upstream.ok) {
+        const msg = data?.error || `Ollama upstream error (${upstream.status})`;
+        return NextResponse.json({ success: false, error: msg }, { status: upstream.status });
+      }
+
+      const content = data?.message?.content || '';
+      return NextResponse.json({
+        success: true,
+        content,
+        raw: data,
+      });
     }
 
     const upstream = await fetch(`${cleanBase}/v1/chat/completions`, {

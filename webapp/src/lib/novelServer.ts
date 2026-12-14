@@ -25,6 +25,10 @@ export function getNovelPersonasPath(): string {
   return path.join(getNovelProjectsRoot(), '_qwen_personas.json');
 }
 
+export function getNovelCinemaStylesPath(): string {
+  return path.join(getNovelProjectsRoot(), '_cinema_styles.json');
+}
+
 export function sanitizeSlug(raw: string): string {
   return String(raw || '')
     .trim()

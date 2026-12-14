@@ -65,6 +65,24 @@ export const OPENROUTER_PRESET_MODELS: LlmModelPreset[] = [
   },
 ];
 
+export const DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434';
+export const DEFAULT_OLLAMA_MODEL = 'gemma4:12b';
+
+export function isOllamaEndpoint(url?: string): boolean {
+  const u = (url || '').trim().toLowerCase();
+  if (!u) return false;
+  return u.includes(':11434') || u.includes('ollama');
+}
+
+export function pickPreferredOllamaModel(models?: string[], currentModel?: string): string {
+  const list = Array.isArray(models) ? models.filter(Boolean) : [];
+  if (currentModel && list.includes(currentModel)) return currentModel;
+  const gemma4 = list.find((m) => m.toLowerCase().includes('gemma4'));
+  if (gemma4) return gemma4;
+  if (list.length > 0) return list[0];
+  return currentModel && !currentModel.includes('qwen4-35b') ? currentModel : DEFAULT_OLLAMA_MODEL;
+}
+
 export function modelSupportsVision(
   providerMode: LlmProviderMode,
   modelId?: string,
@@ -77,9 +95,12 @@ export function modelSupportsVision(
     return true;
   }
   const m = (modelId || '').toLowerCase();
+  if (providerMode === 'ollama_local') {
+    return /gemma4|gemma3|llava|vl|vision|minicpm-v|qwen3\.5|qwen3-vl|qwen4|llama3\.2-vision|pixtral|mistral-small/.test(m);
+  }
   const preset = OPENROUTER_PRESET_MODELS.find((p) => p.id.toLowerCase() === m);
   if (preset) return preset.supportsVision;
-  return /qwen4|vl|vision|gpt-4o|gemini|claude-3|mistral-small-3|mistral-small-2603/.test(m);
+  return /qwen4|gemma4|vl|vision|gpt-4o|gemini|claude-3|mistral-small-3|mistral-small-2603/.test(m);
 }
 
 export interface LlmMessageContentPart {
@@ -521,12 +542,15 @@ export async function callPromptPlusLlm(
   }
 
   const isOpenRouter = baseUrl.includes('openrouter.ai');
+  const isOllama = isOllamaEndpoint(baseUrl);
   const trimmedKey = (options.apiKey || '').trim();
   if (isOpenRouter && !trimmedKey) {
     throw new Error('กรุณาใส่ OpenRouter API Key (sk-or-...) ในหน้า Settings ก่อนใช้งานโหมด API ครับ');
   }
 
-  const activeModel = options.model || (isOpenRouter ? 'thedrummer/cydonia-24b-v4.1' : 'qwen4-35b-a3b-uncensored');
+  const activeModel =
+    options.model ||
+    (isOpenRouter ? 'thedrummer/cydonia-24b-v4.1' : isOllama ? DEFAULT_OLLAMA_MODEL : 'qwen4-35b-a3b-uncensored');
 
   const requestBody: Record<string, any> = {
     model: activeModel,
@@ -537,7 +561,7 @@ export async function callPromptPlusLlm(
     stream: true,
   };
 
-  if (options.reasoning_effort && (!isOpenRouter || activeModel.includes('thinking'))) {
+  if (options.reasoning_effort && !isOllama && (!isOpenRouter || activeModel.includes('thinking'))) {
     requestBody.reasoning_effort = options.reasoning_effort;
   }
 
@@ -554,8 +578,78 @@ export async function callPromptPlusLlm(
     headers['X-Title'] = 'ComfyUI Studio Prompt Plus';
   }
 
-  // 1. Primary path: Direct CORS streaming to OpenRouter / Colab Sidecar / Local LLM
+  // 1. Primary path: Direct CORS streaming to OpenRouter / Colab Sidecar / Ollama
   try {
+    if (isOllama) {
+      const ollamaMessages = options.messages.map((msg) => {
+        if (Array.isArray(msg.content)) {
+          const texts: string[] = [];
+          const images: string[] = [];
+          for (const part of msg.content) {
+            if (part.type === 'text' && part.text) texts.push(part.text);
+            else if (part.type === 'image_url' && part.image_url?.url) {
+              const u = part.image_url.url;
+              images.push(u.includes(',') ? u.split(',', 2)[1] : u);
+            }
+          }
+          const out: Record<string, any> = { role: msg.role, content: texts.join('\n') };
+          if (images.length > 0) out.images = images;
+          return out;
+        }
+        return { role: msg.role, content: msg.content };
+      });
+      const numPredict = Math.max(256, options.max_tokens ?? 1600);
+      const numCtx = Math.max(16384, Math.min(32768, numPredict + 6144));
+      const enableThink = Boolean(options.reasoning_effort && options.reasoning_effort !== 'off');
+
+      const res = await fetch(`${baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson, application/json' },
+        body: JSON.stringify({
+          model: activeModel,
+          messages: ollamaMessages,
+          stream: true,
+          think: enableThink,
+          options: {
+            num_ctx: numCtx,
+            num_predict: numPredict,
+            temperature: options.temperature ?? 0.7,
+            top_p: options.top_p ?? 0.85,
+          },
+        }),
+      });
+      if (res.ok && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let fullText = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) continue;
+            try {
+              const parsed = JSON.parse(line);
+              const delta = parsed?.message?.content;
+              if (typeof delta === 'string' && delta.length > 0) {
+                fullText += delta;
+                if (onStreamText) onStreamText(fullText);
+              }
+            } catch {
+              // Skip incomplete NDJSON line
+            }
+          }
+        }
+        if (fullText.trim()) return fullText;
+      }
+      // Fall through to Next.js /api/prompt-plus proxy if direct CORS fails
+      throw new Error('Ollama direct stream fallback');
+    }
+
     const res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers,
@@ -618,7 +712,12 @@ export async function callPromptPlusLlm(
         throw new Error(errDetail || `คำขอไม่สำเร็จ (HTTP ${res.status})`);
       }
       if (res.status === 503 || res.status === 502) {
-        throw new Error(errDetail || 'Qwen4 Prompt Server ยังไม่ได้เปิดทำงานบน Colab หรือ Local');
+        throw new Error(
+          errDetail ||
+            (isOllama
+              ? 'Ollama Local ยังไม่ได้เปิดทำงาน หรือยังไม่ได้โหลดโมเดลนี้'
+              : 'Qwen4 Prompt Server ยังไม่ได้เปิดทำงานบน Colab หรือ Local')
+        );
       }
     }
   } catch (directErr: any) {

@@ -21,6 +21,9 @@ export function buildComfyPrompt(config: PromptConfig): Record<string, any> {
   if (mode === 'music_video') {
     return buildMusicVideoWorkflow(config);
   }
+  if (mode === 'video_upscale_4k') {
+    return buildVideoUpscale4KWorkflow(config);
+  }
   // Default to TikTok Ads workflow
   return buildTikTokWorkflow(config);
 }
@@ -766,4 +769,247 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
   }
 
   return graph;
+}
+
+// -------------------------------------------------------------
+// 6. Studio 4K Video Upscaler (RelayVSR 2x/4x & SeedVR2 7B Sharp)
+// -------------------------------------------------------------
+function buildVideoUpscale4KWorkflow(config: PromptConfig): Record<string, any> {
+  const sourceFile = (config.upscaleSourceFilename || config.referenceVideoFilename || '').trim();
+  if (!sourceFile) {
+    throw new Error('ไม่พบไฟล์วิดีโอต้นฉบับสำหรับอัปสเกล 4K');
+  }
+
+  const engine = config.upscalerEngine || 'relayvsr_x2';
+  const seed = config.randomizeSeed
+    ? Math.floor(Math.random() * 9007199254740991)
+    : (config.seed || 42);
+  const crf =
+    typeof config.upscaleCrf === 'number'
+      ? Math.max(0, Math.min(51, Math.round(config.upscaleCrf)))
+      : 14;
+
+  if (engine === 'relayvsr_x2' || engine === 'relayvsr_x4') {
+    const isX4 = engine === 'relayvsr_x4';
+    const unetName = isX4
+      ? 'relayvsr_x4_int8_convrot.safetensors'
+      : 'relayvsr_x2_lightx2v_int8_convrot.safetensors';
+    const vaeName = isX4
+      ? 'relayvsr_flash_vae_x4_fp32.safetensors'
+      : 'relayvsr_flash_vae_x2_fp32.safetensors';
+    const detail =
+      typeof config.upscaleDetail === 'number'
+        ? Math.max(0, Math.min(1, config.upscaleDetail))
+        : 1.0;
+
+    return {
+      "1": {
+        "class_type": "LoadVideo",
+        "inputs": {
+          "file": sourceFile
+        }
+      },
+      "2": {
+        "class_type": "GetVideoComponents",
+        "inputs": {
+          "video": ["1", 0]
+        }
+      },
+      "4": {
+        "class_type": "UNETLoader",
+        "inputs": {
+          "unet_name": unetName,
+          "weight_dtype": "default"
+        }
+      },
+      "5": {
+        "class_type": "RelayVSRConditioning",
+        "inputs": {
+          "model": ["4", 0],
+          "images": ["2", 0]
+        }
+      },
+      "6": {
+        "class_type": "KSampler",
+        "inputs": {
+          "seed": seed,
+          "steps": 1,
+          "cfg": 1.0,
+          "sampler_name": "euler",
+          "scheduler": "simple",
+          "denoise": 1.0,
+          "model": ["4", 0],
+          "positive": ["5", 0],
+          "negative": ["5", 0],
+          "latent_image": ["5", 1]
+        }
+      },
+      "7": {
+        "class_type": "VAELoader",
+        "inputs": {
+          "vae_name": vaeName
+        }
+      },
+      "104": {
+        "class_type": "VSRDecode",
+        "inputs": {
+          "vae": ["7", 0],
+          "samples": ["6", 0],
+          "images": ["2", 0],
+          "detail": detail
+        }
+      },
+      "105": {
+        "class_type": "CreateVideo",
+        "inputs": {
+          "images": ["104", 0],
+          "audio": ["2", 1],
+          "fps": ["2", 2],
+          "bit_depth": "auto",
+          "color_space": "sRGB",
+          "chroma_subsampling": "auto",
+          "codec": "none"
+        }
+      },
+      "106": {
+        "class_type": "SaveVideo",
+        "inputs": {
+          "video": ["105", 0],
+          "filename_prefix": isX4 ? "video/Studio_4K_RelayVSR4x" : "video/Studio_2K_RelayVSR2x",
+          "format": "mp4",
+          "format.codec": "h264",
+          "format.codec.encoding": "re-encode",
+          "format.codec.encoding.crf": crf
+        }
+      }
+    };
+  }
+
+  // SeedVR2 7B Sharp INT8 (2x or 3x) with automatic VRAM temporal chunking
+  const scaleBy = engine === 'seedvr2_7b_3x' ? 3.0 : 2.0;
+  const colorFix = config.upscaleColorFix || 'lab';
+
+  return {
+    "1": {
+      "class_type": "LoadVideo",
+      "inputs": {
+        "file": sourceFile
+      }
+    },
+    "74": {
+      "class_type": "GetVideoComponents",
+      "inputs": {
+        "video": ["1", 0]
+      }
+    },
+    "57": {
+      "class_type": "ImageScaleBy",
+      "inputs": {
+        "image": ["74", 0],
+        "upscale_method": "lanczos",
+        "scale_by": scaleBy
+      }
+    },
+    "58": {
+      "class_type": "SeedVR2Preprocess",
+      "inputs": {
+        "resized_images": ["57", 0]
+      }
+    },
+    "51": {
+      "class_type": "VAELoader",
+      "inputs": {
+        "vae_name": "seedvr2_ema_vae_fp16.safetensors"
+      }
+    },
+    "52": {
+      "class_type": "UNETLoader",
+      "inputs": {
+        "unet_name": "seedvr2_7b_sharp_int8_convrot.safetensors",
+        "weight_dtype": "default"
+      }
+    },
+    "48": {
+      "class_type": "VAEEncode",
+      "inputs": {
+        "pixels": ["58", 0],
+        "vae": ["51", 0]
+      }
+    },
+    "99": {
+      "class_type": "SeedVR2TemporalChunk",
+      "inputs": {
+        "latent": ["48", 0],
+        "temporal_overlap": 1,
+        "chunking_mode": "auto"
+      }
+    },
+    "61": {
+      "class_type": "SeedVR2Conditioning",
+      "inputs": {
+        "model": ["52", 0],
+        "vae_conditioning": ["99", 0]
+      }
+    },
+    "54": {
+      "class_type": "KSampler",
+      "inputs": {
+        "seed": seed,
+        "steps": 1,
+        "cfg": 1.0,
+        "sampler_name": "euler",
+        "scheduler": "simple",
+        "denoise": 1.0,
+        "model": ["52", 0],
+        "positive": ["61", 0],
+        "negative": ["61", 1],
+        "latent_image": ["99", 0]
+      }
+    },
+    "100": {
+      "class_type": "SeedVR2TemporalMerge",
+      "inputs": {
+        "latents": ["54", 0],
+        "temporal_overlap": ["99", 1]
+      }
+    },
+    "55": {
+      "class_type": "VAEDecode",
+      "inputs": {
+        "samples": ["100", 0],
+        "vae": ["51", 0]
+      }
+    },
+    "59": {
+      "class_type": "SeedVR2PostProcessing",
+      "inputs": {
+        "images": ["55", 0],
+        "original_resized_images": ["57", 0],
+        "color_correction_method": colorFix
+      }
+    },
+    "75": {
+      "class_type": "CreateVideo",
+      "inputs": {
+        "images": ["59", 0],
+        "audio": ["74", 1],
+        "fps": ["74", 2],
+        "bit_depth": "auto",
+        "color_space": "sRGB",
+        "chroma_subsampling": "auto",
+        "codec": "none"
+      }
+    },
+    "76": {
+      "class_type": "SaveVideo",
+      "inputs": {
+        "video": ["75", 0],
+        "filename_prefix": scaleBy >= 3 ? "video/Studio_4K_SeedVR2_7B" : "video/Studio_2K_SeedVR2_7B",
+        "format": "mp4",
+        "format.codec": "h264",
+        "format.codec.encoding": "re-encode",
+        "format.codec.encoding.crf": crf
+      }
+    }
+  };
 }

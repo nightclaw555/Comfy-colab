@@ -297,6 +297,8 @@ export const BatchQueuePanel: React.FC<BatchQueuePanelProps> = ({
                             ? 'bg-indigo-500/20 text-indigo-300 border border-indigo-500/30'
                             : item.config.taskMode === 'nsfw_motion'
                             ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                            : item.config.taskMode === 'video_upscale_4k'
+                            ? 'bg-amber-500/20 text-amber-200 border border-amber-400/40'
                             : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
                         }`}
                       >
@@ -310,6 +312,16 @@ export const BatchQueuePanel: React.FC<BatchQueuePanelProps> = ({
                           ? '📱 TikTok Ad'
                           : item.config.taskMode === 'nsfw_motion'
                           ? '💃 Motion Mimic'
+                          : item.config.taskMode === 'video_upscale_4k'
+                          ? `✨ 4K Upscale (${
+                              item.config.upscalerEngine === 'relayvsr_x4'
+                                ? 'RelayVSR 4×'
+                                : item.config.upscalerEngine === 'seedvr2_7b_3x'
+                                ? 'SeedVR2 7B 3×'
+                                : item.config.upscalerEngine === 'seedvr2_7b_2x'
+                                ? 'SeedVR2 7B 2×'
+                                : 'RelayVSR 2×'
+                            })`
                           : '🎵 Music Video'}
                       </span>
                       {item.config.variationIndex &&
@@ -378,7 +390,14 @@ export const BatchQueuePanel: React.FC<BatchQueuePanelProps> = ({
                   {item.status === 'rendering' && (
                     <span className="flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-indigo-600/30 text-indigo-200 border border-indigo-500/40 text-[10px] animate-pulse">
                       <Loader2 className="w-3 h-3 animate-spin" />
-                      <span>{isImageJob ? 'กำลังเจนรูป (~6s)' : 'กำลังเจนคลิป (~50s)'}</span>
+                      <span>
+                        {isImageJob
+                          ? 'กำลังเจนรูป (~6–10s)'
+                          : (item.config.steps || 8) >= 16 ||
+                            item.config.videoQualityProfile === 'natural_master'
+                          ? `กำลังเจนคลิป (${item.config.steps || 24} Steps)`
+                          : 'กำลังเจนคลิป (8 Steps)'}
+                      </span>
                     </span>
                   )}
                   {item.status === 'completed' && (

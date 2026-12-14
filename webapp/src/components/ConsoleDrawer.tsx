@@ -131,7 +131,7 @@ export const ConsoleDrawer: React.FC<ConsoleDrawerProps> = ({
       : 'h-[36rem] max-h-[85vh]';
 
   return (
-    <div className="fixed bottom-0 right-4 z-50 transition-all duration-300">
+    <div className="fixed bottom-[64px] md:bottom-0 right-4 z-50 transition-all duration-300">
       {/* 1. Collapsed Dock Button (Pill) */}
       {!isOpen && (
         <button

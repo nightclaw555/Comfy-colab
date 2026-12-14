@@ -3,7 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import { Sparkles, Activity, ShieldCheck, Power, RefreshCw, Cpu, CheckCircle2, AlertCircle, ExternalLink, Lock, Eye, EyeOff, Bell, BellOff, Volume2, VolumeX } from 'lucide-react';
 import { ConnectionConfig, GpuStats, LlmProviderMode } from '../types';
-import { OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
+import {
+  DEFAULT_OLLAMA_MODEL,
+  DEFAULT_OLLAMA_URL,
+  OPENROUTER_PRESET_MODELS,
+  pickPreferredOllamaModel,
+} from '../lib/promptPlus';
+import { ComfyApiClient } from '../lib/comfyApi';
 
 export interface ConnectionUpdatePayload {
   comfyUrl: string;
@@ -50,6 +56,28 @@ export const Header: React.FC<HeaderProps> = ({
     connection.llmModel || 'thedrummer/cydonia-24b-v4.1'
   );
   const [showApiKey, setShowApiKey] = useState(false);
+  const [detectedOllamaModels, setDetectedOllamaModels] = useState<string[]>(connection.ollamaModels || []);
+  const [isLoadingOllamaModels, setIsLoadingOllamaModels] = useState(false);
+
+  const refreshOllamaModels = async (targetUrl?: string) => {
+    const urlToCheck = (targetUrl || llmInput || DEFAULT_OLLAMA_URL).trim();
+    setIsLoadingOllamaModels(true);
+    try {
+      const res = await ComfyApiClient.testLlm(urlToCheck);
+      if (res.online && Array.isArray(res.models) && res.models.length > 0) {
+        setDetectedOllamaModels(res.models);
+        setModelInput((prev) => pickPreferredOllamaModel(res.models, prev));
+      }
+    } finally {
+      setIsLoadingOllamaModels(false);
+    }
+  };
+
+  useEffect(() => {
+    if (Array.isArray(connection.ollamaModels) && connection.ollamaModels.length > 0) {
+      setDetectedOllamaModels(connection.ollamaModels);
+    }
+  }, [connection.ollamaModels]);
 
   useEffect(() => {
     if (connection.comfyUrl) setComfyInput(connection.comfyUrl);
@@ -118,24 +146,32 @@ export const Header: React.FC<HeaderProps> = ({
             onClick={() => setShowSettings((s) => !s)}
             className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition ${
               connection.isLlmConnected
-                ? connection.llmProviderMode === 'openrouter' || connection.llmProviderMode === 'custom_api'
+                ? connection.llmProviderMode === 'ollama_local'
+                  ? 'bg-emerald-500/15 text-emerald-200 border-emerald-500/40'
+                  : connection.llmProviderMode === 'openrouter' || connection.llmProviderMode === 'custom_api'
                   ? 'bg-cyan-500/15 text-cyan-200 border-cyan-500/40'
                   : 'bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-500/40'
                 : 'bg-studio-850 text-gray-400 border-studio-700 hover:text-gray-200'
             }`}
-            title="คลิกเพื่อตั้งค่าโหมด AI Prompt Plus (ใช้ API หรือ Colab)"
+            title="คลิกเพื่อตั้งค่าโหมด AI Prompt Plus (Qwen4 / Ollama Gemma 4 / OpenRouter)"
           >
             <span
               className={`h-2 w-2 rounded-full ${
                 connection.isLlmConnected
-                  ? connection.llmProviderMode === 'colab_local'
+                  ? connection.llmProviderMode === 'ollama_local'
+                    ? 'bg-emerald-400 animate-pulse'
+                    : connection.llmProviderMode === 'colab_local'
                     ? 'bg-fuchsia-400 animate-pulse'
                     : 'bg-cyan-400 animate-pulse'
                   : 'bg-gray-500'
               }`}
             />
             <span className="font-medium">
-              {connection.llmProviderMode === 'openrouter'
+              {connection.llmProviderMode === 'ollama_local'
+                ? connection.isLlmConnected
+                  ? `🦙 Ollama: ${shortModelName}`
+                  : '🦙 Ollama Offline'
+                : connection.llmProviderMode === 'openrouter'
                 ? connection.isLlmConnected
                   ? `⚡ API: ${shortModelName}`
                   : '⚡ API: ยังไม่ใส่ Key'
@@ -385,7 +421,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -400,9 +436,33 @@ export const Header: React.FC<HeaderProps> = ({
                       : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
                   }`}
                 >
-                  <div className="text-xs font-bold">🖥️ ไม่ใช้ API (Colab / Local)</div>
+                  <div className="text-xs font-bold">🖥️ Qwen4 (Colab)</div>
                   <div className="text-[10px] opacity-80 mt-0.5">
-                    รัน Qwen4-35B GGUF ฟรีบน Colab L4/T4 หรือเครื่องตัวเอง
+                    รัน Qwen4-35B GGUF ฟรีบน Colab L4/T4
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProviderModeInput('ollama_local');
+                    const savedOllamaUrl =
+                      (typeof window !== 'undefined' ? localStorage.getItem('ollama_url') : null) || DEFAULT_OLLAMA_URL;
+                    const savedOllamaModel =
+                      (typeof window !== 'undefined' ? localStorage.getItem('ollama_model') : null) || DEFAULT_OLLAMA_MODEL;
+                    setLlmInput(savedOllamaUrl);
+                    setModelInput(pickPreferredOllamaModel(detectedOllamaModels, savedOllamaModel));
+                    refreshOllamaModels(savedOllamaUrl);
+                  }}
+                  className={`p-2.5 rounded-xl border text-left transition ${
+                    providerModeInput === 'ollama_local'
+                      ? 'bg-emerald-600/20 border-emerald-400 text-white'
+                      : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  <div className="text-xs font-bold">🦙 Ollama Local (Gemma 4)</div>
+                  <div className="text-[10px] opacity-80 mt-0.5">
+                    รันฟรีบนเครื่องตัวเอง รองรับ Gemma 4 &amp; Qwen Local
                   </div>
                 </button>
 
@@ -411,7 +471,11 @@ export const Header: React.FC<HeaderProps> = ({
                   onClick={() => {
                     setProviderModeInput('openrouter');
                     setLlmInput('https://openrouter.ai/api/v1');
-                    if (!modelInput || modelInput === 'qwen4-35b-a3b-uncensored') {
+                    if (
+                      !modelInput ||
+                      modelInput === 'qwen4-35b-a3b-uncensored' ||
+                      detectedOllamaModels.includes(modelInput)
+                    ) {
                       setModelInput('thedrummer/cydonia-24b-v4.1');
                     }
                   }}
@@ -431,7 +495,7 @@ export const Header: React.FC<HeaderProps> = ({
                   type="button"
                   onClick={() => {
                     setProviderModeInput('custom_api');
-                    if (llmInput.includes('/llm') || llmInput.includes('openrouter.ai')) {
+                    if (llmInput.includes('/llm') || llmInput.includes('openrouter.ai') || llmInput.includes(':11434')) {
                       setLlmInput('https://api.openuncensored.com/v1');
                       setModelInput('qwen4-35b-a3b-uncensored');
                     }
@@ -460,6 +524,63 @@ export const Header: React.FC<HeaderProps> = ({
                     onChange={(e) => setLlmInput(e.target.value)}
                     className="w-full px-3 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs"
                   />
+                </div>
+              ) : providerModeInput === 'ollama_local' ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-emerald-300 mb-1">
+                      Ollama Base URL (ค่าเริ่มต้น: http://127.0.0.1:11434)
+                    </label>
+                    <input
+                      type="text"
+                      value={llmInput}
+                      onChange={(e) => setLlmInput(e.target.value)}
+                      placeholder={DEFAULT_OLLAMA_URL}
+                      className="w-full px-3 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-[11px] text-emerald-300">
+                        เลือกโมเดลในเครื่อง (Ollama Models)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => refreshOllamaModels()}
+                        disabled={isLoadingOllamaModels}
+                        className="text-[10px] text-emerald-300 hover:text-emerald-200 underline disabled:opacity-50"
+                      >
+                        {isLoadingOllamaModels ? 'กำลังดึงรายชื่อ...' : '🔄 รีเฟรชรายชื่อโมเดล'}
+                      </button>
+                    </div>
+                    {detectedOllamaModels.length > 0 ? (
+                      <select
+                        value={detectedOllamaModels.includes(modelInput) ? modelInput : detectedOllamaModels[0]}
+                        onChange={(e) => setModelInput(e.target.value)}
+                        className="w-full px-2.5 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
+                      >
+                        {detectedOllamaModels.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                            {m.toLowerCase().includes('gemma4') ? ' (👁️ Vision)' : ''}
+                            {m.toLowerCase().includes('uncensored') ? ' (🔓 Uncensored)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        type="text"
+                        value={modelInput}
+                        onChange={(e) => setModelInput(e.target.value)}
+                        placeholder={DEFAULT_OLLAMA_MODEL}
+                        className="w-full px-3 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
+                      />
+                    )}
+                    <span className="text-[10px] text-gray-400 mt-1 block">
+                      💡 ไม่ต้องใช้ API Key และฟรี 100% บนเครื่องของคุณ (แนะนำ <code className="text-emerald-300">gemma4:12b</code> หรือโมเดล uncensored สำหรับงาน NSFW)
+                    </span>
+                  </div>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

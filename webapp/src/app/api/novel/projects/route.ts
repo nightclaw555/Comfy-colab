@@ -34,12 +34,16 @@ export async function GET(req: NextRequest) {
         aspect_ratio: '16:9',
         image_engine: 'auto',
         director_persona_id: 'strict_faithful',
+        cinema_style_id: 'classic_balanced',
         source_filename: '',
         created_at: '',
         updated_at: '',
       };
       if (!project.director_persona_id) {
         project.director_persona_id = 'strict_faithful';
+      }
+      if (!project.cinema_style_id) {
+        project.cinema_style_id = 'classic_balanced';
       }
       const parsed = safeReadJson(path.join(pdir, 'source', 'parsed_chapters.json'));
       const bible = safeReadJson(path.join(pdir, 'bible', 'novel_bible.json'));
@@ -87,6 +91,8 @@ export async function PATCH(req: NextRequest) {
       'image_engine',
       'director_persona_id',
       'llm_temperature',
+      'cinema_style_id',
+      'artistic_shot_ratio',
     ];
     for (const k of allowed) {
       if (body[k] !== undefined) {

@@ -58,6 +58,7 @@ export async function POST(req: NextRequest) {
 
     const base = normalizeBase(llmEndpoint);
     const isOpenRouter = base.includes('openrouter.ai');
+    const isOllama = base.includes(':11434') || base.toLowerCase().includes('ollama');
 
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (apiKey) headers['Authorization'] = `Bearer ${apiKey}`;
@@ -66,7 +67,41 @@ export async function POST(req: NextRequest) {
     let detectedModel: string | null = llmModel || null;
     let detectedFrom: string | null = null;
 
-    if (base && !isOpenRouter) {
+    if (base && isOllama) {
+      // Ollama /api/show returns model_info with *.context_length or parameters with num_ctx
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 4000);
+        const showRes = await fetch(`${base}/api/show`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ name: llmModel || 'gemma4:12b' }),
+          signal: controller.signal,
+          cache: 'no-store',
+        });
+        clearTimeout(timer);
+        if (showRes.ok) {
+          const showData = await showRes.json().catch(() => null);
+          const paramsStr = String(showData?.parameters || '');
+          const numCtxMatch = paramsStr.match(/num_ctx\s+(\d+)/i);
+          if (numCtxMatch) {
+            detectedCtx = Math.round(Number(numCtxMatch[1]));
+            detectedFrom = 'ollama num_ctx';
+          } else if (showData?.model_info && typeof showData.model_info === 'object') {
+            for (const [k, v] of Object.entries(showData.model_info)) {
+              if (k.endsWith('.context_length') && typeof v === 'number' && v >= 1024) {
+                // Ollama defaults runtime context to 8192-32768 depending on VRAM; cap conservatively for local GPU
+                detectedCtx = Math.min(32768, Math.round(v));
+                detectedFrom = 'ollama /api/show';
+                break;
+              }
+            }
+          }
+        }
+      } catch {
+        // Fallback to estimate
+      }
+    } else if (base && !isOpenRouter) {
       // 1. llama.cpp server /props -> default_generation_settings.n_ctx
       const props = await fetchJsonWithTimeout(`${base}/props`, headers);
       if (props) {

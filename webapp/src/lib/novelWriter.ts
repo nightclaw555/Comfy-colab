@@ -7,7 +7,7 @@ import {
   NovelWriterReasoningEffort,
   PromptIntensity,
 } from '../types';
-import { LlmMessage, normalizeLlmBaseUrl } from './promptPlus';
+import { DEFAULT_OLLAMA_MODEL, isOllamaEndpoint, LlmMessage, normalizeLlmBaseUrl } from './promptPlus';
 
 // ---------------------------------------------------------------------------
 // Conservative Token Estimation (tuned for Qwen BPE on Thai + English)
@@ -525,9 +525,12 @@ export function planChapterContext(
     }
 
     // Current chapter guide
+    const cleanScenes = (targetChapter.key_scenes || [])
+      .map((s) => String(s || '').trim())
+      .filter(Boolean);
     const scenesText =
-      targetChapter.key_scenes && targetChapter.key_scenes.length > 0
-        ? targetChapter.key_scenes.map((s, idx) => `  ${idx + 1}. ${s}`).join('\n')
+      cleanScenes.length > 0
+        ? cleanScenes.map((s, idx) => `  ${idx + 1}. ${s}`).join('\n')
         : '  (เดินเรื่องตามโครงเรื่องย่อยด้านบนอย่างเป็นธรรมชาติ)';
 
     const userSections = [
@@ -1054,13 +1057,15 @@ export async function streamNovelLlm(
   }
 
   const isOpenRouter = baseUrl.includes('openrouter.ai');
+  const isOllama = isOllamaEndpoint(baseUrl);
   const trimmedKey = (options.apiKey || '').trim();
   if (isOpenRouter && !trimmedKey) {
     throw new Error('กรุณาใส่ OpenRouter API Key ในหน้า Settings ก่อนใช้งานโหมด API ครับ');
   }
 
   const activeModel =
-    options.model || (isOpenRouter ? 'qwen/qwen4-35b-a3b' : 'qwen4-35b-a3b-uncensored');
+    options.model ||
+    (isOpenRouter ? 'qwen/qwen4-35b-a3b' : isOllama ? DEFAULT_OLLAMA_MODEL : 'qwen4-35b-a3b-uncensored');
 
   const buildRequestBody = (includeGrammar: boolean): Record<string, any> => {
     const body: Record<string, any> = {
@@ -1072,10 +1077,10 @@ export async function streamNovelLlm(
       stream: true,
     };
 
-    if (typeof options.top_k === 'number') {
+    if (!isOllama && typeof options.top_k === 'number') {
       body.top_k = options.top_k;
     }
-    if (typeof options.min_p === 'number') {
+    if (!isOllama && typeof options.min_p === 'number') {
       body.min_p = options.min_p;
     }
     if (typeof options.frequency_penalty === 'number') {
@@ -1084,16 +1089,16 @@ export async function streamNovelLlm(
     if (typeof options.presence_penalty === 'number') {
       body.presence_penalty = options.presence_penalty;
     }
-    if (!isOpenRouter && typeof options.repeat_penalty === 'number') {
+    if (!isOpenRouter && !isOllama && typeof options.repeat_penalty === 'number') {
       body.repeat_penalty = options.repeat_penalty;
     }
-    if (!isOpenRouter && typeof options.repeat_last_n === 'number') {
+    if (!isOpenRouter && !isOllama && typeof options.repeat_last_n === 'number') {
       body.repeat_last_n = options.repeat_last_n;
     }
-    if (includeGrammar && !isOpenRouter && typeof options.grammar === 'string' && options.grammar.trim()) {
+    if (includeGrammar && !isOpenRouter && !isOllama && typeof options.grammar === 'string' && options.grammar.trim()) {
       body.grammar = options.grammar;
     }
-    if (options.reasoning_effort && (!isOpenRouter || activeModel.includes('thinking'))) {
+    if (options.reasoning_effort && !isOllama && (!isOpenRouter || activeModel.includes('thinking'))) {
       body.reasoning_effort = options.reasoning_effort;
     }
     return body;
@@ -1114,8 +1119,107 @@ export async function streamNovelLlm(
     headers['X-Title'] = 'ComfyUI Studio AI Novel Writer';
   }
 
-  // 1. Primary path: Direct CORS streaming (with automatic fallback if custom server rejects GBNF grammar)
+  // 1. Primary path: Direct CORS streaming (Ollama native /api/chat for num_ctx & think control, or OpenAI /v1/chat/completions)
   try {
+    if (isOllama) {
+      const ollamaMessages = options.messages.map((msg) => {
+        if (Array.isArray(msg.content)) {
+          const texts: string[] = [];
+          const images: string[] = [];
+          for (const part of msg.content) {
+            if (part.type === 'text' && part.text) texts.push(part.text);
+            else if (part.type === 'image_url' && part.image_url?.url) {
+              const u = part.image_url.url;
+              images.push(u.includes(',') ? u.split(',', 2)[1] : u);
+            }
+          }
+          const out: Record<string, any> = { role: msg.role, content: texts.join('\n') };
+          if (images.length > 0) out.images = images;
+          return out;
+        }
+        return { role: msg.role, content: msg.content };
+      });
+
+      const numPredict = Math.max(256, Math.round(options.max_tokens));
+      const numCtx = Math.max(16384, Math.min(32768, numPredict + 6144));
+      const enableThink = Boolean(options.reasoning_effort && options.reasoning_effort !== 'off');
+
+      const ollamaRes = await fetch(`${baseUrl}/api/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/x-ndjson, application/json',
+        },
+        body: JSON.stringify({
+          model: activeModel,
+          messages: ollamaMessages,
+          stream: true,
+          think: enableThink,
+          options: {
+            num_ctx: numCtx,
+            num_predict: numPredict,
+            temperature: options.temperature ?? 0.68,
+            top_p: options.top_p ?? 0.82,
+            repeat_penalty: options.repeat_penalty ?? 1.05,
+            repeat_last_n: options.repeat_last_n ?? 64,
+          },
+        }),
+        signal: options.signal,
+      });
+
+      if (ollamaRes.ok && ollamaRes.body) {
+        const reader = ollamaRes.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+        let fullText = '';
+        let thinkingText = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          for (const rawLine of lines) {
+            const line = rawLine.trim();
+            if (!line) continue;
+            try {
+              const parsed = JSON.parse(line);
+              const tDelta = parsed?.message?.thinking;
+              const cDelta = parsed?.message?.content;
+              if (typeof tDelta === 'string' && tDelta.length > 0) {
+                thinkingText += tDelta;
+                if (onProgress) {
+                  onProgress({
+                    rawText: fullText || thinkingText,
+                    visibleText: stripThinkTags(fullText).visible,
+                    isThinking: !fullText,
+                  });
+                }
+              }
+              if (typeof cDelta === 'string' && cDelta.length > 0) {
+                fullText += cDelta;
+                if (onProgress) {
+                  const st = stripThinkTags(fullText);
+                  onProgress({
+                    rawText: fullText,
+                    visibleText: st.visible,
+                    isThinking: st.isThinking,
+                  });
+                }
+              }
+            } catch {
+              // Skip incomplete NDJSON line
+            }
+          }
+        }
+        if (fullText.trim()) {
+          return fullText;
+        }
+      }
+      throw new Error('Ollama direct stream fallback');
+    }
+
     let res = await fetch(`${baseUrl}/v1/chat/completions`, {
       method: 'POST',
       headers,

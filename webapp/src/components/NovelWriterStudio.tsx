@@ -45,7 +45,7 @@ import {
   PromptIntensity,
 } from '../types';
 import { WritingStylePanel } from './WritingStylePanel';
-import { OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
+import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
 import {
   WRITER_GENRE_PRESETS,
   ROLE_LABELS_TH,
@@ -114,6 +114,186 @@ const QUICK_REVISION_CHIPS = [
 
 const CONTEXT_PRESETS = [4096, 8192, 12288, 16384, 24576, 32768];
 
+interface KeyScenesEditorProps {
+  scenes: string[];
+  onChange: (nextScenes: string[]) => void;
+  compact?: boolean;
+}
+
+const KeyScenesEditor: React.FC<KeyScenesEditorProps> = ({ scenes, onChange, compact = false }) => {
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkDraft, setBulkDraft] = useState('');
+  const [newSceneText, setNewSceneText] = useState('');
+
+  const items = Array.isArray(scenes) ? scenes : [];
+
+  const handleEnterBulk = () => {
+    setBulkDraft(items.join('\n'));
+    setBulkMode(true);
+  };
+
+  const handleExitBulk = () => {
+    const parsed = bulkDraft
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    onChange(parsed);
+    setBulkMode(false);
+  };
+
+  const handleUpdateItem = (index: number, value: string) => {
+    const next = [...items];
+    next[index] = value;
+    onChange(next);
+  };
+
+  const handleMoveItem = (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= items.length) return;
+    const next = [...items];
+    const tmp = next[index];
+    next[index] = next[target];
+    next[target] = tmp;
+    onChange(next);
+  };
+
+  const handleRemoveItem = (index: number) => {
+    onChange(items.filter((_, idx) => idx !== index));
+  };
+
+  const handleAddScene = () => {
+    const trimmed = newSceneText.trim();
+    if (!trimmed) {
+      onChange([...items, '']);
+      return;
+    }
+    const splitLines = trimmed
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    onChange([...items, ...splitLines]);
+    setNewSceneText('');
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-[11px] text-gray-400">
+          ฉากสำคัญในตอนนี้ ({items.filter((s) => s.trim()).length} ฉาก — เรียงตามลำดับเหตุการณ์)
+        </label>
+        <button
+          type="button"
+          onClick={() => (bulkMode ? handleExitBulk() : handleEnterBulk())}
+          className="text-[10px] px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 text-gray-300 border border-studio-700 transition"
+        >
+          {bulkMode ? '✓ กลับไปโหมดข้อๆ' : '📝 แก้แบบหลายบรรทัด'}
+        </button>
+      </div>
+
+      {bulkMode ? (
+        <div className="space-y-1.5">
+          <textarea
+            rows={compact ? 4 : 5}
+            value={bulkDraft}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setBulkDraft(raw);
+              onChange(
+                raw
+                  .split('\n')
+                  .map((s) => s.trim())
+                  .filter(Boolean)
+              );
+            }}
+            placeholder={'พิมพ์ 1 ฉากต่อ 1 บรรทัด กด Enter ขึ้นบรรทัดใหม่ได้เลย...\nฉากที่ 1 ...\nฉากที่ 2 ...'}
+            className="w-full bg-studio-900 border border-emerald-500/40 rounded-lg px-2.5 py-1.5 text-xs text-white leading-relaxed"
+          />
+          <p className="text-[10px] text-gray-500">
+            กด Enter ขึ้นบรรทัดใหม่เพื่อแยกเป็นฉากถัดไปได้ทันที (1 บรรทัด = 1 ฉาก)
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-1.5">
+          {items.length > 0 && (
+            <div className={`space-y-1.5 ${compact ? 'max-h-52 overflow-y-auto pr-1' : ''}`}>
+              {items.map((scene, idx) => (
+                <div
+                  key={idx}
+                  className="flex items-start gap-1.5 bg-studio-900/90 border border-studio-700/80 rounded-lg p-1.5"
+                >
+                  <span className="px-1.5 py-0.5 mt-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300 shrink-0 min-w-[22px] text-center">
+                    {idx + 1}
+                  </span>
+                  <textarea
+                    rows={compact ? 2 : 2}
+                    value={scene}
+                    onChange={(e) => handleUpdateItem(idx, e.target.value)}
+                    placeholder={`รายละเอียดฉากที่ ${idx + 1}...`}
+                    className="flex-1 bg-transparent text-xs text-white leading-relaxed outline-none resize-y min-h-[36px]"
+                  />
+                  <div className="flex flex-col gap-0.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleMoveItem(idx, -1)}
+                      disabled={idx === 0}
+                      className="p-0.5 rounded hover:bg-studio-800 disabled:opacity-25 text-gray-400 hover:text-white"
+                      title="เลื่อนฉากขึ้น"
+                    >
+                      <ChevronUp className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleMoveItem(idx, 1)}
+                      disabled={idx === items.length - 1}
+                      className="p-0.5 rounded hover:bg-studio-800 disabled:opacity-25 text-gray-400 hover:text-white"
+                      title="เลื่อนฉากลง"
+                    >
+                      <ChevronDown className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(idx)}
+                      className="p-0.5 rounded hover:bg-rose-900/60 text-gray-400 hover:text-rose-200"
+                      title="ลบฉากนี้"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Quick-add new scene item */}
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              value={newSceneText}
+              onChange={(e) => setNewSceneText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddScene();
+                }
+              }}
+              placeholder="พิมพ์ฉากที่ต้องการเพิ่ม แล้วกด Enter หรือปุ่ม + เพิ่มฉาก..."
+              className="flex-1 bg-studio-900 border border-studio-700 focus:border-emerald-500/60 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none"
+            />
+            <button
+              type="button"
+              onClick={handleAddScene}
+              className="px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/35 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold flex items-center space-x-1 shrink-0 transition"
+            >
+              <Plus className="w-3 h-3" />
+              <span>เพิ่มฉาก</span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
 export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
   connection,
   onRefreshConnection,
@@ -165,12 +345,21 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
   const [revisionInstruction, setRevisionInstruction] = useState('');
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [sendingToStoryboard, setSendingToStoryboard] = useState(false);
+  const [batchSelectedChapters, setBatchSelectedChapters] = useState<number[]>([]);
+  const [batchAutoApprove, setBatchAutoApprove] = useState<boolean>(true);
+  const [batchProgress, setBatchProgress] = useState<{
+    current: number;
+    total: number;
+    chapterNum: number;
+  } | null>(null);
 
   // Active AI Generation state (shared with AbortController)
   const [aiBusyTask, setAiBusyTask] = useState<string | null>(null);
   const [aiIsThinking, setAiIsThinking] = useState(false);
   const [aiStreamStatus, setAiStreamStatus] = useState<string>('');
   const abortRef = useRef<AbortController | null>(null);
+  const draftVersionRef = useRef<number>(0);
+  const loadedSlugRef = useRef<string>('');
   const onNotifyRef = useRef(onNotify);
   useEffect(() => {
     onNotifyRef.current = onNotify;
@@ -304,15 +493,25 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
 
   useEffect(() => {
     if (!selectedSlug) {
+      loadedSlugRef.current = '';
       setDraft(null);
       setDirty(false);
       return;
     }
     const found = projects.find((p) => p.slug === selectedSlug);
-    if (found) {
+    if (!found) return;
+    // Only replace draft when switching to a different project (or initial load),
+    // so background auto-save never clobbers in-progress typing.
+    if (loadedSlugRef.current !== selectedSlug) {
+      loadedSlugRef.current = selectedSlug;
       const cloned: NovelWriterProject = JSON.parse(JSON.stringify(found));
       setDraft(cloned);
       setDirty(false);
+      setCharIdeaInput('');
+      setGuideExtraNote('');
+      setExtraChapterPrompt('');
+      setRevisionInstruction('');
+      setBatchSelectedChapters([]);
       if (cloned.chapters.length > 0) {
         setSelectedChapterNum((prev) =>
           cloned.chapters.some((c) => c.chapter_number === prev)
@@ -327,6 +526,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
 
   const persistProject = useCallback(
     async (projectToSave: NovelWriterProject, silent = false): Promise<NovelWriterProject | null> => {
+      const versionAtStart = draftVersionRef.current;
       setSaving(true);
       try {
         const res = await fetch('/api/novel-writer/projects', {
@@ -344,8 +544,10 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
             : [saved, ...prev];
           return next;
         });
-        setDraft(saved);
-        setDirty(false);
+        if (draftVersionRef.current === versionAtStart && loadedSlugRef.current === saved.slug) {
+          setDraft(saved);
+          setDirty(false);
+        }
         if (!silent) onNotifyRef.current('บันทึกนิยายเรียบร้อยแล้ว', 'success');
         return saved;
       } catch (err: any) {
@@ -359,6 +561,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
   );
 
   const updateDraft = useCallback((updater: (prev: NovelWriterProject) => NovelWriterProject) => {
+    draftVersionRef.current += 1;
     setDraft((prev) => {
       if (!prev) return prev;
       const next = updater(prev);
@@ -366,6 +569,28 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     });
     setDirty(true);
   }, []);
+
+  // Debounced auto-save: saves automatically 1.8s after user pauses typing
+  useEffect(() => {
+    if (!dirty || !draft || saving || aiBusyTask) return;
+    const snapshot = draft;
+    const timer = window.setTimeout(() => {
+      persistProject(snapshot, true);
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [dirty, draft, saving, aiBusyTask, persistProject]);
+
+  const handleSwitchProject = async (nextSlug: string) => {
+    if (!nextSlug || nextSlug === selectedSlug) return;
+    if (aiBusyTask) {
+      onNotify('AI กำลังทำงานอยู่ กรุณารอให้เสร็จหรือกดหยุดก่อนเปลี่ยนเรื่องครับ', 'warn');
+      return;
+    }
+    if (dirty && draft) {
+      await persistProject(draft, true);
+    }
+    setSelectedSlug(nextSlug);
+  };
 
   // -------------------------------------------------------------------------
   // Auto-Detect AI Context Limit from active Qwen4 / LLM server
@@ -443,29 +668,13 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     }
     setCreating(true);
     try {
-      // Detect current context limit first if online
-      let initialCtx = 8192;
-      let initialSource: 'auto_detected' | 'profile_estimate' = 'profile_estimate';
-      try {
-        const ctxRes = await fetch('/api/novel-writer/context-info', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            llmEndpoint: connection.llmUrl,
-            llmModel: connection.llmModel,
-            llmProfile: connection.llmProfile,
-            apiKey: connection.llmApiKey,
-          }),
-        });
-        const ctxData = await ctxRes.json();
-        if (ctxData?.contextLimit) {
-          initialCtx = Number(ctxData.contextLimit);
-          initialSource =
-            ctxData.source === 'auto_detected' ? 'auto_detected' : 'profile_estimate';
-        }
-      } catch {
-        // ignore
+      // Auto-save current work-in-progress novel before switching to the new one
+      if (dirty && draft) {
+        await persistProject(draft, true);
       }
+
+      const initialCtx = draft?.context_limit_tokens || 8192;
+      const initialSource = draft?.context_limit_source || 'profile_estimate';
 
       const res = await fetch('/api/novel-writer/projects', {
         method: 'POST',
@@ -483,12 +692,26 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'สร้างโปรเจกต์ไม่สำเร็จ');
 
-      await loadProjects(data.project.slug);
+      const createdProject: NovelWriterProject = data.project;
+      loadedSlugRef.current = createdProject.slug;
+      setProjects((prev) => [
+        createdProject,
+        ...prev.filter((p) => p.slug !== createdProject.slug),
+      ]);
+      setSelectedSlug(createdProject.slug);
+      setDraft(JSON.parse(JSON.stringify(createdProject)));
+      setDirty(false);
+      setSelectedChapterNum(1);
+      setCharIdeaInput('');
+      setGuideExtraNote('');
+      setExtraChapterPrompt('');
+      setRevisionInstruction('');
+      setBatchSelectedChapters([]);
       setShowNewForm(false);
       setNewTitle('');
       setNewSynopsis('');
       setActiveTab('premise');
-      onNotify(`สร้างนิยายเรื่อง "${data.project.title}" เรียบร้อยแล้ว!`, 'success');
+      onNotify(`✨ สร้างนิยายเรื่องใหม่ "${createdProject.title}" เรียบร้อยแล้ว! (เริ่มหน้าว่าง 0 ตอน)`, 'success');
     } catch (err: any) {
       onNotify(err?.message || 'สร้างนิยายไม่สำเร็จ', 'warn');
     } finally {
@@ -506,6 +729,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
       );
       if (!res.ok) throw new Error('ลบไม่สำเร็จ');
       onNotify(`ลบโปรเจกต์ "${draft.title}" แล้ว`, 'info');
+      loadedSlugRef.current = '';
       await loadProjects();
     } catch (err: any) {
       onNotify(err?.message || 'ลบไม่สำเร็จ', 'warn');
@@ -561,7 +785,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
       opts.grammarMode !== 'none' &&
       strictThai &&
       effReasoning === 'off' &&
-      connection.llmProviderMode !== 'openrouter';
+      connection.llmProviderMode !== 'openrouter' && connection.llmProviderMode !== 'ollama_local';
 
     let grammar: string | undefined;
     if (canApplyGrammar) {
@@ -644,17 +868,34 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
       );
 
       const designed = parseDesignedCharacters(raw);
+      const isReplacingChars = !charAppendMode || draft.characters.length === 0;
       const nextCharacters =
-        charAppendMode && draft.characters.length > 0
-          ? [...draft.characters, ...designed]
-          : designed;
+        !isReplacingChars ? [...draft.characters, ...designed] : designed;
+
+      let nextChapters = draft.chapters;
+      if (
+        isReplacingChars &&
+        draft.chapters.length > 0 &&
+        window.confirm(
+          `ออกแบบตัวละครชุดใหม่แล้ว (${designed.length} ตัว)\nพบไกด์/ตอนเก่าค้างอยู่ ${draft.chapters.length} ตอน ต้องการล้างตอนเก่าทั้งหมดเพื่อเริ่มเขียนไกด์ใหม่เลยไหม?`
+        )
+      ) {
+        nextChapters = [];
+        setSelectedChapterNum(1);
+      }
 
       const updated: NovelWriterProject = {
         ...draft,
         characters: nextCharacters,
+        chapters: nextChapters,
       };
       await persistProject(updated, true);
-      onNotify(`✨ Qwen4 ออกแบบตัวละครให้ ${designed.length} ตัวเรียบร้อยแล้ว!`, 'success');
+      onNotify(
+        nextChapters.length === 0 && draft.chapters.length > 0
+          ? `✨ Qwen4 ออกแบบตัวละครใหม่ ${designed.length} ตัว และล้างตอนเก่าทั้งหมดเรียบร้อยแล้ว!`
+          : `✨ Qwen4 ออกแบบตัวละครให้ ${designed.length} ตัวเรียบร้อยแล้ว!`,
+        'success'
+      );
     } catch (err: any) {
       if (err?.name !== 'AbortError') {
         onNotify(`ออกแบบตัวละครไม่สำเร็จ: ${err?.message}`, 'warn');
@@ -1471,6 +1712,235 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
   };
 
   // -------------------------------------------------------------------------
+  // AI Action 6: Batch Auto-Write Selected Chapters (+ Optional Auto-Approve)
+  // -------------------------------------------------------------------------
+  const toggleBatchChapter = (chapterNumber: number) => {
+    setBatchSelectedChapters((prev) =>
+      prev.includes(chapterNumber)
+        ? prev.filter((n) => n !== chapterNumber)
+        : [...prev, chapterNumber].sort((a, b) => a - b)
+    );
+  };
+
+  const handleSelectUnwrittenChapters = () => {
+    if (!draft) return;
+    const unwritten = sortedChapters
+      .filter((c) => !c.content.trim())
+      .map((c) => c.chapter_number);
+    if (unwritten.length === 0) {
+      onNotify('ทุกตอนมีเนื้อหาเขียนไว้หมดแล้วครับ', 'info');
+      return;
+    }
+    setBatchSelectedChapters(unwritten);
+  };
+
+  const handleAiBatchWriteChapters = async () => {
+    if (!draft || !ensureLlmReady()) return;
+    const queue = Array.from(new Set(batchSelectedChapters))
+      .filter((n) => draft.chapters.some((c) => c.chapter_number === n))
+      .sort((a, b) => a - b);
+
+    if (queue.length === 0) {
+      onNotify('กรุณาติ๊กเลือกอย่างน้อย 1 ตอนในสารบัญตอนก่อนครับ', 'warn');
+      return;
+    }
+
+    const existingWritten = queue.filter((n) => {
+      const ch = draft.chapters.find((c) => c.chapter_number === n);
+      return Boolean(ch && ch.content.trim().length > 0);
+    });
+    if (
+      existingWritten.length > 0 &&
+      !window.confirm(
+        `มี ${existingWritten.length} ตอนที่เขียนไว้แล้วอยู่ในรายการที่ติ๊ก (ตอนที่ ${existingWritten.join(', ')})\nระบบจะสำรองฉบับเดิมไว้ในประวัติเวอร์ชันแล้วให้ AI เขียนใหม่ทับ ต้องการดำเนินการต่อไหม?`
+      )
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setAiBusyTask('batch_write');
+    setAiIsThinking(false);
+
+    let workingProject: NovelWriterProject = dirty
+      ? (await persistProject(draft, true)) || draft
+      : draft;
+    let completedCount = 0;
+
+    try {
+      for (let idx = 0; idx < queue.length; idx++) {
+        if (controller.signal.aborted) break;
+        const chNum = queue[idx];
+        const targetCh = workingProject.chapters.find((c) => c.chapter_number === chNum);
+        if (!targetCh) continue;
+
+        setSelectedChapterNum(chNum);
+        setBatchProgress({ current: idx + 1, total: queue.length, chapterNum: chNum });
+
+        const plan = planChapterContext(workingProject, chNum, extraChapterPrompt);
+        const prevContent = targetCh.content.trim();
+        const baseHistory = prevContent
+          ? [
+              {
+                timestamp: new Date().toISOString(),
+                note: 'สำรองก่อน AI เขียนอัตโนมัติต่อเนื่อง',
+                char_count: prevContent.length,
+                content: prevContent,
+              },
+              ...(targetCh.revision_history || []),
+            ].slice(0, 12)
+          : targetCh.revision_history || [];
+
+        setAiStreamStatus(
+          `⚡ เขียนต่อเนื่อง (${idx + 1}/${queue.length}) — กำลังเขียนตอนที่ ${chNum}: ${targetCh.title}...`
+        );
+
+        let latestText = '';
+        try {
+          const written = await streamNovelLlm(
+            connection.llmUrl,
+            {
+              messages: plan.messages,
+              model: connection.llmModel,
+              apiKey: connection.llmApiKey,
+              ...getThaiSafeSampling(workingProject, { grammarMode: 'prose' }),
+              max_tokens: plan.maxOutputTokens,
+              signal: controller.signal,
+            },
+            ({ visibleText, isThinking }) => {
+              latestText = visibleText;
+              setAiIsThinking(isThinking);
+              const tokNow = estimateTextTokens(visibleText);
+              setAiStreamStatus(
+                isThinking
+                  ? `🧠 (${idx + 1}/${queue.length}) Qwen4 กำลังวางจังหวะตอนที่ ${chNum}...`
+                  : `⚡ (${idx + 1}/${queue.length}) กำลังเขียนตอนที่ ${chNum}... ${visibleText.length.toLocaleString()} ตัวอักษร (~${tokNow.toLocaleString()} / ${plan.maxOutputTokens.toLocaleString()} tok)`
+              );
+              setDraft((prev) => {
+                if (!prev || prev.slug !== workingProject.slug) return prev;
+                return {
+                  ...prev,
+                  chapters: prev.chapters.map((c) =>
+                    c.chapter_number === chNum
+                      ? {
+                          ...c,
+                          content: visibleText,
+                          status: 'draft',
+                          revision_history: baseHistory,
+                          estimated_tokens: tokNow,
+                          last_prompt_tokens: plan.inputTokens,
+                          last_output_tokens: tokNow,
+                          updated_at: new Date().toISOString(),
+                        }
+                      : c
+                  ),
+                };
+              });
+            }
+          );
+
+          const cleanedWritten = stripLeadingChapterHeading(written) || written;
+          const finalTokens = estimateTextTokens(cleanedWritten);
+          let updatedChapter: NovelWriterChapter = {
+            ...targetCh,
+            content: cleanedWritten,
+            status: 'draft',
+            revision_history: baseHistory,
+            estimated_tokens: finalTokens,
+            last_prompt_tokens: plan.inputTokens,
+            last_output_tokens: finalTokens,
+            updated_at: new Date().toISOString(),
+          };
+
+          workingProject = {
+            ...workingProject,
+            chapters: workingProject.chapters.map((c) =>
+              c.chapter_number === chNum ? updatedChapter : c
+            ),
+          };
+
+          if (batchAutoApprove && !controller.signal.aborted) {
+            setAiIsThinking(false);
+            setAiStreamStatus(
+              `🧠 (${idx + 1}/${queue.length}) สรุปความจำต่อเนื่องตอนที่ ${chNum} + Auto-Approve...`
+            );
+            let summary = updatedChapter.continuity_summary?.trim() || '';
+            try {
+              summary = await generateContinuitySummary(workingProject, updatedChapter);
+            } catch {
+              summary =
+                summary || updatedChapter.guide_summary || cleanedWritten.slice(0, 300);
+            }
+            updatedChapter = {
+              ...updatedChapter,
+              status: 'approved',
+              continuity_summary: summary,
+              updated_at: new Date().toISOString(),
+            };
+            workingProject = {
+              ...workingProject,
+              chapters: workingProject.chapters.map((c) =>
+                c.chapter_number === chNum ? updatedChapter : c
+              ),
+            };
+          }
+
+          const saved = await persistProject(workingProject, true);
+          if (saved) workingProject = saved;
+          completedCount += 1;
+          setBatchSelectedChapters((prev) => prev.filter((n) => n !== chNum));
+        } catch (err: any) {
+          if (err?.name === 'AbortError') {
+            if (latestText.trim()) {
+              workingProject = {
+                ...workingProject,
+                chapters: workingProject.chapters.map((c) =>
+                  c.chapter_number === chNum
+                    ? {
+                        ...c,
+                        content: latestText,
+                        status: 'draft',
+                        revision_history: baseHistory,
+                        estimated_tokens: estimateTextTokens(latestText),
+                        updated_at: new Date().toISOString(),
+                      }
+                    : c
+                ),
+              };
+              await persistProject(workingProject, true);
+            }
+            break;
+          }
+          throw err;
+        }
+      }
+
+      if (completedCount > 0) {
+        onNotify(
+          batchAutoApprove
+            ? `⚡ เขียนต่อเนื่อง + Auto-Approve เสร็จแล้ว ${completedCount}/${queue.length} ตอน! สามารถเปิดอ่านและกดปลดล็อกแก้ไขตอนไหนก็ได้ครับ`
+            : `⚡ เขียนต่อเนื่องเสร็จแล้ว ${completedCount}/${queue.length} ตอน! สามารถเปิดอ่านและตรวจแก้ได้เลยครับ`,
+          'success'
+        );
+      }
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        onNotify(
+          `เขียนต่อเนื่องหยุดกลางทาง (เสร็จแล้ว ${completedCount}/${queue.length} ตอน): ${err?.message}`,
+          'warn'
+        );
+      }
+    } finally {
+      abortRef.current = null;
+      setBatchProgress(null);
+      setAiBusyTask(null);
+      setAiIsThinking(false);
+      setAiStreamStatus('');
+    }
+  };
+
+  // -------------------------------------------------------------------------
   // Export & Send to Storyboard Studio
   // -------------------------------------------------------------------------
   const handleExportNovel = (ext: 'md' | 'txt', onlyApproved = false) => {
@@ -1561,6 +2031,59 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     setSelectedChapterNum(nextCh.chapter_number);
   };
 
+  const handleInsertChapterAfter = async (afterChapterNumber: number) => {
+    if (!draft) return;
+    if (aiBusyTask) {
+      onNotify('กรุณารอให้ AI ทำงานเสร็จหรือกดหยุดก่อนแทรกตอนใหม่ครับ', 'warn');
+      return;
+    }
+    const insertNum = afterChapterNumber + 1;
+    const customTitle = window.prompt(
+      `แทรกตอนใหม่หลังตอนที่ ${afterChapterNumber} (จะกลายเป็นตอนที่ ${insertNum} และเลื่อนตอนถัดไปขึ้น +1 อัตโนมัติ)\nตั้งชื่อตอนใหม่ (เว้นว่างได้):`,
+      ''
+    );
+    if (customTitle === null) return;
+
+    const shifted = [...draft.chapters]
+      .sort((a, b) => a.chapter_number - b.chapter_number)
+      .map((c) => {
+        if (c.chapter_number > afterChapterNumber) {
+          const nextNum = c.chapter_number + 1;
+          const isGenericTitle = new RegExp(`^ตอนที่\\s*${c.chapter_number}$`).test(
+            (c.title || '').trim()
+          );
+          return {
+            ...c,
+            chapter_number: nextNum,
+            title: isGenericTitle ? `ตอนที่ ${nextNum}` : c.title,
+          };
+        }
+        return c;
+      });
+
+    const inserted = createEmptyChapter(insertNum);
+    inserted.title = customTitle.trim() || `ตอนเสริม (หลังตอนที่ ${afterChapterNumber})`;
+
+    const nextChapters = [...shifted, inserted].sort(
+      (a, b) => a.chapter_number - b.chapter_number
+    );
+    const updated: NovelWriterProject = {
+      ...draft,
+      target_chapters: Math.max(draft.target_chapters, nextChapters.length),
+      chapters: nextChapters,
+    };
+
+    setBatchSelectedChapters((prev) =>
+      prev.map((n) => (n > afterChapterNumber ? n + 1 : n))
+    );
+    setSelectedChapterNum(insertNum);
+    await persistProject(updated, true);
+    onNotify(
+      `➕ แทรกตอนที่ ${insertNum} "${inserted.title}" และเลื่อนเลขตอนถัดไปให้อัตโนมัติแล้ว!`,
+      'success'
+    );
+  };
+
   const handleDeleteChapter = (chapterNumber: number) => {
     if (!draft) return;
     if (!window.confirm(`ต้องการลบตอนที่ ${chapterNumber} ออกจากไกด์ใช่ไหม?`)) return;
@@ -1572,6 +2095,50 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
       return { ...prev, chapters: filtered };
     });
   };
+
+  const handleClearAllChapters = async () => {
+    if (!draft || draft.chapters.length === 0) return;
+    const writtenCount = draft.chapters.filter((c) => c.content.trim().length > 0).length;
+    const extraWarn =
+      writtenCount > 0 ? `\n(รวมถึงเนื้อหาที่เขียนแล้ว ${writtenCount} ตอน จะถูกลบออกทั้งหมด)` : '';
+    if (
+      !window.confirm(
+        `ต้องการล้างไกด์และตอนทั้งหมด (${draft.chapters.length} ตอน) ของเรื่อง "${draft.title}" เพื่อเริ่มใหม่ใช่ไหม?${extraWarn}`
+      )
+    ) {
+      return;
+    }
+    const updated: NovelWriterProject = { ...draft, chapters: [] };
+    setSelectedChapterNum(1);
+    await persistProject(updated, true);
+    onNotify('🗑️ ล้างไกด์และตอนเก่าทั้งหมดเรียบร้อยแล้ว พร้อมเริ่มเขียนไกด์ใหม่', 'info');
+  };
+
+  const handleClearAllCharacters = async () => {
+    if (!draft || draft.characters.length === 0) return;
+    if (
+      !window.confirm(
+        `ต้องการล้างตัวละครทั้งหมด (${draft.characters.length} ตัว) ของเรื่อง "${draft.title}" ใช่ไหม?`
+      )
+    ) {
+      return;
+    }
+    const updated: NovelWriterProject = { ...draft, characters: [] };
+    await persistProject(updated, true);
+    onNotify('🗑️ ล้างตัวละครทั้งหมดเรียบร้อยแล้ว', 'info');
+  };
+
+  const hasMismatchedOldChapters = useMemo(() => {
+    if (!draft || draft.chapters.length === 0 || draft.characters.length === 0) return false;
+    const currentIds = new Set(draft.characters.map((c) => c.id));
+    const chaptersWithRefs = draft.chapters.filter(
+      (ch) => Array.isArray(ch.featured_character_ids) && ch.featured_character_ids.length > 0
+    );
+    if (chaptersWithRefs.length === 0) return false;
+    return chaptersWithRefs.every((ch) =>
+      ch.featured_character_ids.every((id) => !currentIds.has(id))
+    );
+  }, [draft]);
 
   // Stats
   const approvedCount = sortedChapters.filter((c) => c.status === 'approved').length;
@@ -1595,20 +2162,20 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={selectedSlug}
-            onChange={(e) => {
-              if (dirty && !window.confirm('มีการแก้ไขที่ยังไม่บันทึก ต้องการเปลี่ยนเรื่องเลยไหม?')) {
-                return;
-              }
-              setSelectedSlug(e.target.value);
-            }}
-            className="bg-studio-950 border border-studio-700 rounded-lg px-3 py-1.5 text-xs text-white max-w-[240px]"
+            onChange={(e) => handleSwitchProject(e.target.value)}
+            className="bg-studio-950 border border-studio-700 rounded-lg px-3 py-1.5 text-xs text-white max-w-[280px]"
+            title="สลับนิยายที่เขียนค้างไว้ได้ตลอดเวลา (ระบบบันทึกอัตโนมัติให้ก่อนสลับ)"
           >
             {projects.length === 0 && <option value="">ยังไม่มีเรื่องนิยาย</option>}
-            {projects.map((p) => (
-              <option key={p.slug} value={p.slug}>
-                ✍️ {p.title} ({p.chapters.filter((c) => c.status === 'approved').length}/{p.chapters.length || p.target_chapters} ตอน)
-              </option>
-            ))}
+            {projects.map((p) => {
+              const written = p.chapters.filter((c) => c.content.trim().length > 0).length;
+              const total = p.chapters.length || p.target_chapters;
+              return (
+                <option key={p.slug} value={p.slug}>
+                  ✍️ {p.title} (เขียนแล้ว {written}/{total} ตอน)
+                </option>
+              );
+            })}
           </select>
 
           <button
@@ -1767,11 +2334,22 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                 onClick={() => onSwitchLlmMode('colab_local')}
                 className={`px-2 py-1 rounded font-semibold transition ${
                   connection.llmProviderMode === 'colab_local'
+                    ? 'bg-fuchsia-600 text-white'
+                    : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                🖥️ Qwen4 Colab
+              </button>
+              <button
+                type="button"
+                onClick={() => onSwitchLlmMode('ollama_local')}
+                className={`px-2 py-1 rounded font-semibold transition ${
+                  connection.llmProviderMode === 'ollama_local'
                     ? 'bg-emerald-600 text-white'
                     : 'text-gray-400 hover:text-white'
                 }`}
               >
-                🖥️ Qwen4 Colab/Local
+                🦙 Gemma 4 Local
               </button>
               <button
                 type="button"
@@ -1785,6 +2363,23 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                 ⚡ OpenRouter API
               </button>
             </div>
+
+            {connection.llmProviderMode === 'ollama_local' && (
+              <select
+                value={connection.llmModel || DEFAULT_OLLAMA_MODEL}
+                onChange={(e) => onChangeLlmModel(e.target.value)}
+                className="bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-mono max-w-[200px]"
+              >
+                {(connection.ollamaModels && connection.ollamaModels.length > 0
+                  ? connection.ollamaModels
+                  : [connection.llmModel || DEFAULT_OLLAMA_MODEL]
+                ).map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {connection.llmProviderMode === 'openrouter' && (
               <select
@@ -1951,8 +2546,8 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                   </div>
                   <p className="text-[10px] text-gray-400">
                     {draft.strict_thai_lock !== false
-                      ? connection.llmProviderMode === 'openrouter'
-                        ? 'เปิดอยู่ — บังคับ Prompt ไทยล้วน + ปิด frequency_penalty + min_p/top_k (GBNF Token Lock ทำงานเต็ม 100% บน Qwen4 Colab/Local)'
+                      ? connection.llmProviderMode === 'openrouter' || connection.llmProviderMode === 'ollama_local'
+                        ? 'เปิดอยู่ — บังคับ Prompt ไทยล้วน + ปิด frequency_penalty (GBNF Token Lock ทำงานเต็ม 100% บน Qwen4 Colab)'
                         : draft.reasoning_effort !== 'off'
                         ? 'เปิดอยู่ — แนะนำตั้ง "โหมดคิด Qwen4" เป็น ปิด Think เพื่อให้ GBNF Grammar ล็อกระดับ Token ทำงานเต็ม 100%'
                         : 'เปิดอยู่ — บังคับระดับ Token (GBNF Grammar) บน Qwen4 ห้ามจีน อังกฤษ เวียดนาม รัสเซีย หลุดออกมาแม้แต่ตัวเดียว + ปิด frequency_penalty'
@@ -2015,24 +2610,38 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
         </div>
       )}
 
-      {/* Create New Novel Form */}
+      {/* Create New Novel Modal / Initial Form */}
       {(showNewForm || projects.length === 0) && (
+        <div
+          className={
+            projects.length > 0
+              ? 'fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4'
+              : ''
+          }
+          onClick={(e) => {
+            if (projects.length > 0 && e.target === e.currentTarget && !creating) {
+              setShowNewForm(false);
+            }
+          }}
+        >
         <form
           onSubmit={handleCreateProject}
-          className="bg-studio-950 border border-emerald-500/40 rounded-xl p-4 space-y-4"
+          className={`bg-studio-950 border border-emerald-500/50 rounded-2xl p-5 space-y-4 shadow-2xl ${
+            projects.length > 0 ? 'w-full max-w-2xl' : ''
+          }`}
         >
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-emerald-300 flex items-center space-x-2">
               <Feather className="w-4 h-4" />
-              <span>เริ่มแต่งนิยายเรื่องใหม่ด้วย Qwen4</span>
+              <span>เริ่มแต่งนิยายเรื่องใหม่ด้วย Qwen4 (แยกโปรเจกต์ใหม่ 0 ตอน)</span>
             </h3>
             {projects.length > 0 && (
               <button
                 type="button"
                 onClick={() => setShowNewForm(false)}
-                className="text-xs text-gray-400 hover:text-white"
+                className="px-2 py-1 rounded bg-studio-800 hover:bg-studio-700 text-xs text-gray-300 hover:text-white"
               >
-                ปิด
+                ปิด ✕
               </button>
             )}
           </div>
@@ -2105,7 +2714,17 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
             />
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end gap-2">
+            {projects.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowNewForm(false)}
+                disabled={creating}
+                className="px-4 py-2 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-300 text-xs font-semibold"
+              >
+                ยกเลิก
+              </button>
+            )}
             <button
               type="submit"
               disabled={creating}
@@ -2120,6 +2739,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
             </button>
           </div>
         </form>
+        </div>
       )}
 
       {/* Main 4-Step Studio Workspace */}
@@ -2200,6 +2820,24 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
           {/* =============================================================== */}
           {activeTab === 'premise' && (
             <div className="bg-studio-950/70 border border-studio-800 rounded-xl p-5 space-y-5">
+              {sortedChapters.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-500/10 border border-amber-500/30 rounded-lg px-3.5 py-2.5 text-xs">
+                  <div className="text-amber-200/90">
+                    กำลังแก้ไขโปรเจกต์เดิม:{' '}
+                    <strong className="text-white">“{draft.title}”</strong> (มีไกด์/ตอนค้างอยู่{' '}
+                    <strong>{sortedChapters.length} ตอน</strong>) — หากต้องการแต่งนิยายเรื่องใหม่โดยไม่ให้ตอนเก่าค้างอยู่ แนะนำกดสร้างเรื่องใหม่ครับ
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowNewForm(true)}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center space-x-1 shrink-0 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>สร้างเรื่องใหม่</span>
+                  </button>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="md:col-span-2">
                   <label className="text-xs font-semibold text-gray-300 block mb-1.5">
@@ -2452,7 +3090,20 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {draft.characters.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearAllCharacters}
+                        disabled={Boolean(aiBusyTask)}
+                        className="px-3 py-2 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-50 text-rose-200 text-xs font-semibold flex items-center space-x-1.5 border border-rose-500/30"
+                        title="ล้างตัวละครทั้งหมดในเรื่องนี้"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>ล้างตัวละครทั้งหมด</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={() => {
@@ -2758,7 +3409,20 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                 <button
                   type="button"
                   onClick={async () => {
-                    if (dirty) await persistProject(draft, true);
+                    let current = draft;
+                    if (
+                      hasMismatchedOldChapters &&
+                      window.confirm(
+                        `พบไกด์/ตอนเก่าค้างอยู่ ${draft.chapters.length} ตอนที่ไม่ตรงกับตัวละครชุดปัจจุบัน\nต้องการล้างตอนเก่าทั้งหมดเพื่อเริ่มเขียนไกด์ใหม่เลยไหม?`
+                      )
+                    ) {
+                      current = { ...draft, chapters: [] };
+                      setSelectedChapterNum(1);
+                      await persistProject(current, true);
+                      onNotify('🗑️ ล้างไกด์/ตอนเก่าทั้งหมดเรียบร้อยแล้ว พร้อมเริ่มเรื่องใหม่', 'info');
+                    } else if (dirty) {
+                      await persistProject(current, true);
+                    }
                     setActiveTab('guide');
                   }}
                   className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center space-x-1.5"
@@ -2869,6 +3533,19 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                       <Plus className="w-3.5 h-3.5" />
                       <span>เพิ่มตอนเอง</span>
                     </button>
+
+                    {sortedChapters.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleClearAllChapters}
+                        disabled={Boolean(aiBusyTask)}
+                        className="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/70 disabled:opacity-50 text-rose-200 text-xs font-semibold flex items-center space-x-1 border border-rose-500/30"
+                        title="ลบไกด์และตอนทั้งหมดออกในครั้งเดียว"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>ล้างทุกตอน ({sortedChapters.length})</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2927,6 +3604,17 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                         <div className="flex items-center gap-1.5">
                           <button
                             type="button"
+                            onClick={() => handleInsertChapterAfter(ch.chapter_number)}
+                            disabled={Boolean(aiBusyTask)}
+                            className="px-2.5 py-1 rounded-lg bg-studio-900 hover:bg-indigo-900/50 disabled:opacity-40 border border-studio-700 hover:border-indigo-500/40 text-gray-300 hover:text-indigo-200 text-[11px] font-semibold flex items-center space-x-1"
+                            title={`แทรกตอนใหม่หลังตอนที่ ${ch.chapter_number} (เลื่อนเลขตอนถัดไปให้อัตโนมัติ)`}
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>แทรกตอนถัดไป</span>
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={async () => {
                               if (dirty) await persistProject(draft, true);
                               setSelectedChapterNum(ch.chapter_number);
@@ -2969,22 +3657,11 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                         </div>
 
                         <div>
-                          <label className="text-[11px] text-gray-400 block mb-1">
-                            ฉากสำคัญในตอนนี้ (1 บรรทัด = 1 ฉาก)
-                          </label>
-                          <textarea
-                            rows={3}
-                            value={(ch.key_scenes || []).join('\n')}
-                            onChange={(e) =>
-                              updateChapterField(ch.chapter_number, {
-                                key_scenes: e.target.value
-                                  .split('\n')
-                                  .map((s) => s.trim())
-                                  .filter(Boolean),
-                              })
+                          <KeyScenesEditor
+                            scenes={ch.key_scenes || []}
+                            onChange={(nextScenes) =>
+                              updateChapterField(ch.chapter_number, { key_scenes: nextScenes })
                             }
-                            placeholder="ฉากที่ 1 ...\nฉากที่ 2 ...\nฉากที่ 3 ..."
-                            className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white leading-relaxed"
                           />
                         </div>
                       </div>
@@ -3150,29 +3827,78 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                         <span>รวม {totalWrittenChars.toLocaleString()} ตัวอักษร</span>
                       </div>
 
-                      <div className="space-y-1.5 max-h-[560px] overflow-y-auto pr-1">
+                      {/* Batch Selection Controls */}
+                      <div className="flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-studio-800/80">
+                        <button
+                          type="button"
+                          onClick={handleSelectUnwrittenChapters}
+                          disabled={Boolean(aiBusyTask)}
+                          className="text-[10px] px-2 py-1 rounded bg-studio-900 hover:bg-emerald-900/40 disabled:opacity-40 text-emerald-300 border border-studio-700 hover:border-emerald-500/40 transition"
+                        >
+                          ☑ เลือกตอนที่ยังไม่เขียน
+                        </button>
+                        {batchSelectedChapters.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => setBatchSelectedChapters([])}
+                            disabled={Boolean(aiBusyTask)}
+                            className="text-[10px] px-2 py-1 rounded bg-studio-900 hover:bg-studio-800 disabled:opacity-40 text-gray-400 hover:text-white border border-studio-700 transition"
+                          >
+                            ล้างที่เลือก ({batchSelectedChapters.length})
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-gray-500">ติ๊กเลือกเพื่อเขียนต่อเนื่อง</span>
+                        )}
+                      </div>
+
+                      <div className="space-y-1.5 max-h-[500px] overflow-y-auto pr-1">
                         {sortedChapters.map((ch) => {
                           const isSelected = activeChapter?.chapter_number === ch.chapter_number;
+                          const isChecked = batchSelectedChapters.includes(ch.chapter_number);
+                          const isRunningThis =
+                            batchProgress?.chapterNum === ch.chapter_number;
                           const chTok = estimateTextTokens(ch.content);
                           const chForeign =
                             draft.language !== 'en' && ch.content.trim()
                               ? detectForeignLanguageArtifacts(ch.content).totalMatches
                               : 0;
                           return (
-                            <button
+                            <div
                               key={ch.chapter_number}
-                              type="button"
                               onClick={() => setSelectedChapterNum(ch.chapter_number)}
-                              className={`w-full text-left p-2.5 rounded-lg border transition ${
-                                isSelected
+                              role="button"
+                              tabIndex={0}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  setSelectedChapterNum(ch.chapter_number);
+                                }
+                              }}
+                              className={`w-full text-left p-2.5 rounded-lg border transition cursor-pointer ${
+                                isRunningThis
+                                  ? 'bg-amber-600/20 border-amber-400/70 text-white'
+                                  : isSelected
                                   ? 'bg-emerald-600/20 border-emerald-500/70 text-white'
+                                  : isChecked
+                                  ? 'bg-indigo-600/15 border-indigo-500/50 text-gray-100'
                                   : 'bg-studio-900/70 border-studio-800 text-gray-300 hover:border-studio-700'
                               }`}
                             >
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="text-[11px] font-bold truncate">
-                                  ตอนที่ {ch.chapter_number}: {ch.title}
-                                </span>
+                              <div className="flex items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    disabled={Boolean(aiBusyTask)}
+                                    onClick={(e) => e.stopPropagation()}
+                                    onChange={() => toggleBatchChapter(ch.chapter_number)}
+                                    className="accent-emerald-500 w-3.5 h-3.5 shrink-0 cursor-pointer"
+                                    title={`ติ๊กเพื่อรวมตอนที่ ${ch.chapter_number} ในคิวเขียนต่อเนื่อง`}
+                                  />
+                                  <span className="text-[11px] font-bold truncate">
+                                    ตอนที่ {ch.chapter_number}: {ch.title}
+                                  </span>
+                                </div>
                                 <span className="text-[11px] shrink-0 flex items-center space-x-1">
                                   {chForeign > 0 && (
                                     <span
@@ -3183,7 +3909,9 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                                     </span>
                                   )}
                                   <span>
-                                    {ch.status === 'approved'
+                                    {isRunningThis
+                                      ? '⚡'
+                                      : ch.status === 'approved'
                                       ? '✅'
                                       : ch.status === 'draft'
                                       ? '📝'
@@ -3191,7 +3919,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                                   </span>
                                 </span>
                               </div>
-                              <div className="text-[10px] text-gray-400 mt-1 flex items-center justify-between">
+                              <div className="text-[10px] text-gray-400 mt-1 pl-5 flex items-center justify-between">
                                 <span>
                                   {ch.content.trim()
                                     ? `${ch.content.trim().length.toLocaleString()} ตัวอักษร`
@@ -3199,19 +3927,79 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                                 </span>
                                 {chTok > 0 && <span>~{chTok.toLocaleString()} tok</span>}
                               </div>
-                            </button>
+                            </div>
                           );
                         })}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={handleAddManualChapter}
-                        className="w-full py-1.5 rounded-lg bg-studio-900 hover:bg-studio-800 border border-studio-700 text-[11px] text-gray-300 flex items-center justify-center space-x-1"
-                      >
-                        <Plus className="w-3 h-3" />
-                        <span>เพิ่มตอนใหม่</span>
-                      </button>
+                      {/* Batch Auto-Write Action Panel */}
+                      {(batchSelectedChapters.length > 0 || batchProgress) && (
+                        <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-lg p-2.5 space-y-2">
+                          <label className="flex items-center gap-1.5 text-[11px] text-emerald-200 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={batchAutoApprove}
+                              disabled={Boolean(aiBusyTask)}
+                              onChange={(e) => setBatchAutoApprove(e.target.checked)}
+                              className="accent-emerald-500"
+                            />
+                            <span>Auto-Approve + สรุปความจำต่อเนื่องทีละตอน</span>
+                          </label>
+
+                          {aiBusyTask === 'batch_write' ? (
+                            <button
+                              type="button"
+                              onClick={cancelAiTask}
+                              className="w-full py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center space-x-1.5"
+                            >
+                              <Square className="w-3 h-3" />
+                              <span>
+                                หยุดเขียนต่อเนื่อง (
+                                {batchProgress
+                                  ? `${batchProgress.current}/${batchProgress.total}`
+                                  : '...'}
+                                )
+                              </span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={handleAiBatchWriteChapters}
+                              disabled={Boolean(aiBusyTask)}
+                              className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-45 text-white text-[11px] font-bold flex items-center justify-center space-x-1.5 shadow"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>
+                                ให้ AI เขียนต่อเนื่อง ({batchSelectedChapters.length} ตอน)
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {activeChapter && (
+                          <button
+                            type="button"
+                            onClick={() => handleInsertChapterAfter(activeChapter.chapter_number)}
+                            disabled={Boolean(aiBusyTask)}
+                            className="w-full py-1.5 rounded-lg bg-indigo-950/50 hover:bg-indigo-900/60 disabled:opacity-40 border border-indigo-500/40 text-[11px] text-indigo-200 font-semibold flex items-center justify-center space-x-1"
+                            title={`แทรกตอนพิเศษ/ตอนใหม่ระหว่างตอนที่ ${activeChapter.chapter_number} กับ ${activeChapter.chapter_number + 1}`}
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>แทรกตอนหลังตอนที่ {activeChapter.chapter_number}</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleAddManualChapter}
+                          disabled={Boolean(aiBusyTask)}
+                          className="w-full py-1.5 rounded-lg bg-studio-900 hover:bg-studio-800 disabled:opacity-40 border border-studio-700 text-[11px] text-gray-300 flex items-center justify-center space-x-1"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>เพิ่มตอนท้ายเรื่อง</span>
+                        </button>
+                      </div>
                     </div>
                   </div>
 
@@ -3361,42 +4149,53 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
 
                         {showGuideInWrite && (
                           <div className="space-y-2.5 pt-1 text-xs">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                              <div className="space-y-2.5">
+                                <div>
+                                  <label className="text-[11px] text-gray-400 block mb-1">
+                                    โครงเรื่องย่อยของตอน
+                                  </label>
+                                  <textarea
+                                    rows={3}
+                                    value={activeChapter.guide_summary}
+                                    onChange={(e) =>
+                                      updateChapterField(activeChapter.chapter_number, {
+                                        guide_summary: e.target.value,
+                                      })
+                                    }
+                                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-100 leading-relaxed"
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="text-[11px] text-gray-400 block mb-1">
+                                    🎯 จุดปิดตอน / ปมทิ้งท้าย (Cliffhanger)
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={activeChapter.cliffhanger_hook || ''}
+                                    onChange={(e) =>
+                                      updateChapterField(activeChapter.chapter_number, {
+                                        cliffhanger_hook: e.target.value,
+                                      })
+                                    }
+                                    placeholder="จุดหักมุมหรืออารมณ์ค้างคาปิดท้ายตอน..."
+                                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-amber-200"
+                                  />
+                                </div>
+                              </div>
+
                               <div>
-                                <label className="text-[11px] text-gray-400 block mb-1">
-                                  โครงเรื่องย่อยของตอน
-                                </label>
-                                <textarea
-                                  rows={2}
-                                  value={activeChapter.guide_summary}
-                                  onChange={(e) =>
+                                <KeyScenesEditor
+                                  key={`scenes-write-${activeChapter.chapter_number}`}
+                                  scenes={activeChapter.key_scenes || []}
+                                  onChange={(nextScenes) =>
                                     updateChapterField(activeChapter.chapter_number, {
-                                      guide_summary: e.target.value,
+                                      key_scenes: nextScenes,
                                     })
                                   }
-                                  className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-100"
+                                  compact
                                 />
-                              </div>
-                              <div>
-                                <label className="text-[11px] text-gray-400 block mb-1">
-                                  ฉากสำคัญ &amp; จุดปิดตอน
-                                </label>
-                                <div className="bg-studio-900/80 border border-studio-800 rounded-lg p-2 text-[11px] text-gray-300 space-y-1 max-h-24 overflow-y-auto">
-                                  {activeChapter.key_scenes?.length > 0 ? (
-                                    activeChapter.key_scenes.map((s, i) => (
-                                      <div key={i}>
-                                        {i + 1}. {s}
-                                      </div>
-                                    ))
-                                  ) : (
-                                    <div className="text-gray-500">(ยังไม่ได้ระบุฉากย่อย)</div>
-                                  )}
-                                  {activeChapter.cliffhanger_hook && (
-                                    <div className="text-amber-300 pt-1 border-t border-studio-800">
-                                      🎯 ปิดตอน: {activeChapter.cliffhanger_hook}
-                                    </div>
-                                  )}
-                                </div>
                               </div>
                             </div>
 

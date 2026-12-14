@@ -30,6 +30,7 @@ import {
   buildExpandMessages,
   buildRefineMessages,
   callPromptPlusLlm,
+  DEFAULT_OLLAMA_MODEL,
   modelSupportsVision,
   OPENROUTER_PRESET_MODELS,
   parseExpandResponse,
@@ -41,6 +42,7 @@ interface PromptPlusPanelProps {
   llmProviderMode: LlmProviderMode;
   llmApiKey?: string;
   llmModel?: string;
+  ollamaModels?: string[];
   isLlmConnected: boolean;
   llmProfile?: string;
   llmVisionEnabled?: boolean;
@@ -70,6 +72,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
   llmProviderMode,
   llmApiKey,
   llmModel,
+  ollamaModels,
   isLlmConnected,
   llmProfile,
   llmVisionEnabled = true,
@@ -292,13 +295,17 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${
                   isLlmConnected
-                    ? llmProviderMode === 'colab_local'
+                    ? llmProviderMode === 'ollama_local' || llmProviderMode === 'colab_local'
                       ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
                       : 'bg-cyan-500/15 text-cyan-200 border-cyan-500/30'
                     : 'bg-studio-850 text-gray-400 border-studio-700'
                 }`}
               >
-                {llmProviderMode === 'openrouter'
+                {llmProviderMode === 'ollama_local'
+                  ? isLlmConnected
+                    ? `🦙 Ollama: ${llmModel || DEFAULT_OLLAMA_MODEL}`
+                    : '🦙 Ollama Offline'
+                  : llmProviderMode === 'openrouter'
                   ? isLlmConnected
                     ? '⚡ OpenRouter Ready'
                     : '⚡ ใส่ Key ใน Settings'
@@ -338,9 +345,9 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
         </button>
       </div>
 
-      {/* Dual-Mode Bar: Non-API (Colab) vs API (OpenRouter) + Inline Model Picker */}
+      {/* Tri-Mode Bar: Colab Qwen4 vs Ollama Local (Gemma 4) vs OpenRouter API + Inline Model Picker */}
       <div className="flex flex-wrap items-center gap-2 bg-studio-950/80 border border-studio-800 rounded-xl p-1.5">
-        <div className="flex items-center space-x-1">
+        <div className="flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={() => onSwitchLlmMode('colab_local')}
@@ -350,7 +357,18 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
                 : 'text-gray-400 hover:text-white'
             }`}
           >
-            🖥️ ไม่ใช้ API (Colab)
+            🖥️ Qwen4 (Colab)
+          </button>
+          <button
+            type="button"
+            onClick={() => onSwitchLlmMode('ollama_local')}
+            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+              llmProviderMode === 'ollama_local'
+                ? 'bg-emerald-600 text-white shadow'
+                : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            🦙 Gemma 4 Local (Ollama)
           </button>
           <button
             type="button"
@@ -361,9 +379,28 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
                 : 'text-gray-400 hover:text-white'
             }`}
           >
-            ⚡ ใช้ API (OpenRouter)
+            ⚡ OpenRouter API
           </button>
         </div>
+
+        {llmProviderMode === 'ollama_local' && (
+          <select
+            value={llmModel || DEFAULT_OLLAMA_MODEL}
+            onChange={(e) => onChangeLlmModel(e.target.value)}
+            className="flex-1 min-w-[180px] bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-mono focus:outline-none focus:border-emerald-400"
+          >
+            {(ollamaModels && ollamaModels.length > 0
+              ? ollamaModels
+              : [llmModel || DEFAULT_OLLAMA_MODEL]
+            ).map((m) => (
+              <option key={m} value={m}>
+                {m}
+                {m.toLowerCase().includes('gemma4') ? ' • 👁️ Vision' : ''}
+                {m.toLowerCase().includes('uncensored') ? ' • 🔓 Uncensored' : ''}
+              </option>
+            ))}
+          </select>
+        )}
 
         {llmProviderMode === 'openrouter' && (
           <select
@@ -535,12 +572,26 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
           {isExpanding ? (
             <>
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Qwen4 กำลังคิดและเขียนรายละเอียด...</span>
+              <span>
+                {llmProviderMode === 'ollama_local'
+                  ? `${llmModel || DEFAULT_OLLAMA_MODEL} กำลังคิดและเขียนรายละเอียด...`
+                  : 'AI กำลังคิดและเขียนรายละเอียด...'}
+              </span>
             </>
           ) : (
             <>
               <Wand2 className="w-3.5 h-3.5" />
-              <span>✨ ขยายพรอมต์ ({llmProviderMode === 'openrouter' ? 'OpenRouter API' : llmProviderMode === 'custom_api' ? 'Custom API' : 'Qwen4 Colab'})</span>
+              <span>
+                ✨ ขยายพรอมต์ (
+                {llmProviderMode === 'ollama_local'
+                  ? `Ollama: ${llmModel || DEFAULT_OLLAMA_MODEL}`
+                  : llmProviderMode === 'openrouter'
+                  ? 'OpenRouter API'
+                  : llmProviderMode === 'custom_api'
+                  ? 'Custom API'
+                  : 'Qwen4 Colab'}
+                )
+              </span>
             </>
           )}
         </button>
@@ -590,9 +641,11 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
             <div>{errorMsg}</div>
             {!isLlmConnected && (
               <div className="text-[10px] text-rose-300/80 mt-0.5">
-                {llmProviderMode === 'openrouter'
+                {llmProviderMode === 'ollama_local'
+                  ? '💡 ตรวจสอบว่าโปรแกรม Ollama เปิดทำงานอยู่บนเครื่อง (พอร์ต 11434) หรือกดปุ่ม Reconnect มุมขวาบนครับ'
+                  : llmProviderMode === 'openrouter'
                   ? '💡 กดปุ่ม "Settings" มุมขวาบน เพื่อวาง OpenRouter API Key (sk-or-...) ของคุณได้เลยครับ'
-                  : '💡 เปิด Colab Notebook: Colab_Qwen4_Prompt_Plus_Server.ipynb หรือสลับไปใช้โหมด "⚡ ใช้ API (OpenRouter)" ด้านบนครับ'}
+                  : '💡 เปิด Colab Notebook: Colab_Qwen4_Prompt_Plus_Server.ipynb หรือสลับไปใช้โหมด "🦙 Gemma 4 Local (Ollama)" / "⚡ OpenRouter API" ด้านบนครับ'}
               </div>
             )}
           </div>

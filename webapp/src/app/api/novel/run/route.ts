@@ -53,6 +53,10 @@ export async function POST(req: NextRequest) {
     if (body.llmTemperature !== undefined && body.llmTemperature !== null && body.llmTemperature !== '') {
       args.push('--llm-temperature', String(body.llmTemperature));
     }
+    if (body.cinemaStyleId) args.push('--cinema-style-id', String(body.cinemaStyleId));
+    if (body.artisticShotRatio !== undefined && body.artisticShotRatio !== null && body.artisticShotRatio !== '') {
+      args.push('--artistic-shot-ratio', String(body.artisticShotRatio));
+    }
     if (body.comfyUrl) args.push('--comfy-url', String(body.comfyUrl));
     if (body.sidecarUrl) args.push('--sidecar-url', String(body.sidecarUrl));
     if (body.visualStyle) args.push('--visual-style', String(body.visualStyle));
@@ -68,7 +72,6 @@ export async function POST(req: NextRequest) {
       args.push('--shot-id', String(body.shotId));
     }
     if (body.charId) args.push('--char-id', String(body.charId));
-    if (body.wardrobeId) args.push('--wardrobe-id', String(body.wardrobeId));
     if (body.locationId) args.push('--location-id', String(body.locationId));
     if (body.includeLocations) args.push('--include-locations');
     if (body.useLocationRef) args.push('--use-location-ref');

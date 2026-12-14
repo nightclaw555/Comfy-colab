@@ -57,6 +57,7 @@ interface PromptStudioProps {
   llmProviderMode: LlmProviderMode;
   llmApiKey?: string;
   llmModel?: string;
+  ollamaModels?: string[];
   isLlmConnected: boolean;
   llmProfile?: string;
   llmVisionEnabled?: boolean;
@@ -244,10 +245,10 @@ const IMAGE_RESOLUTIONS = [
 ];
 
 const NSFW_QWEN21_RESOLUTIONS = [
-  { label: '📱 แนวตั้ง Portrait (9:16)', w: 1024, h: 1536, ratio: '9:16' as const, badge: 'แนะนำ Qwen 2.1' },
-  { label: '🖥️ แนวนอน Landscape (16:9)', w: 1536, h: 1024, ratio: '16:9' as const, badge: 'Cinematic' },
+  { label: '📱 แนวตั้ง Portrait (9:16)', w: 864, h: 1536, ratio: '9:16' as const, badge: 'แนะนำ Qwen 2.1' },
+  { label: '🖥️ แนวนอน Landscape (16:9)', w: 1536, h: 864, ratio: '16:9' as const, badge: 'Cinematic' },
   { label: '⬜ จัตุรัส Square HD (1:1)', w: 1280, h: 1280, ratio: '1:1' as const, badge: 'Close-Up' },
-  { label: '🔥 2K Portrait Ultra (3:4)', w: 1536, h: 2048, ratio: '9:16' as const, badge: 'Native 2K' },
+  { label: '🔥 2K Portrait Ultra (9:16)', w: 1152, h: 2048, ratio: '9:16' as const, badge: 'Native 2K' },
   { label: '🔥 2K Square Ultra (1:1)', w: 2048, h: 2048, ratio: '1:1' as const, badge: 'Native 2K' },
 ];
 
@@ -261,6 +262,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   llmProviderMode,
   llmApiKey,
   llmModel,
+  ollamaModels,
   isLlmConnected,
   llmProfile,
   llmVisionEnabled,
@@ -426,7 +428,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     if (newTask === 'image_gen') {
       setMode(imagePreview ? 'i2i' : 't2i');
       if (normalImageEngine === 'qwen21') {
-        setWidth(1024);
+        setWidth(864);
         setHeight(1536);
         setAspectRatio('9:16');
         setSteps(8);
@@ -449,7 +451,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
         setSteps(6);
         setCfg(1.0);
       } else {
-        setWidth(1024);
+        setWidth(864);
         setHeight(1536);
         setAspectRatio('9:16');
         setSteps(8);
@@ -1280,12 +1282,13 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               </label>
             </div>
 
-            {/* AI Prompt Plus (Qwen4 Colab / OpenRouter API) */}
+            {/* AI Prompt Plus (Qwen4 Colab / Ollama Local Gemma 4 / OpenRouter API) */}
             <PromptPlusPanel
               llmUrl={llmUrl}
               llmProviderMode={llmProviderMode}
               llmApiKey={llmApiKey}
               llmModel={llmModel}
+              ollamaModels={ollamaModels}
               isLlmConnected={isLlmConnected}
               llmProfile={llmProfile}
               llmVisionEnabled={llmVisionEnabled}
@@ -1785,7 +1788,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                         id: 'qwen21_uncensored' as NsfwImageEngine,
                         title: '🔥 Qwen-Image 2.1 Uncensored (Omni Turbo)',
                         desc: 'Qwen 2.1 Uncensored คุณภาพสูงระดับ 2K ผิวและสรีระสมจริง รองรับ T2I & แก้ภาพ I2I เจนไว 8 Steps (~6–8 วิ)',
-                        w: 1024,
+                        w: 864,
                         h: 1536,
                         steps: 8,
                         cfg: 1.0,
@@ -1982,7 +1985,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                         id: 'qwen21' as NormalImageEngine,
                         title: '✨ Qwen-Image 2.1 (Omni Turbo)',
                         desc: 'โมเดลภาพคุณภาพสูงระดับ 2K แสงและรายละเอียดสมจริง รองรับ T2I & แก้ภาพ I2I เจนไว 8 Steps (~6–8 วิ)',
-                        w: 1024,
+                        w: 864,
                         h: 1536,
                         ratio: '9:16' as const,
                         steps: 8,

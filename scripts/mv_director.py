@@ -1660,6 +1660,60 @@ def generate_image_with_local_flux(
     )
 
 
+def _build_mv_character_ref_prompt(prompt: str, style: str) -> Tuple[str, str]:
+    """Build a clean MV character reference portrait prompt on a single flat contrasting solid backdrop."""
+    low_style = (style or "").lower()
+    if any(k in low_style for k in ("anime", "manga", "webtoon", "illustration", "cartoon", "2d", "3d render", "pixar")):
+        ref_style = (
+            "Clean character design reference sheet illustration, crisp details, accurate facial features, "
+            "even diffuse front-lit studio lighting"
+        )
+    else:
+        ref_style = (
+            "Clean photorealistic studio character reference photograph, sharp 50mm studio lens focus, "
+            "realistic natural human skin texture, true neutral color accuracy, even diffuse front-lit studio lighting"
+        )
+
+    cleaned = (prompt or "").strip()
+    for pat in (
+        r",?\s*\b(?:against|on|in\s+front\s+of|with)\s+(?:a\s+|an\s+|the\s+)?[^,.;]{0,65}\b(?:background|backdrop)s?\b",
+        r",?\s*\b(?:volumetric\s+(?:atmospheric\s+)?lighting|god[-\s]?rays?|sunbeams?|light\s+rays?|"
+        r"(?:shallow\s+)?depth\s+of\s+field(?:\s+bokeh)?|(?:soft\s+)?bokeh(?:\s+(?:circles?|lights?|backgrounds?))?|"
+        r"anamorphic\s+lens\s+flares?|lens\s+flares?|rim\s+light(?:ing)?|backlit|neon\s+(?:night\s+)?lighting|neon\s+lights?|"
+        r"dramatic\s+lighting|cinematic\s+color\s+grading|vignette)\b",
+    ):
+        cleaned = re.sub(pat, "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*,\s*,+", ", ", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).replace(" ,", ",").strip(" ,;") or "character"
+
+    low = cleaned.lower()
+    has_white_light = bool(
+        re.search(r"\b(?:white|off-white|ivory|cream|beige|khaki|tan|pastel|sheer|pale|silver|light\s+grey|light\s+gray|yellow)\b", low)
+    )
+    has_grey = bool(re.search(r"\b(?:grey|gray|charcoal|heather|slate|silver)\b", low))
+    has_blue = bool(re.search(r"\b(?:blue|navy|denim|indigo|cyan|teal|sky)\b", low))
+    has_green = bool(re.search(r"\b(?:green|olive|camo|sage|emerald|mint|teal)\b", low))
+    has_dark = bool(re.search(r"\b(?:black|charcoal|dark|navy|indigo|maroon|burgundy|brown)\b", low))
+
+    if not has_blue:
+        backdrop_color = "medium muted slate-blue" if has_white_light else ("pale cool sky-blue" if (has_dark or has_grey) else "medium muted slate-blue")
+    elif not has_green and has_white_light:
+        backdrop_color = "medium muted sage-green"
+    elif not has_white_light:
+        backdrop_color = "pale neutral off-white"
+    else:
+        backdrop_color = "medium muted mauve-taupe"
+
+    full_prompt = (
+        f"{ref_style}. Medium character identity reference portrait facing camera: {cleaned}. "
+        "Clear facial features and consistent character design. "
+        f"Isolated against a completely flat, uniform, seamless solid matte {backdrop_color} studio paper backdrop "
+        "filling the entire background edge-to-edge as one single solid flat color with clean crisp contrast against the subject, "
+        "flat even diffuse front-lit neutral white studio lighting."
+    )
+    return full_prompt, backdrop_color
+
+
 def generate_ref_with_local_flux(
     flux_url: str,
     prompt: str,
@@ -1670,8 +1724,13 @@ def generate_ref_with_local_flux(
     flux_password: Optional[str] = None,
 ) -> bool:
     """Generate a locked character reference portrait on local RTX 3080 via FLUX Hub API."""
-    full_prompt = f"{style}, {prompt}, medium portrait facing camera, crisp facial details, studio key lighting, consistent character design"
-    neg = "blurry, deformed face, extra fingers, text, watermark, multiple people"
+    full_prompt, backdrop_color = _build_mv_character_ref_prompt(prompt, style)
+    print(f"[RefGen/LocalFLUX] {out_path.name} [solid backdrop: {backdrop_color}]")
+    neg = (
+        "blurry, deformed face, extra fingers, text, watermark, multiple people, "
+        "bokeh, sunbeams, god rays, light rays, lens flare, neon lights, background objects, "
+        "gradient background, vignette, dramatic shadows, spotlights, atmospheric effects, haze, mist"
+    )
     return generate_image_with_local_flux(
         flux_url=flux_url,
         full_prompt=full_prompt,
@@ -1910,8 +1969,10 @@ def prepare_character_refs(
         elif chosen_engine == "colab_minimax":
             if not comfy_url:
                 raise ValueError("--comfy-url is required for --ref-engine colab_minimax")
+            mv_ref_prompt, mv_bg = _build_mv_character_ref_prompt(prompt, style)
+            print(f"[RefGen/MiniMax] Generating {cid} [solid backdrop: {mv_bg}]...")
             wf = build_minimax_image_workflow(
-                f"{style}, {prompt}, character portrait facing camera, studio lighting",
+                mv_ref_prompt,
                 width * 2,
                 height * 2,
                 img_unet,
