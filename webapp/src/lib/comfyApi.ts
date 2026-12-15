@@ -412,4 +412,19 @@ export class ComfyApiClient {
   static async uploadImage(baseUrl: string, file: File): Promise<string> {
     return this.uploadMedia(baseUrl, file);
   }
+
+  /**
+   * Ask ComfyUI to unload cached models from GPU VRAM (e.g., before running Tela Engine on L4 24GB).
+   */
+  static async freeComfyVram(baseUrl: string): Promise<void> {
+    try {
+      const cleanUrl = baseUrl.replace(/\/+$/, '');
+      await this.proxyRequest(`${cleanUrl}/free`, 'POST', {
+        unload_models: true,
+        free_memory: true,
+      });
+    } catch {
+      // Non-fatal: ComfyUI may not have anything loaded yet
+    }
+  }
 }

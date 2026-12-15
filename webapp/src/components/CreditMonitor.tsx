@@ -9,6 +9,7 @@ interface CreditMonitorProps {
   isConnected: boolean;
   isSidecarConnected: boolean;
   isLlmConnected?: boolean;
+  isTelaConnected?: boolean;
   llmProviderMode?: LlmProviderMode;
   llmProfile?: string;
   onEmergencyShutdown: () => void;
@@ -22,6 +23,7 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
   isConnected,
   isSidecarConnected,
   isLlmConnected = false,
+  isTelaConnected = false,
   llmProviderMode = 'colab_local',
   llmProfile = '',
   onEmergencyShutdown,
@@ -120,6 +122,12 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
             </>
           )}
         </div>
+
+        {isTelaConnected && (
+          <div className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-xs font-semibold text-cyan-300">
+            <span>🚀 Tela Engine Ready</span>
+          </div>
+        )}
 
         {isIdle && (
           <div className="flex items-center space-x-1.5 px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs animate-pulse">

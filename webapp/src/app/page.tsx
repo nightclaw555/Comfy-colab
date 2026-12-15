@@ -227,6 +227,7 @@ export default function StudioDashboard() {
     let isComfyOk = false;
     let isSidecarOk = false;
     let isLlmOk = false;
+    let isTelaOk = false;
     let gpuStats = undefined;
     let availableTextEncoders: string[] = [];
     let llmModel: string | undefined = llmModelOverride || undefined;
@@ -256,6 +257,7 @@ export default function StudioDashboard() {
       const sidecarData = await ComfyApiClient.testSidecar(sidecarUrl);
       if (sidecarData) {
         isSidecarOk = true;
+        isTelaOk = Boolean(sidecarData.tela_running);
         gpuStats = sidecarData.gpu;
         serverMode = sidecarData.server_mode;
         if (llmProviderMode === 'colab_local' && sidecarData.llm_running) {
@@ -293,6 +295,7 @@ export default function StudioDashboard() {
       isConnected: isComfyOk,
       isSidecarConnected: isSidecarOk,
       isLlmConnected: isLlmOk,
+      isTelaConnected: isTelaOk,
       gpuStats,
       availableTextEncoders,
       llmModel,
@@ -903,6 +906,11 @@ export default function StudioDashboard() {
           prev.map((q) => (q.id === item.id ? { ...q, status: 'rendering' } : q))
         );
 
+        // If rendering via Tela Engine on L4 24GB, unload ComfyUI VRAM first so both never collide
+        if (finalConfig.videoRenderEngine === 'tela_engine') {
+          await ComfyApiClient.freeComfyVram(connection.comfyUrl);
+        }
+
         // Submit to ComfyUI
         const promptRes = await ComfyApiClient.submitPrompt(connection.comfyUrl, promptGraph);
         
@@ -1401,6 +1409,7 @@ export default function StudioDashboard() {
               isConnected={connection.isConnected}
               isSidecarConnected={connection.isSidecarConnected}
               isLlmConnected={connection.isLlmConnected}
+              isTelaConnected={connection.isTelaConnected}
               llmProviderMode={connection.llmProviderMode}
               llmProfile={connection.llmProfile}
               onEmergencyShutdown={handleTriggerKillSwitch}
@@ -1498,6 +1507,7 @@ export default function StudioDashboard() {
             <PromptStudio
               onAddToQueue={handleAddToQueue}
               isConnected={connection.isConnected}
+              isTelaConnected={connection.isTelaConnected}
               gpuName={connection.gpuStats?.name || ''}
               vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
               availableTextEncoders={connection.availableTextEncoders}

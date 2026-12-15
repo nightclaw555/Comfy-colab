@@ -42,6 +42,8 @@ import {
   VideoQualityProfile,
   VideoReferenceMode,
   VideoR2vCheckpoint,
+  VideoRenderEngine,
+  TelaStepCacheMode,
   SavedPromptEntry,
   LlmProviderMode,
 } from '../types';
@@ -50,6 +52,7 @@ import { PromptPlusPanel } from './PromptPlusPanel';
 interface PromptStudioProps {
   onAddToQueue: (config: PromptConfig | PromptConfig[], autoStart: boolean) => void;
   isConnected: boolean;
+  isTelaConnected?: boolean;
   gpuName?: string;
   vramTotalMb?: number;
   availableTextEncoders?: string[];
@@ -255,6 +258,7 @@ const NSFW_QWEN21_RESOLUTIONS = [
 export const PromptStudio: React.FC<PromptStudioProps> = ({
   onAddToQueue,
   isConnected,
+  isTelaConnected = false,
   gpuName = '',
   vramTotalMb = 0,
   availableTextEncoders = [],
@@ -318,7 +322,9 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [totalDuration, setTotalDuration] = useState<number>(5);
   const [extensionStrategy, setExtensionStrategy] = useState<ExtensionStrategy>('last_frame');
 
-  // ComfyUI v0.49.0 Optimizations (Spark Attention & Sequential Context Windows)
+  // ComfyUI v0.49.0 Optimizations & Tela Video Engine
+  const [videoRenderEngine, setVideoRenderEngine] = useState<VideoRenderEngine>('comfy_native');
+  const [telaStepCache, setTelaStepCache] = useState<TelaStepCacheMode>('');
   const [enableSparkAttention, setEnableSparkAttention] = useState<boolean>(false);
   const [sparkKeepPercent, setSparkKeepPercent] = useState<number>(20);
   const [enableContextWindows, setEnableContextWindows] = useState<boolean>(false);
@@ -663,6 +669,8 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       videoQualityProfile: !isImageTask ? videoQualityProfile : undefined,
       videoRefMode: !isImageTask ? videoRefMode : undefined,
       videoR2vCheckpoint: !isImageTask ? videoR2vCheckpoint : undefined,
+      videoRenderEngine: !isImageTask ? videoRenderEngine : undefined,
+      telaStepCache: !isImageTask && videoRenderEngine === 'tela_engine' ? telaStepCache : undefined,
       enableSparkAttention: !isImageTask ? enableSparkAttention : undefined,
       sparkKeepPercent: !isImageTask && enableSparkAttention ? sparkKeepPercent : undefined,
       enableContextWindows: !isImageTask
@@ -2169,6 +2177,53 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
+                {/* Video Render Engine Selector (ComfyUI Native v0.49 vs Tela C++/CUDA) */}
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-cyan-300">
+                    🚀 Video Render Engine (L4 24GB):
+                  </label>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setVideoRenderEngine('comfy_native')}
+                      className={`p-2 rounded-xl border text-left transition ${
+                        videoRenderEngine === 'comfy_native'
+                          ? 'bg-indigo-600/25 border-indigo-400 text-white shadow'
+                          : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                      }`}
+                    >
+                      <div className="text-[11px] font-bold">🧩 ComfyUI Native</div>
+                      <div className="text-[10px] text-gray-400 mt-0.5">v0.49 · เสถียรสุด</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVideoRenderEngine('tela_engine');
+                        setEnableSparkAttention(true);
+                      }}
+                      className={`p-2 rounded-xl border text-left transition ${
+                        videoRenderEngine === 'tela_engine'
+                          ? 'bg-cyan-500/20 border-cyan-400 text-white shadow'
+                          : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                      }`}
+                    >
+                      <div className="text-[11px] font-bold flex items-center justify-between gap-1">
+                        <span>🚀 Tela Engine</span>
+                        <span
+                          className={`text-[9px] px-1.5 py-0.5 rounded-full ${
+                            isTelaConnected
+                              ? 'bg-emerald-500/25 text-emerald-300'
+                              : 'bg-studio-800 text-gray-400'
+                          }`}
+                        >
+                          {isTelaConnected ? 'Online' : 'Standby'}
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-gray-400 mt-0.5">C++/CUDA · เร็ว ~1.5×</div>
+                    </button>
+                  </div>
+                </div>
+
                 {/* Video Quality & Motion Naturalism Profile Picker */}
                 <div className="space-y-1.5">
                   <label className="block text-xs font-bold text-emerald-300">
@@ -2385,6 +2440,24 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       />
                     </label>
                   )}
+
+                  {videoRenderEngine === 'tela_engine' && !(enableContextWindows || totalDuration >= 15) && (
+                    <div className="p-2.5 rounded-xl bg-studio-900/90 border border-cyan-500/30 flex items-center justify-between gap-2 text-[11px]">
+                      <div>
+                        <div className="font-semibold text-cyan-200">⚡ Tela TeaCache (เร่ง Sampling)</div>
+                        <div className="text-[10px] text-gray-400">ข้ามการคำนวณ step ที่คล้ายกัน (แนะนำสำหรับ Turbo/Preview)</div>
+                      </div>
+                      <select
+                        value={telaStepCache}
+                        onChange={(e) => setTelaStepCache(e.target.value as TelaStepCacheMode)}
+                        className="rounded-lg bg-studio-950 border border-studio-700 px-2 py-1 text-[11px] text-white"
+                      >
+                        <option value="">ปิด (คุณภาพเต็ม)</option>
+                        <option value="tea">TeaCache (เร็วขึ้น)</option>
+                        <option value="reuse+tea">Reuse + TeaCache</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -2587,7 +2660,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       : mode === 'i2i'
                       ? '🪄 แก้ไขภาพ 4K (I2I)'
                       : '🖼️ สร้างภาพนิ่ง 4K (T2I)'
-                    : `🎬 วิดีโอ (${mode.toUpperCase()})`}
+                    : `🎬 วิดีโอ (${mode.toUpperCase()}) · ${videoRenderEngine === 'tela_engine' ? '🚀 Tela' : 'ComfyUI'}`}
                 </span>
               </div>
               <div className="flex justify-between">

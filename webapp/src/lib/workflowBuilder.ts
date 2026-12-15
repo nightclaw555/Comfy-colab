@@ -85,10 +85,236 @@ interface MiniMaxVideoOptions {
  *      (`ref_images.ref_image_0` / `ref_videos.ref_video_0`) so character identity stays locked while
  *      the entire body moves freely from Frame 1 without first-frame pixel stickiness.
  */
+function buildTelaMiniMaxVideoGraph(
+  config: PromptConfig,
+  options: MiniMaxVideoOptions
+): Record<string, any> {
+  const hasInputImage =
+    config.mode === 'i2v' &&
+    Boolean(
+      config.inputImageFilename &&
+        config.inputImageFilename.trim() !== '' &&
+        config.inputImageFilename !== 'input.png'
+    );
+  const hasLastFrame =
+    hasInputImage &&
+    Boolean(
+      config.lastFrameImageFilename &&
+        config.lastFrameImageFilename.trim() !== '' &&
+        config.lastFrameImageFilename !== 'input.png'
+    );
+  const hasReferenceVideo = Boolean(
+    config.referenceVideoFilename && config.referenceVideoFilename.trim() !== ''
+  );
+
+  const useR2vNode =
+    hasReferenceVideo || (hasInputImage && config.videoRefMode === 'r2v_character_ref');
+
+  const turboStrength = config.turboLoraStrength ?? 1.0;
+  const isNaturalMaster =
+    config.videoQualityProfile === 'natural_master' || turboStrength <= 0;
+
+  const { seed, promptText, safeWidth, safeHeight, safeLength } = prepareMiniMaxCommon(
+    config,
+    isNaturalMaster,
+    Boolean(options.isMusicVideo)
+  );
+  // TelaVideoRender clamps seed to 32-bit unsigned integer (0..0xFFFFFFFF)
+  const telaSeed = Math.abs(Math.floor(seed)) % 0xffffffff;
+
+  let effectivePrompt = promptText;
+  if (useR2vNode && hasInputImage && !/<Picture\s+\d+>/i.test(effectivePrompt)) {
+    effectivePrompt = `Use <Picture 1> as the character reference, preserving exact face, hair, and natural body proportions. ${effectivePrompt}`;
+  }
+
+  const uncensoredStrength = options.allowUncensoredLora
+    ? (config.uncensoredLoraStrength ?? 0.5)
+    : 0;
+  const useUncensoredLora = options.allowUncensoredLora && uncensoredStrength > 0;
+
+  let baseUnetName = 'minimax_h3_fl2va_pruned_int8_convrot.safetensors';
+  if (useR2vNode) {
+    baseUnetName =
+      config.videoR2vCheckpoint === 'pure_ref2va'
+        ? 'minimax_h3_ref2va_pruned_int8_convrot.safetensors'
+        : 'minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors';
+  }
+
+  const effectiveSteps = isNaturalMaster
+    ? config.steps && config.steps >= 16
+      ? config.steps
+      : 24
+    : config.steps && config.steps >= 4
+    ? config.steps
+    : 8;
+
+  const useContextWindows = Boolean(config.enableContextWindows) || safeLength > 362;
+  const rawWinLen = config.contextWindowLength || 124;
+  const ctxLen = Math.max(56, 17 * Math.round((rawWinLen - 5) / 17) + 5);
+
+  // Per-request LoRA overrides: clear startup LoRA first, then stack requested LoRAs
+  const extraOptions: string[] = ['lora=none'];
+  if (!isNaturalMaster) {
+    const tStr = (turboStrength || (useUncensoredLora ? 0.9 : 1.0)).toFixed(2);
+    extraOptions.push(`lora=minimax_h3_turbo_v4_step600_ema.safetensors:${tStr}:fold`);
+  }
+  if (useUncensoredLora) {
+    extraOptions.push(`lora=MysticXXX_MMH3-V4.safetensors:${uncensoredStrength.toFixed(2)}:fold`);
+  }
+
+  // Tela rejects multistep samplers with blended windowing; use euler when windowed
+  const telaSampler = useContextWindows
+    ? 'euler'
+    : isNaturalMaster
+    ? 'res_multistep'
+    : 'euler';
+
+  const sparkEnabled = config.enableSparkAttention !== false;
+  const sparkTopk = sparkEnabled
+    ? Number((Math.max(5, Math.min(95, config.sparkKeepPercent ?? 20)) / 100).toFixed(2))
+    : 0.0;
+
+  const graph: Record<string, any> = {
+    "132": {
+      "class_type": "TelaServerConfig",
+      "inputs": {
+        "server_url": "http://127.0.0.1:8765",
+        "model": baseUnetName,
+        "api_key": ""
+      }
+    },
+    "133": {
+      "class_type": "TelaAdvancedOptions",
+      "inputs": {
+        "sampler": telaSampler,
+        "shift": "",
+        "knots": "",
+        "spark": sparkEnabled ? "on" : "off",
+        "spark_topk": sparkTopk,
+        "step_cache": useContextWindows ? "off" : (config.telaStepCache || ""),
+        "ref_tokens": "",
+        "ref_cache": "",
+        "extra_options": extraOptions.join("\n")
+      }
+    },
+    "131": {
+      "class_type": "TelaVideoRender",
+      "inputs": {
+        "server_url": "http://127.0.0.1:8765",
+        "prompt": effectivePrompt,
+        "size": `${safeWidth}x${safeHeight}`,
+        "frames": safeLength,
+        "seed": telaSeed,
+        "audio": "generate",
+        "model": baseUnetName,
+        "quant": "",
+        "steps": effectiveSteps,
+        "cfg": 1.0,
+        "poll_interval_s": 0.5,
+        "output_path": "",
+        "prompt_neg": "",
+        "seconds": 0.0,
+        "server": ["132", 0],
+        "advanced": ["133", 0],
+        "remake": false,
+        "pins": "",
+        "keyframe_until": 0.0,
+        "window_frames": useContextWindows ? ctxLen : 0,
+        "window_overlap": useContextWindows ? 39 : 0,
+        "window_blend": useContextWindows ? "warmup" : "",
+        "window_rope": useContextWindows ? "local" : "",
+        "crf": -1,
+        "pix_fmt": "",
+        "decode_tensors": true
+      }
+    },
+    "130": {
+      "class_type": "CreateVideo",
+      "inputs": {
+        "fps": 24,
+        "audio_fps": 8,
+        "images": ["131", 1],
+        "audio": ["131", 2]
+      }
+    },
+    "92": {
+      "class_type": "SaveVideo",
+      "inputs": {
+        "filename_prefix": `${options.filenamePrefix}_Tela${isNaturalMaster ? '_Natural' : ''}`,
+        "format": "auto",
+        "codec": "auto",
+        "video": ["130", 0]
+      }
+    },
+    "139_free": {
+      "class_type": "TelaFreeVRAM",
+      "inputs": {
+        "server_url": "http://127.0.0.1:8765",
+        "server": ["132", 0],
+        "trigger": ["131", 0]
+      }
+    }
+  };
+
+  if (useR2vNode) {
+    if (hasInputImage && config.inputImageFilename) {
+      graph["140"] = {
+        "class_type": "LoadImage",
+        "inputs": {
+          "image": config.inputImageFilename
+        }
+      };
+    }
+    if ((hasInputImage && config.inputImageFilename) || (hasReferenceVideo && config.referenceVideoFilename)) {
+      const refsInputs: Record<string, any> = {
+        "image_size": "",
+        "prompt_only": false,
+        "window": "",
+        "video_path": hasReferenceVideo && config.referenceVideoFilename
+          ? `input/${config.referenceVideoFilename}`
+          : "",
+        "refmod": ""
+      };
+      if (hasInputImage && config.inputImageFilename) {
+        refsInputs["image"] = ["140", 0];
+      }
+      graph["139"] = {
+        "class_type": "TelaRefs",
+        "inputs": refsInputs
+      };
+      graph["131"]["inputs"]["refs"] = ["139", 0];
+    }
+  } else {
+    if (hasInputImage && config.inputImageFilename) {
+      graph["140"] = {
+        "class_type": "LoadImage",
+        "inputs": {
+          "image": config.inputImageFilename
+        }
+      };
+      graph["131"]["inputs"]["first_frame"] = ["140", 0];
+    }
+    if (hasLastFrame && config.lastFrameImageFilename) {
+      graph["142"] = {
+        "class_type": "LoadImage",
+        "inputs": {
+          "image": config.lastFrameImageFilename
+        }
+      };
+      graph["131"]["inputs"]["last_frame"] = ["142", 0];
+    }
+  }
+
+  return graph;
+}
+
 function buildMiniMaxVideoGraph(
   config: PromptConfig,
   options: MiniMaxVideoOptions
 ): Record<string, any> {
+  if (config.videoRenderEngine === 'tela_engine') {
+    return buildTelaMiniMaxVideoGraph(config, options);
+  }
   const hasInputImage =
     config.mode === 'i2v' &&
     Boolean(

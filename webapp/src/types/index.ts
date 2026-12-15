@@ -10,6 +10,8 @@ export type QwenReferenceMode = 'vision_ref' | 'pixel_edit';
 export type VideoQualityProfile = 'turbo_fast' | 'natural_master';
 export type VideoReferenceMode = 'i2v_first_frame' | 'r2v_character_ref';
 export type VideoR2vCheckpoint = 'hybrid' | 'pure_ref2va';
+export type VideoRenderEngine = 'comfy_native' | 'tela_engine';
+export type TelaStepCacheMode = '' | 'tea' | 'reuse' | 'reuse+tea';
 export type VideoUpscalerEngine = 'relayvsr_x2' | 'relayvsr_x4' | 'seedvr2_7b_2x' | 'seedvr2_7b_3x';
 export type SeedVR2ColorFix = 'lab' | 'wavelet' | 'adain' | 'none';
 
@@ -26,6 +28,8 @@ export interface PromptConfig {
   videoQualityProfile?: VideoQualityProfile;
   videoRefMode?: VideoReferenceMode;
   videoR2vCheckpoint?: VideoR2vCheckpoint;
+  videoRenderEngine?: VideoRenderEngine;
+  telaStepCache?: TelaStepCacheMode;
   enableSparkAttention?: boolean;
   sparkKeepPercent?: number;
   enableContextWindows?: boolean;
@@ -111,6 +115,8 @@ export interface SidecarHealth {
   uptime_formatted: string;
   gpu?: GpuStats;
   comfy_running: boolean;
+  tela_running?: boolean;
+  tela_port?: number;
   llm_running?: boolean;
   llm_port?: number;
   llm_model?: string | null;
@@ -130,6 +136,7 @@ export interface ConnectionConfig {
   isConnected: boolean;
   isSidecarConnected: boolean;
   isLlmConnected: boolean;
+  isTelaConnected?: boolean;
   gpuStats?: GpuStats;
   availableTextEncoders?: string[];
   llmModel?: string;

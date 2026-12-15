@@ -37,6 +37,7 @@ OUTPUT_DIR = os.environ.get("COMFY_OUTPUT_DIR", "/content/ComfyUI/output")
 GDRIVE_DEST_DIR = os.environ.get("GDRIVE_OUTPUT_DIR", "/content/drive/MyDrive/ComfyUI_Studio/outputs")
 LLM_PORT = int(os.environ.get("LLM_PORT", "8190"))
 LLM_BASE_URL = f"http://127.0.0.1:{LLM_PORT}"
+TELA_PORT = int(os.environ.get("TELA_PORT", "8765"))
 LLM_INFO_PATH = os.environ.get("LLM_INFO_PATH", "/content/llm_runtime_info.json")
 VAULT_LOCAL_PATH = os.environ.get("VAULT_LOCAL_PATH", "/content/prompt_vault.json")
 VAULT_GDRIVE_PATH = os.environ.get("GDRIVE_VAULT_PATH", "/content/drive/MyDrive/ComfyUI_Studio/prompt_vault.json")
@@ -136,6 +137,14 @@ def check_comfy_running(port: int = 8188) -> bool:
 
 def check_llm_running(port: int = LLM_PORT) -> bool:
     """Check if llama-server (AI Prompt Plus) is listening."""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.8)
+        return s.connect_ex(("127.0.0.1", port)) == 0
+
+
+def check_tela_running(port: int = TELA_PORT) -> bool:
+    """Check if Tela inference server (tela serve) is listening."""
     import socket
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.8)
@@ -248,11 +257,13 @@ def perform_unassign():
         print("TBE_RUNTIME_ADDR not found, proceeding to process and container termination...")
 
     # Step 2: Stop GPU compute & close network tunnels immediately
-    print("Terminating cloudflared tunnel, llama-server, and ComfyUI...")
+    print("Terminating cloudflared tunnel, llama-server, tela serve, and ComfyUI...")
     try:
         subprocess.run(["pkill", "-9", "-f", "cloudflared"], check=False)
         subprocess.run(["pkill", "-9", "-f", "llama-server"], check=False)
+        subprocess.run(["pkill", "-9", "-f", "tela serve"], check=False)
         subprocess.run(["fuser", "-k", "-9", "8188/tcp"], check=False)
+        subprocess.run(["fuser", "-k", "-9", f"{TELA_PORT}/tcp"], check=False)
         subprocess.run(["fuser", "-k", "-9", f"{LLM_PORT}/tcp"], check=False)
         subprocess.run(["fuser", "-k", "-9", "8189/tcp"], check=False)
     except Exception as e:
@@ -293,6 +304,8 @@ def health_check():
         "gpu": gpu,
         "comfy_running": comfy_alive,
         "comfy_port": 8188,
+        "tela_running": check_tela_running(TELA_PORT),
+        "tela_port": TELA_PORT,
         **llm_status,
         "server_mode": server_mode,
     }
