@@ -1,6 +1,6 @@
 """
-Automated AI Music Video Director Pipeline (Hybrid Local PC + Colab A100)
-========================================================================
+Automated AI Music Video Director Pipeline (Hybrid Local PC + Colab L4 24GB)
+==========================================================================
 Orchestrates full-length AI Music Videos by combining:
   Phase 1 (Local PC - 0 Colab Credits):
     - Audio duration, BPM & beat/energy analysis (librosa or torchaudio/PyTorch fallback)
@@ -10,7 +10,7 @@ Orchestrates full-length AI Music Videos by combining:
     - Character Reference image generation via Local FLUX Hub (http://127.0.0.1:8210)
       or Colab MiniMax-H3-Image, plus user review pause in --stage prepare
 
-  Phase 2 (Google Colab A100 via Cloudflare Tunnel):
+  Phase 2 (Google Colab L4 24GB via Cloudflare Tunnel):
     - Per-shot batch video rendering using MiniMax-H3 Turbo / Hybrid workflows
     - Automatic aspect-matched reference upload & last-frame chaining
     - Per-shot checkpoint/resume in storyboard.json & retry on transient errors
@@ -2122,7 +2122,7 @@ def prepare_shot_keyframes(
 
 
 # ---------------------------------------------------------------------------
-# Phase 2: Colab A100 MiniMax-H3 Batch Video Rendering
+# Phase 2: Colab L4 24GB MiniMax-H3 Batch Video Rendering
 # ---------------------------------------------------------------------------
 def build_minimax_video_workflow(
     prompt: str,
@@ -2181,7 +2181,7 @@ def build_minimax_video_workflow(
             },
         },
         "126": {"class_type": "BasicGuider", "inputs": {"model": ["134", 0], "conditioning": ["131", 0]}},
-        "135": {"class_type": "MiniMaxH3TurboSampler", "inputs": {}},
+        "135": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "euler"}},
         "129": {"class_type": "RandomNoise", "inputs": {"noise_seed": seed}},
         "124": {
             "class_type": "BasicScheduler",
@@ -2286,9 +2286,9 @@ def render_shots_on_colab(
     wait_for_colab: bool = False,
     max_shots: Optional[int] = None,
     aspect_ratio: str = "16:9",
-    require_a100: bool = True,
+    require_a100: bool = False,
 ) -> int:
-    """Batch render pending shots on Colab ComfyUI (strictly enforcing A100 by default) and save locally."""
+    """Batch render pending shots on Colab ComfyUI (optimized for L4 24GB+) and save locally."""
     base = comfy_url.rstrip("/")
     stat_data: Dict[str, Any] = {}
     wait_deadline = time.time() + (900 if wait_for_colab else 0)
@@ -2332,12 +2332,10 @@ def render_shots_on_colab(
     render_w, render_h = width, height
     shot_timeout_sec = 720
 
-    is_a100 = ("A100" in gpu_name.upper()) and (vram_gb >= 35.0)
-    if require_a100 and not is_a100:
+    if require_a100 and vram_gb > 0 and vram_gb < 20.0:
         raise RuntimeError(
-            f"[ABORT - A100 REQUIRED] Connected Colab GPU is '{gpu_name}' ({vram_gb:.1f} GB VRAM), "
-            f"which is NOT an NVIDIA A100 (>= 35 GB VRAM). Refusing to generate low-quality video to protect quality & credits. "
-            f"Please reconnect Colab with A100 (or pass --allow-non-a100 to override)."
+            f"[ABORT - GPU < 20GB] Connected Colab GPU is '{gpu_name}' ({vram_gb:.1f} GB VRAM). "
+            f"Please connect NVIDIA L4 (24GB) or higher."
         )
 
     if 0 < vram_gb < 20.0:
@@ -2870,7 +2868,7 @@ def parse_args() -> argparse.Namespace:
         help="Colab Sidecar Cloudflare URL (defaults to permanent Named Tunnel).",
     )
     parser.add_argument("--wait-for-colab", action="store_true", help="Wait up to 15m for Colab tunnel to come online.")
-    parser.add_argument("--allow-non-a100", action="store_true", help="Allow rendering on non-A100 GPUs (by default, aborts unless NVIDIA A100 >= 35GB VRAM is attached).")
+    parser.add_argument("--allow-non-a100", action="store_true", help="Legacy compatibility flag (L4 24GB is now allowed by default).")
     parser.add_argument(
         "--kf-engine",
         choices=["colab_minimax", "local_flux", "auto"],
@@ -3045,7 +3043,7 @@ def main() -> int:
             print(f"2. Check/replace character portraits in: {project_dir / 'refs'}")
             print(f"3. Inspect all shot first-frame keyframes in: {project_dir / 'keyframes'}")
             print(
-                f"4. Next, start Colab A100 and run:\n"
+                f"4. Next, start Colab L4 24GB and run:\n"
                 f"   --stage render --audio \"{args.audio}\" --project \"{proj_slug}\" "
                 f"--comfy-url <COMFY_TUNNEL_URL> --sidecar-url <SIDECAR_TUNNEL_URL> --auto-disconnect"
             )
@@ -3089,7 +3087,7 @@ def main() -> int:
         print(f"\n[Done - Phase 2 Keyframes] Generated {gen_count} keyframe(s) in {project_dir / 'keyframes'}")
         return 0
 
-    # ---- STAGE 2: RENDER SHOTS ON COLAB A100 ----
+    # ---- STAGE 2: RENDER SHOTS ON COLAB L4 24GB ----
     if args.stage in ("all", "render"):
         if not args.comfy_url:
             raise RuntimeError("Missing --comfy-url (or COMFY_URL env var) for Colab rendering.")
@@ -3110,7 +3108,7 @@ def main() -> int:
             wait_for_colab=args.wait_for_colab,
             max_shots=args.max_shots,
             aspect_ratio=effective_aspect,
-            require_a100=not args.allow_non_a100,
+            require_a100=False,
         )
         if failures > 0 and not args.allow_partial:
             print(f"[Error] {failures} shot(s) failed. Re-run --stage render to resume remaining shots.")

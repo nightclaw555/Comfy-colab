@@ -1321,7 +1321,7 @@ export const VideoGallery: React.FC<VideoGalleryProps> = ({
                 })
               }
               className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white text-xs font-semibold shadow-md transition"
-              title="อัปสเกลคลิปที่คัดผ่านแล้วหรืออัปโหลดคลิปขึ้น 4K Studio บน Colab A100/L4"
+              title="อัปสเกลคลิปที่คัดผ่านแล้วหรืออัปโหลดคลิปขึ้น 4K Studio บน Colab L4"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>✨ อัปสเกล 4K Studio</span>

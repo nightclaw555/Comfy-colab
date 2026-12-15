@@ -276,7 +276,7 @@ export const Header: React.FC<HeaderProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               className="flex items-center space-x-1 px-3 py-1.5 text-xs font-medium rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-200 border border-studio-700 transition"
-              title="Open Google Colab to run A100 cells"
+              title="Open Google Colab to run L4 cells"
             >
               <span>Open Colab</span>
               <ExternalLink className="w-3 h-3 text-gray-400" />

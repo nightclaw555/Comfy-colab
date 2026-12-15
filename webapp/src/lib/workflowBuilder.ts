@@ -53,13 +53,16 @@ function prepareMiniMaxCommon(config: PromptConfig, isNaturalMaster: boolean, is
   if (safeHeight > 1344) safeHeight = 1344;
 
   // MiniMax H3 frame length constraint: (17k + 5) grid at 24fps
-  // 56 frames (~2.3s), 73 frames (~3.0s), 124 frames (~5.1s), 243 frames (~10.1s Single-Pass), 362 frames (~15.1s Single-Pass)
+  // 56 frames (~2.3s), 73 frames (~3.0s), 124 frames (~5.1s), 243 frames (~10.1s), 362 frames (~15.1s),
+  // 481 frames (~20.0s with Context Windows), 719 frames (~30.0s with Context Windows)
   let safeLength = 124;
   if (config.frames <= 56) safeLength = 56;
   else if (config.frames <= 81) safeLength = 73;
   else if (config.frames <= 150) safeLength = 124;
   else if (config.frames <= 260) safeLength = 243;
-  else safeLength = 362;
+  else if (config.frames <= 380) safeLength = 362;
+  else if (config.frames <= 500) safeLength = 481;
+  else safeLength = 719;
 
   return { seed, promptText, safeWidth, safeHeight, safeLength };
 }
@@ -75,7 +78,7 @@ interface MiniMaxVideoOptions {
  * 1. Quality Profiles:
  *    - `natural_master` (or turboLoraStrength === 0): Base Non-Turbo FL2VA/REF2VA with official
  *      `KSamplerSelect` ("res_multistep") + 20-30 steps for full-body coupled micro-motion & natural color.
- *    - `turbo_fast`: 8-step `minimax_h3_turbo_v4_step600_ema.safetensors` + `MiniMaxH3TurboSampler`.
+ *    - `turbo_fast`: 8-step `minimax_h3_turbo_v4_step600_ema.safetensors` + native `KSamplerSelect` ("euler").
  * 2. Reference Modes:
  *    - `i2v_first_frame` (default): `MiniMaxH3ImageToVideo` with `first_frame` + optional `last_frame` (FL2VA).
  *    - `r2v_character_ref` (or reference video attached): official `MiniMaxH3ReferenceToVideo`
@@ -143,9 +146,15 @@ function buildMiniMaxVideoGraph(
 
   // Model wiring chain:
   // "127" (UNETLoader) -> optional "134" (Turbo LoRA) -> optional "136" (MysticXXX LoRA)
+  // -> optional "137" (BlockSparseAttention / Spark-Attn) -> optional "138" (MiniMaxH3ContextWindows)
   const useTurboLora = !isNaturalMaster;
   const postTurboNode = useTurboLora ? '134' : '127';
-  const activeModelNode = useUncensoredLora ? '136' : postTurboNode;
+  const postLoraNode = useUncensoredLora ? '136' : postTurboNode;
+  const useSparkAttention = Boolean(config.enableSparkAttention);
+  const useContextWindows = Boolean(config.enableContextWindows) || safeLength > 362;
+  let activeModelNode = postLoraNode;
+  if (useSparkAttention) activeModelNode = '137';
+  if (useContextWindows) activeModelNode = '138';
 
   const effectiveSteps = isNaturalMaster
     ? config.steps && config.steps >= 16
@@ -237,18 +246,13 @@ function buildMiniMaxVideoGraph(
         "conditioning": ["131", 0]
       }
     },
-    // Sampler: Official res_multistep for Base Non-Turbo Natural Master, or MiniMaxH3TurboSampler for 8-step Turbo
-    "135": isNaturalMaster
-      ? {
-          "class_type": "KSamplerSelect",
-          "inputs": {
-            "sampler_name": "res_multistep"
-          }
-        }
-      : {
-          "class_type": "MiniMaxH3TurboSampler",
-          "inputs": {}
-        },
+    // Sampler: Native KSamplerSelect ("res_multistep" for Natural Master, "euler" for Turbo via ModelSamplingAV)
+    "135": {
+      "class_type": "KSamplerSelect",
+      "inputs": {
+        "sampler_name": isNaturalMaster ? "res_multistep" : "euler"
+      }
+    },
     // Noise Generator
     "129": {
       "class_type": "RandomNoise",
@@ -326,6 +330,49 @@ function buildMiniMaxVideoGraph(
     };
   }
 
+  // Optional ComfyUI v0.49.0 BlockSparseAttention (Spark-Attn training-free speedup)
+  if (useSparkAttention) {
+    const keepPct = Math.max(5, Math.min(95, config.sparkKeepPercent ?? 20.0));
+    graph["137"] = {
+      "class_type": "BlockSparseAttention",
+      "inputs": {
+        "model": [postLoraNode, 0],
+        "selection": "spark-attn",
+        "selection.keep_percent": keepPct,
+        "start_percent": 0.0,
+        "end_percent": 1.0,
+        "dense_blocks": "",
+        "min_tokens": 12288,
+        "extra_tokens": 0,
+        "sink_conditioning": useR2vNode ? "text_and_audio" : "exact_kv_and_rows",
+        "verbose": false
+      }
+    };
+  }
+
+  // Optional ComfyUI v0.49.0 MiniMaxH3ContextWindows (Sequential window sampling for L4 24GB / Long Shots)
+  if (useContextWindows) {
+    const rawWinLen = config.contextWindowLength || 124;
+    const ctxLen = Math.max(56, 17 * Math.round((rawWinLen - 5) / 17) + 5);
+    const seqSteps =
+      typeof config.contextSequentialSteps === 'number'
+        ? Math.max(0, Math.min(effectiveSteps, Math.round(config.contextSequentialSteps)))
+        : Math.max(1, Math.round(effectiveSteps * 0.6));
+    graph["138"] = {
+      "class_type": "MiniMaxH3ContextWindows",
+      "inputs": {
+        "model": [useSparkAttention ? "137" : postLoraNode, 0],
+        "context_length": ctxLen,
+        "context_overlap": 39,
+        "fuse_method": "pyramid",
+        "freenoise": true,
+        "split_conds_to_windows": false,
+        "sequential_steps": seqSteps,
+        "carry_frames": 5
+      }
+    };
+  }
+
   // Attach Primary Image (First Frame for I2V, or Reference Image 0 for R2V)
   if (hasInputImage && config.inputImageFilename) {
     graph["140"] = {
@@ -352,22 +399,40 @@ function buildMiniMaxVideoGraph(
     graph["131"]["inputs"]["last_frame"] = ["142", 0];
   }
 
-  // Attach Reference Video for R2V Motion Reference
+  // Attach Reference Video for R2V Motion Reference (100% Native ComfyUI Core nodes)
   if (useR2vNode && hasReferenceVideo && config.referenceVideoFilename) {
     graph["141"] = {
-      "class_type": "VHS_LoadVideo",
+      "class_type": "LoadVideo",
       "inputs": {
-        "video": config.referenceVideoFilename,
-        "force_rate": 24,
-        "force_size": "Custom",
-        "custom_width": safeWidth,
-        "custom_height": safeHeight,
-        "frame_load_cap": safeLength,
-        "skip_first_frames": 0,
-        "select_every_nth": 1
+        "file": config.referenceVideoFilename
       }
     };
-    graph["131"]["inputs"]["ref_videos.ref_video_0"] = ["141", 0];
+    graph["143"] = {
+      "class_type": "Video Slice",
+      "inputs": {
+        "video": ["141", 0],
+        "start_time": 0.0,
+        "duration": Number((safeLength / 24).toFixed(3)),
+        "strict_duration": false
+      }
+    };
+    graph["144"] = {
+      "class_type": "GetVideoComponents",
+      "inputs": {
+        "video": ["143", 0]
+      }
+    };
+    graph["145"] = {
+      "class_type": "ImageScale",
+      "inputs": {
+        "image": ["144", 0],
+        "upscale_method": "lanczos",
+        "width": safeWidth,
+        "height": safeHeight,
+        "crop": "center"
+      }
+    };
+    graph["131"]["inputs"]["ref_videos.ref_video_0"] = ["145", 0];
   }
 
   return graph;
@@ -420,11 +485,9 @@ function buildImageGenWorkflow(config: PromptConfig, enableUncensoredLora: boole
   if (safeWidth > 4096) safeWidth = 4096;
   if (safeHeight > 4096) safeHeight = 4096;
 
-  // Colab auto-symlinks minimax_h3_image_auto.safetensors to BF16 (on A100 80GB) or INT8 (on 40GB/24GB)
-  let unetName = 'minimax_h3_image_pruned_bf16.safetensors';
-  if (config.imagePrecision === 'int8_fast') {
-    unetName = 'minimax_h3_image_pruned_int8_convrot.safetensors';
-  } else if (config.imagePrecision === 'bf16_80gb') {
+  // L4 24GB default: INT8 ConvRot (~21GB). Only use BF16 if explicitly forced.
+  let unetName = 'minimax_h3_image_pruned_int8_convrot.safetensors';
+  if (config.imagePrecision === 'bf16_80gb') {
     unetName = 'minimax_h3_image_pruned_bf16.safetensors';
   }
 

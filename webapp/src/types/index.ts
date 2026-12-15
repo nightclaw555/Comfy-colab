@@ -26,6 +26,11 @@ export interface PromptConfig {
   videoQualityProfile?: VideoQualityProfile;
   videoRefMode?: VideoReferenceMode;
   videoR2vCheckpoint?: VideoR2vCheckpoint;
+  enableSparkAttention?: boolean;
+  sparkKeepPercent?: number;
+  enableContextWindows?: boolean;
+  contextWindowLength?: number;
+  contextSequentialSteps?: number;
   positivePrompt: string;
   audioPrompt: string;
   negativePrompt: string;

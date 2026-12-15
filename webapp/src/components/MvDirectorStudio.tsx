@@ -153,8 +153,7 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
 
   const gpuName = connection.gpuStats?.name || '';
   const vramMb = connection.gpuStats?.memory_total_mb || 0;
-  const isA100Connected = connection.isConnected && gpuName.toUpperCase().includes('A100') && vramMb >= 35000;
-  const isL4OrA100Connected = connection.isConnected && vramMb >= 20000;
+  const isL4OrHigherConnected = connection.isConnected && vramMb >= 20000;
 
   const startMvJob = async (payload: Record<string, any>) => {
     if (activeJob?.status === 'running') {
@@ -228,7 +227,7 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
             <span>AI Music Video Director (3-Phase Studio)</span>
           </h2>
           <p className="text-xs text-gray-400 mt-0.5">
-            แยก 3 เฟสคุมคุณภาพและประหยัดเครดิต: Phase 1 สคริปต์ (0 เครดิต) → Phase 2 เจนภาพล็อกหน้าตัวละคร (L4/A100) → Phase 3 เรนเดอร์วิดีโอ (A100 เท่านั้น)
+            แยก 3 เฟสคุมคุณภาพและประหยัดเครดิต: Phase 1 สคริปต์ (0 เครดิต) → Phase 2 เจนภาพล็อกหน้าตัวละคร (L4 24GB) → Phase 3 เรนเดอร์วิดีโอ (L4 24GB+)
           </p>
         </div>
 
@@ -294,7 +293,7 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
             <div className="text-[11px] text-gray-400">ตรวจก่อนเรนเดอร์จริง</div>
           </div>
           <div className="bg-studio-950 border border-studio-800 rounded-xl p-3">
-            <div className="text-gray-400">Phase 3 Videos (A100)</div>
+            <div className="text-gray-400">Phase 3 Videos (L4 24GB)</div>
             <div className={`font-semibold mt-0.5 ${renderedCount === shots.length && shots.length > 0 ? 'text-emerald-400' : 'text-indigo-300'}`}>
               {renderedCount} / {shots.length} คลิป
             </div>
@@ -336,7 +335,7 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
             <ImageIcon className="w-4 h-4 text-emerald-400" />
             <span>Phase 2: Keyframes ล็อกหน้าตัวละคร</span>
           </div>
-          <div className="text-[11px] opacity-80 mt-0.5">MiniMax-H3-Image (L4/A100) • แก้ทีละช๊อต</div>
+          <div className="text-[11px] opacity-80 mt-0.5">MiniMax-H3-Image (L4 24GB) • แก้ทีละช๊อต</div>
         </button>
 
         <button
@@ -350,9 +349,9 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
         >
           <div className="text-xs font-bold flex items-center space-x-1.5">
             <Video className="w-4 h-4 text-rose-400" />
-            <span>Phase 3: Render A100 & รวม MV</span>
+            <span>Phase 3: Render L4 & รวม MV</span>
           </div>
-          <div className="text-[11px] opacity-80 mt-0.5">บังคับเฉพาะ A100 • ฝังซับไทย/อังกฤษ</div>
+          <div className="text-[11px] opacity-80 mt-0.5">รองรับ L4 24GB+ • ฝังซับไทย/อังกฤษ</div>
         </button>
       </div>
 
@@ -492,7 +491,7 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
                 <Cpu className="w-4 h-4 text-emerald-400" />
                 <span className="text-white">สถานะ GPU สำหรับ Phase 2:</span>
                 {connection.isConnected ? (
-                  <span className={`px-2 py-0.5 rounded-full text-[11px] ${isL4OrA100Connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
+                  <span className={`px-2 py-0.5 rounded-full text-[11px] ${isL4OrHigherConnected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
                     {gpuName || 'Connected'} ({(vramMb / 1024).toFixed(1)} GB)
                   </span>
                 ) : (
@@ -515,7 +514,7 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
                     checked={kfEngine === 'colab_minimax'}
                     onChange={() => setKfEngine('colab_minimax')}
                   />
-                  <span>MiniMax-H3-Image Multi-Ref (&lt;Picture 1&gt; ล็อกหน้าตัวละครบน L4/A100 — แนะนำ)</span>
+                  <span>MiniMax-H3-Image Multi-Ref (&lt;Picture 1&gt; ล็อกหน้าตัวละครบน L4 24GB — แนะนำ)</span>
                 </label>
                 <label className="flex items-center space-x-1.5 cursor-pointer">
                   <input
@@ -662,32 +661,32 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
       )}
 
       {/* ================================================================= */}
-      {/* PHASE 3: STRICT A100 RENDERING & FINAL MV ASSEMBLY                */}
+      {/* PHASE 3: L4 24GB RENDERING & FINAL MV ASSEMBLY                    */}
       {/* ================================================================= */}
       {phase === 3 && (
         <div className="space-y-4">
-          {/* Strict A100 Guard Banner */}
+          {/* L4 24GB+ Guard Banner */}
           <div
             className={`rounded-xl p-4 border flex flex-col md:flex-row md:items-center justify-between gap-3 ${
-              isA100Connected
+              isL4OrHigherConnected
                 ? 'bg-emerald-950/30 border-emerald-500/40'
                 : 'bg-rose-950/30 border-rose-500/50'
             }`}
           >
             <div className="flex items-start space-x-3">
-              {isA100Connected ? (
+              {isL4OrHigherConnected ? (
                 <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
               ) : (
                 <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
               )}
               <div>
-                <div className={`text-xs font-bold ${isA100Connected ? 'text-emerald-300' : 'text-rose-300'}`}>
-                  {isA100Connected
-                    ? `✅ NVIDIA A100 Ready (${gpuName} • ${(vramMb / 1024).toFixed(1)} GB VRAM)`
-                    : `🛑 Strict A100 Guard: ต้องใช้ GPU NVIDIA A100 เท่านั้น (ขณะนี้: ${connection.isConnected ? `${gpuName} ${(vramMb / 1024).toFixed(1)}GB` : 'ยังไม่เชื่อมต่อ'})`}
+                <div className={`text-xs font-bold ${isL4OrHigherConnected ? 'text-emerald-300' : 'text-rose-300'}`}>
+                  {isL4OrHigherConnected
+                    ? `✅ NVIDIA GPU Ready (${gpuName} • ${(vramMb / 1024).toFixed(1)} GB VRAM)`
+                    : `🛑 GPU Guard: ต้องใช้ GPU VRAM >= 20GB (L4 24GB ขึ้นไป) (ขณะนี้: ${connection.isConnected ? `${gpuName} ${(vramMb / 1024).toFixed(1)}GB` : 'ยังไม่เชื่อมต่อ'})`}
                 </div>
                 <div className="text-[11px] text-gray-300 mt-0.5">
-                  เพื่อป้องกันภาพเละและเสียเครดิตฟรี ระบบจะปฏิเสธการเรนเดอร์วิดีโอทันทีหากไม่ใช่ A100 (&gt;= 35 GB VRAM)
+                  ระบบปรับจูนสำหรับ NVIDIA L4 (24GB VRAM) และรุ่นสูงกว่า เพื่อคุณภาพวิดีโอและความคุ้มค่าเครดิตสูงสุด
                 </div>
               </div>
             </div>
@@ -738,7 +737,7 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={!currentProject || !isA100Connected || activeJob?.status === 'running'}
+                disabled={!currentProject || !isL4OrHigherConnected || activeJob?.status === 'running'}
                 onClick={() =>
                   startMvJob({
                     stage: 'render',
@@ -752,7 +751,7 @@ export const MvDirectorStudio: React.FC<MvDirectorStudioProps> = ({
                 className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center space-x-1.5"
               >
                 <Play className="w-3.5 h-3.5" />
-                <span>เริ่ม Render วิดีโอบน A100 ({shots.length - renderedCount} ช๊อต)</span>
+                <span>เริ่ม Render วิดีโอบน L4 ({shots.length - renderedCount} ช๊อต)</span>
               </button>
 
               <button

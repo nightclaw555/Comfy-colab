@@ -595,7 +595,7 @@ export default function StudioDashboard() {
     if (items.length === 0) return;
     setQueue((prev) => [...prev, ...items]);
     showNotification(
-      `ส่ง Storyboard จำนวน ${items.length} ช่องเข้าคิวรอเรนเดอร์ A100 แล้ว (บันทึกถาวรใน Browser)`,
+      `ส่ง Storyboard จำนวน ${items.length} ช่องเข้าคิวรอเรนเดอร์ L4 แล้ว (บันทึกถาวรใน Browser)`,
       'success'
     );
     if (connection.sidecarUrl) {

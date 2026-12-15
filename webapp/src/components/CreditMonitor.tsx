@@ -36,8 +36,9 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
   const isT4 = lowerGpu.includes('t4');
   const isTpu = lowerGpu.includes('tpu');
   const isG4 = lowerGpu.includes('g4') || lowerGpu.includes('rtx pro 6000');
+  const isA100 = lowerGpu.includes('a100');
   const is80GB = vramTotalMb >= 70000 || lowerGpu.includes('80gb');
-  const RATE_PER_HOUR = isT4 ? 1.2 : isTpu ? 1.5 : isL4 ? 1.8 : isG4 ? 18.0 : 12.5;
+  const RATE_PER_HOUR = isT4 ? 1.2 : isTpu ? 1.5 : isG4 ? 18.0 : isA100 ? 12.5 : 1.8;
   const isColabLlmActive = isLlmConnected && llmProviderMode === 'colab_local';
   const anyRemoteActive = isConnected || isColabLlmActive;
 
@@ -100,21 +101,21 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
             </span>
           ) : !isConnected && isLlmConnected && llmProviderMode !== 'colab_local' ? (
             <span className="font-bold text-cyan-300">
-              ⚡ AI Prompt Plus กำลังใช้ API (ไม่เสียเครดิต Colab — เตรียมคิวเสร็จค่อยเปิด A100)
+              ⚡ AI Prompt Plus กำลังใช้ API (ไม่เสียเครดิต Colab — เตรียมคิวเสร็จค่อยเปิด L4)
             </span>
           ) : isColabLlmActive && !isConnected ? (
             <span className="font-bold text-fuchsia-300">
-              🧠 โหมดเขียนพรอมต์ Qwen4 ({llmProfile || 'Prompt Server'}) — ขยายพรอมต์เสร็จแล้วกดตัด Colab เพื่อสลับไป A100
+              🧠 โหมดเขียนพรอมต์ Qwen4 ({llmProfile || 'Prompt Server'}) — ขยายพรอมต์เสร็จแล้วกดตัด Colab เพื่อสลับไป L4
             </span>
           ) : (
             <>
-              <span className="text-gray-300">ระบบเลือกโมเดลภาพอัตโนมัติ:</span>
+              <span className="text-gray-300">โปรไฟล์ระบบ:</span>
               <span className="font-bold text-indigo-300">
                 {is80GB
-                  ? '💎 Master BF16 (40.2GB สำหรับ A100 80GB)'
+                  ? '💎 Master BF16 (40.2GB)'
                   : isConnected
-                  ? '⚡ High-Speed INT8 (21GB)'
-                  : '🤖 Auto-Detect ตาม VRAM การ์ดจอ'}
+                  ? '⚡ L4 24GB INT8 + ComfyUI v0.49'
+                  : '🤖 L4 24GB Optimized (INT8 + CUDA Graphs)'}
               </span>
             </>
           )}

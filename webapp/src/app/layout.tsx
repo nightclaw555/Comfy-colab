@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "MiniMax-H3 Video Studio | Colab A100 Turbo",
-  description: "Next-gen studio video generation webapp with MiniMax-H3 Turbo LoRA on Colab A100",
+  title: "MiniMax-H3 Video Studio | Colab L4 Turbo",
+  description: "Next-gen studio video generation webapp with MiniMax-H3 & ComfyUI v0.49 on Colab L4",
 };
 
 export default function RootLayout({

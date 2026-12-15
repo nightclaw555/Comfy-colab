@@ -9,7 +9,8 @@
   "2": {
     "inputs": {
       "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "type": "minimax"
+      "type": "minimax",
+      "device": "default"
     },
     "class_type": "CLIPLoader"
   },
@@ -28,73 +29,98 @@
   "5": {
     "inputs": {
       "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
-      "strength_model": 1.0,
+      "strength": 1.0,
+      "low_vram": false,
       "model": [
         "1",
         0
       ]
     },
-    "class_type": "LoraLoaderModelOnly"
+    "class_type": "MiniMaxH3TurboLoRA"
   },
   "7": {
     "inputs": {
-      "text": "A cinematic high resolution masterpiece studio video, detailed character animation, smooth camera panning, synchronized clear stereo sound effects and ambient dialogue.",
       "clip": [
         "2",
         0
-      ]
-    },
-    "class_type": "CLIPTextEncode"
-  },
-  "8": {
-    "inputs": {
-      "text": "blur, jitter, low quality, artifacts, watermark, cartoonish, static noise, distorted audio, clipped sound, out of sync",
-      "clip": [
-        "2",
+      ],
+      "vae": [
+        "3",
         0
-      ]
-    },
-    "class_type": "CLIPTextEncode"
-  },
-  "9": {
-    "inputs": {
+      ],
+      "prompt": "A cinematic high resolution masterpiece studio video, detailed character animation, smooth camera panning, synchronized clear stereo sound effects and ambient dialogue.\n\nAudio: subtle natural ambient sound, gentle cinematic background atmosphere, clean high fidelity stereo",
       "width": 576,
       "height": 1024,
       "length": 124
     },
-    "class_type": "EmptyMiniMaxH3LatentAV"
+    "class_type": "MiniMaxH3ImageToVideo"
   },
-  "10": {
+  "8": {
     "inputs": {
-      "seed": 42109284,
-      "steps": 8,
-      "cfg": 2.0,
-      "sampler_name": "euler",
-      "scheduler": "simple",
-      "denoise": 1.0,
       "model": [
         "5",
         0
       ],
-      "positive": [
+      "conditioning": [
         "7",
-        0
-      ],
-      "negative": [
-        "8",
-        0
-      ],
-      "latent_image": [
-        "9",
         0
       ]
     },
-    "class_type": "KSampler"
+    "class_type": "BasicGuider"
+  },
+  "9": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect"
+  },
+  "10": {
+    "inputs": {
+      "noise_seed": 42109284
+    },
+    "class_type": "RandomNoise"
   },
   "11": {
     "inputs": {
-      "samples": [
+      "scheduler": "simple",
+      "steps": 8,
+      "denoise": 1.0,
+      "model": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler"
+  },
+  "12": {
+    "inputs": {
+      "noise": [
         "10",
+        0
+      ],
+      "guider": [
+        "8",
+        0
+      ],
+      "sampler": [
+        "9",
+        0
+      ],
+      "sigmas": [
+        "11",
+        0
+      ],
+      "latent_image": [
+        "7",
+        1
+      ]
+    },
+    "class_type": "SamplerCustomAdvanced"
+  },
+  "13": {
+    "inputs": {
+      "samples": [
+        "12",
         0
       ],
       "vae": [
@@ -104,10 +130,10 @@
     },
     "class_type": "VAEDecode"
   },
-  "12": {
+  "14": {
     "inputs": {
       "samples": [
-        "10",
+        "12",
         0
       ],
       "vae": [
@@ -117,23 +143,31 @@
     },
     "class_type": "VAEDecodeAudio"
   },
-  "13": {
+  "15": {
     "inputs": {
-      "frame_rate": 24.0,
-      "loop_count": 0,
-      "filename_prefix": "MiniMax_T2V_Studio",
-      "format": "video/h264-mp4",
-      "pingpong": false,
-      "save_output": true,
+      "fps": 24,
+      "audio_fps": 8,
       "images": [
-        "11",
+        "13",
         0
       ],
       "audio": [
-        "12",
+        "14",
         0
       ]
     },
-    "class_type": "VHS_VideoCombine"
+    "class_type": "CreateVideo"
+  },
+  "16": {
+    "inputs": {
+      "filename_prefix": "video/MiniMax_T2V_Studio",
+      "format": "auto",
+      "codec": "auto",
+      "video": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "SaveVideo"
   }
 }

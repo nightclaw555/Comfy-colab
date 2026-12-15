@@ -14,21 +14,6 @@ CUSTOM_NODES = [
         "url": "https://github.com/Larryvrh/ComfyUI-MiniMax-H3-Turbo.git",
         "req": None,
     },
-    {
-        "name": "ComfyUI-VideoHelperSuite",
-        "url": "https://github.com/Kosinkadink/ComfyUI-VideoHelperSuite.git",
-        "req": "requirements.txt",
-    },
-    {
-        "name": "ComfyUI-KJNodes",
-        "url": "https://github.com/kijai/ComfyUI-KJNodes.git",
-        "req": "requirements.txt",
-    },
-    {
-        "name": "ComfyUI-MiniMax-H3-PDD-Acc",
-        "url": "https://github.com/Jalen-Brunson/ComfyUI-MiniMax-H3-PDD-Acc.git",
-        "req": None,
-    },
 ]
 
 def find_comfy_root(provided_path=None):

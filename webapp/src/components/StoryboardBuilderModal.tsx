@@ -593,7 +593,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                 </span>
               </h3>
               <p className="text-[11px] text-gray-400">
-                พิมพ์พล็อตเรื่องสั้นๆ ให้ AI แตกเป็นช่องการ์ตูน/มังงะ/NSFW พร้อมล็อกหน้าตาตัวละคร แล้วส่งเข้าคิว A100 รวดเดียว
+                พิมพ์พล็อตเรื่องสั้นๆ ให้ AI แตกเป็นช่องการ์ตูน/มังงะ/NSFW พร้อมล็อกหน้าตาตัวละคร แล้วส่งเข้าคิว L4 รวดเดียว
               </p>
             </div>
           </div>
@@ -786,7 +786,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
             <div className="lg:col-span-5 bg-studio-950/70 border border-studio-800 rounded-xl p-3.5 space-y-3">
               <div className="grid grid-cols-2 gap-2 text-xs">
                 <div>
-                  <label className="block text-[11px] text-gray-400 mb-1">Engine เรนเดอร์ A100</label>
+                  <label className="block text-[11px] text-gray-400 mb-1">Engine เรนเดอร์ L4 24GB</label>
                   <select
                     value={targetTaskMode}
                     onChange={(e) => setTargetTaskMode(e.target.value as TaskMode)}
@@ -1091,7 +1091,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-t border-studio-800 bg-studio-950/90">
           <div className="text-xs text-gray-400">
             {panels.length > 0
-              ? `พร้อมส่ง ${panels.length} ช่องเข้าคิวเรนเดอร์ (บันทึกอัตโนมัติใน Browser เพื่อรอสลับไป A100)`
+              ? `พร้อมส่ง ${panels.length} ช่องเข้าคิวเรนเดอร์ (บันทึกอัตโนมัติใน Browser เพื่อรอสลับไป L4)`
               : 'สร้าง Storyboard ด้านบนเพื่อดูตัวอย่างแต่ละช่อง'}
           </div>
 
@@ -1129,7 +1129,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
               ) : (
                 <>
                   <Send className="w-3.5 h-3.5" />
-                  <span>📥 ส่งทั้ง {panels.length} ช่อง เข้าคิวรอเรนเดอร์ A100</span>
+                  <span>📥 ส่งทั้ง {panels.length} ช่อง เข้าคิวรอเรนเดอร์ L4</span>
                 </>
               )}
             </button>

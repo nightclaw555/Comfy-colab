@@ -282,7 +282,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   // Core Task & Generation Mode (Default to the new 4K Image Studio!)
   const [taskMode, setTaskMode] = useState<TaskMode>('image_gen');
   const [mode, setMode] = useState<GenerationMode>('t2i');
-  const [imagePrecision, setImagePrecision] = useState<ImagePrecisionMode>('auto');
+  const [imagePrecision, setImagePrecision] = useState<ImagePrecisionMode>('int8_fast');
   const [normalImageEngine, setNormalImageEngine] = useState<NormalImageEngine>('minimax_4k');
   const [nsfwImageEngine, setNsfwImageEngine] = useState<NsfwImageEngine>('qwen21_uncensored');
   const [isNsfwImageTabOpen, setIsNsfwImageTabOpen] = useState(false);
@@ -312,11 +312,16 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [imageBatchCount, setImageBatchCount] = useState<number>(1);
 
   // Video Duration & Storyboard States
-  // Default to Single-Pass native continuous take (5s=124f, 10s=243f, 15s=362f)
+  // Default to Single-Pass native continuous take (5s=124f, 10s=243f, 15s=362f, 20s=481f, 30s=719f)
   const [generationStyle, setGenerationStyle] = useState<GenerationStyle>('single_pass_take');
   const [singlePassDuration, setSinglePassDuration] = useState<number>(5);
   const [totalDuration, setTotalDuration] = useState<number>(5);
   const [extensionStrategy, setExtensionStrategy] = useState<ExtensionStrategy>('last_frame');
+
+  // ComfyUI v0.49.0 Optimizations (Spark Attention & Sequential Context Windows)
+  const [enableSparkAttention, setEnableSparkAttention] = useState<boolean>(false);
+  const [sparkKeepPercent, setSparkKeepPercent] = useState<number>(20);
+  const [enableContextWindows, setEnableContextWindows] = useState<boolean>(false);
 
   // File uploads & URL states
   const [imagePreview, setImagePreview] = useState<string | null>(null);
@@ -340,7 +345,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const activeGpuLabel =
     gpuName && !gpuName.toLowerCase().includes('unavailable')
       ? gpuName.replace(/^NVIDIA\s+/i, '').trim()
-      : 'GPU';
+      : 'L4 24GB';
 
   // When user clicks "Send 4K/NSFW Image to Video I2V" in the Gallery
   useEffect(() => {
@@ -658,6 +663,12 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       videoQualityProfile: !isImageTask ? videoQualityProfile : undefined,
       videoRefMode: !isImageTask ? videoRefMode : undefined,
       videoR2vCheckpoint: !isImageTask ? videoR2vCheckpoint : undefined,
+      enableSparkAttention: !isImageTask ? enableSparkAttention : undefined,
+      sparkKeepPercent: !isImageTask && enableSparkAttention ? sparkKeepPercent : undefined,
+      enableContextWindows: !isImageTask
+        ? enableContextWindows || (generationStyle === 'single_pass_take' && singlePassDuration >= 15)
+        : undefined,
+      contextWindowLength: !isImageTask ? 124 : undefined,
       generationStyle,
       positivePrompt: finalVisualPrompt,
       audioPrompt: isImageTask ? '' : finalAudioPrompt,
@@ -669,9 +680,13 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
         isImageTask
           ? 1
           : generationStyle === 'single_pass_take'
-          ? singlePassDuration === 15
+          ? singlePassDuration >= 30
+            ? 719
+            : singlePassDuration >= 20
+            ? 481
+            : singlePassDuration >= 15
             ? 362
-            : singlePassDuration === 10
+            : singlePassDuration >= 10
             ? 243
             : 124
           : frames,
@@ -2128,25 +2143,25 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                   </div>
                 </div>
 
-                {/* Precision Selector for A100 80GB vs 40GB/L4 (MiniMax 4K only) */}
+                {/* Precision Selector for L4 24GB (MiniMax 4K only) */}
                 {normalImageEngine === 'minimax_4k' && (
                   <div className="pt-2 space-y-1.5">
                     <label className="block text-xs font-bold text-gray-200">
-                      🧠 โมเดลความละเอียดภาพ (GPU Model Selector):
+                      🧠 โมเดลความละเอียดภาพ (L4 24GB):
                     </label>
                     <select
                       value={imagePrecision}
                       onChange={(e) => setImagePrecision(e.target.value as ImagePrecisionMode)}
                       className="w-full rounded-xl bg-studio-900 border border-studio-800 px-3 py-2 text-xs text-white"
                     >
+                      <option value="int8_fast">
+                        ⚡ INT8 ConvRot (21GB — แนะนำสำหรับ L4 24GB เร็วและคมชัด)
+                      </option>
                       <option value="auto">
-                        🤖 Auto-Select ตามการ์ดจอ Colab ({is80GB ? `${activeGpuLabel} = BF16` : gpuName ? `${activeGpuLabel} = INT8` : 'BF16 / INT8'})
+                        🤖 Auto-Select ({gpuName ? `${activeGpuLabel} = INT8` : 'L4 24GB INT8'})
                       </option>
                       <option value="bf16_80gb">
-                        💎 บังคับ Master BF16 (40.2GB — คมชัดสูงสุดสำหรับ A100 80GB)
-                      </option>
-                      <option value="int8_fast">
-                        ⚡ บังคับ INT8 ConvRot (21GB — ประหยัด VRAM รันไวทุกการ์ดจอ)
+                        💎 Force BF16 Alias (สำรองเฉพาะการ์ดจอ 48GB+)
                       </option>
                     </select>
                   </div>
@@ -2228,17 +2243,17 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                   <label className="block text-xs font-bold text-gray-200">
                     ⏱️ ความยาวคลิปวิดีโอ:
                   </label>
-                  <div className={`grid gap-1.5 ${generationStyle === 'sequential_storyboard' ? 'grid-cols-5' : 'grid-cols-3'}`}>
-                    {(generationStyle === 'sequential_storyboard'
-                      ? [5, 10, 15, 20, 30]
-                      : [5, 10, 15]
-                    ).map((sec) => (
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[5, 10, 15, 20, 30].map((sec) => (
                       <button
                         key={sec}
                         type="button"
                         onClick={() => {
                           setTotalDuration(sec);
-                          setSinglePassDuration(Math.min(15, sec));
+                          setSinglePassDuration(sec);
+                          if (sec >= 15) {
+                            setEnableContextWindows(true);
+                          }
                         }}
                         className={`py-2 rounded-xl border text-xs font-semibold transition ${
                           totalDuration === sec
@@ -2263,9 +2278,10 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                         type="button"
                         onClick={() => {
                           setGenerationStyle('single_pass_take');
-                          const clamped = Math.min(15, totalDuration);
-                          setTotalDuration(clamped);
-                          setSinglePassDuration(clamped);
+                          setSinglePassDuration(totalDuration);
+                          if (totalDuration >= 15) {
+                            setEnableContextWindows(true);
+                          }
                         }}
                         className={`w-full p-2.5 rounded-xl border text-left transition ${
                           generationStyle === 'single_pass_take'
@@ -2274,13 +2290,13 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                         }`}
                       >
                         <div className="text-xs font-bold flex items-center justify-between gap-2">
-                          <span>🔥 เจนรวดเดียว 1 คลิปต่อเนื่อง (Single-Pass)</span>
+                          <span>🔥 เจนรวดเดียว 1 คลิปต่อเนื่อง (Single-Pass{totalDuration >= 15 ? ' + Context Windows' : ''})</span>
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500 text-black font-bold shrink-0">
                             แนะนำ
                           </span>
                         </div>
                         <div className="text-[11px] text-gray-400 mt-0.5 leading-relaxed">
-                          สร้างคลิปเดียวต่อเนื่อง {Math.min(15, totalDuration)}s ({Math.min(15, totalDuration) === 15 ? '362' : '243'} เฟรม) ไม่มีรอยต่อ ภาพและเสียงไหลลื่นตลอดคลิป (เหมาะกับ A100 40GB/80GB)
+                          สร้างคลิปเดียวต่อเนื่อง {totalDuration}s ({totalDuration >= 30 ? '719' : totalDuration >= 20 ? '481' : totalDuration >= 15 ? '362' : '243'} เฟรม) ไม่มีรอยต่อ ภาพและเสียงไหลลื่น (รองรับ L4 24GB ด้วย Sequential Context Windows v0.49)
                         </div>
                       </button>
 
@@ -2306,6 +2322,70 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* ComfyUI v0.49.0 Video Acceleration & Context Windows Controls */}
+                <div className="pt-2 border-t border-studio-800/80 space-y-2">
+                  <div className="text-[11px] font-bold text-cyan-300 flex items-center justify-between">
+                    <span>⚡ ComfyUI v0.49.0 L4 Acceleration</span>
+                    <span className="text-[10px] text-gray-400 font-normal">Native Core</span>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-studio-900/90 border border-studio-800 space-y-2">
+                    <label className="flex items-start justify-between gap-2 cursor-pointer">
+                      <div>
+                        <div className="text-xs font-semibold text-white">⚡ Spark Attention (เร่งความเร็ว L4)</div>
+                        <div className="text-[10px] text-gray-400 leading-relaxed">
+                          ลดเวลาเจนโหมด Natural 24 Steps &amp; R2V Motion Mimic โดยคง Text+Audio ไว้ 100%
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={enableSparkAttention}
+                        onChange={(e) => setEnableSparkAttention(e.target.checked)}
+                        className="mt-0.5 accent-cyan-400"
+                      />
+                    </label>
+                    {enableSparkAttention && (
+                      <div className="flex items-center justify-between pt-1 border-t border-studio-800/70 text-[11px]">
+                        <span className="text-gray-400">ความละเอียด Attention (Keep %):</span>
+                        <div className="flex gap-1">
+                          {[15, 20, 30].map((pct) => (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => setSparkKeepPercent(pct)}
+                              className={`px-2 py-0.5 rounded border text-[11px] font-semibold ${
+                                sparkKeepPercent === pct
+                                  ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
+                                  : 'bg-studio-950 border-studio-800 text-gray-400'
+                              }`}
+                            >
+                              {pct}%
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {totalDuration >= 10 && generationStyle === 'single_pass_take' && (
+                    <label className="p-2.5 rounded-xl bg-studio-900/90 border border-studio-800 flex items-start justify-between gap-2 cursor-pointer">
+                      <div>
+                        <div className="text-xs font-semibold text-white">🎞️ Sequential Context Windows (v0.49)</div>
+                        <div className="text-[10px] text-gray-400 leading-relaxed">
+                          แบ่งหน้าต่างซ้อนภาพต่อเนื่อง 124 เฟรม กัน L4 24GB OOM และลดภาพซ้อนรอยต่อ ({totalDuration >= 15 ? 'เปิดอัตโนมัติสำหรับ ≥15 วิ' : 'แนะนำถ้าใช้ความละเอียด 720p'})
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={enableContextWindows || totalDuration >= 15}
+                        disabled={totalDuration >= 15}
+                        onChange={(e) => setEnableContextWindows(e.target.checked)}
+                        className="mt-0.5 accent-emerald-400"
+                      />
+                    </label>
+                  )}
+                </div>
               </div>
             )}
 
@@ -2528,36 +2608,48 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 <div className="flex justify-between">
                   <span className="text-gray-400">ความยาว & โหมด:</span>
                   <span className="font-bold text-emerald-300">
-                    {totalDuration <= 5
-                      ? '5 วินาที (124 เฟรม)'
-                      : generationStyle === 'single_pass_take'
-                      ? `${singlePassDuration}s คลิปเดียวต่อเนื่อง (${singlePassDuration === 15 ? '362' : '243'} เฟรม)`
-                      : `${totalDuration}s (ต่อเฟรมสุดท้าย ${Math.floor(totalDuration / 5)} ช็อต → รวมอัตโนมัติ)`}
-                  </span>
-                </div>
-              )}
-              <div className="flex justify-between">
-                <span className="text-gray-400">เวลาเรนเดอร์บน {activeGpuLabel}:</span>
-                <span className="text-emerald-400 font-semibold">
-                  {isUsingQwenImage
-                    ? turboLoraStrength > 0
+                      {totalDuration <= 5
+                        ? '5 วินาที (124 เฟรม)'
+                        : generationStyle === 'single_pass_take'
+                        ? `${singlePassDuration}s คลิปเดียวต่อเนื่อง (${
+                            singlePassDuration >= 30
+                              ? '719'
+                              : singlePassDuration >= 20
+                              ? '481'
+                              : singlePassDuration >= 15
+                              ? '362'
+                              : '243'
+                          } เฟรม)`
+                        : `${totalDuration}s (ต่อเฟรมสุดท้าย ${Math.floor(totalDuration / 5)} ช็อต → รวมอัตโนมัติ)`}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-gray-400">เวลาเรนเดอร์บน {activeGpuLabel}:</span>
+                  <span className="text-emerald-400 font-semibold">
+                    {isUsingQwenImage
+                      ? turboLoraStrength > 0
+                        ? imageBatchCount > 1
+                          ? `~${6 * imageBatchCount}–${8 * imageBatchCount} วินาที (${imageBatchCount} รูป)`
+                          : '~6 – 8 วินาที / ภาพ'
+                        : imageBatchCount > 1
+                        ? `~${((30 * imageBatchCount) / 60).toFixed(1)}–${((45 * imageBatchCount) / 60).toFixed(1)} นาที (${imageBatchCount} รูป)`
+                        : '~30 – 45 วินาที / ภาพ (CFG 5.0)'
+                      : isImageTask
                       ? imageBatchCount > 1
-                        ? `~${6 * imageBatchCount}–${8 * imageBatchCount} วินาที (${imageBatchCount} รูป)`
-                        : '~6 – 8 วินาที / ภาพ'
-                      : imageBatchCount > 1
-                      ? `~${((30 * imageBatchCount) / 60).toFixed(1)}–${((45 * imageBatchCount) / 60).toFixed(1)} นาที (${imageBatchCount} รูป)`
-                      : '~30 – 45 วินาที / ภาพ (CFG 5.0)'
-                    : isImageTask
-                    ? imageBatchCount > 1
-                      ? `~${5 * imageBatchCount}–${8 * imageBatchCount} วินาที (${imageBatchCount} รูป)`
-                      : '~5 – 8 วินาที / ภาพ'
-                    : totalDuration <= 5
-                    ? '~45 – 60 วินาที / คลิป'
-                    : generationStyle === 'single_pass_take'
-                    ? singlePassDuration === 15
-                      ? '~2.5 – 3.5 นาที (1 คลิป 15s)'
-                      : '~1.5 – 2.2 นาที (1 คลิป 10s)'
-                    : `~${Math.floor(totalDuration / 5)} – ${Math.ceil((totalDuration / 5) * 1.2)} นาที (${Math.floor(totalDuration / 5)} ช็อต + รวมคลิป)`}
+                        ? `~${5 * imageBatchCount}–${8 * imageBatchCount} วินาที (${imageBatchCount} รูป)`
+                        : '~5 – 8 วินาที / ภาพ'
+                      : totalDuration <= 5
+                      ? '~1 – 1.5 นาที / คลิป'
+                      : generationStyle === 'single_pass_take'
+                      ? singlePassDuration >= 30
+                        ? '~6 – 9 นาที (Context Windows 30s)'
+                        : singlePassDuration >= 20
+                        ? '~4 – 6 นาที (Context Windows 20s)'
+                        : singlePassDuration >= 15
+                        ? '~3 – 4.5 นาที (1 คลิป 15s)'
+                        : '~2 – 3 นาที (1 คลิป 10s)'
+                      : `~${Math.floor(totalDuration / 5)} – ${Math.ceil((totalDuration / 5) * 1.4)} นาที (${Math.floor(totalDuration / 5)} ช็อต + รวมคลิป)`}
                 </span>
               </div>
             </div>
@@ -2612,7 +2704,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                   {!isConnected
                     ? isImageTask && imageBatchCount > 1
                       ? `💾 เก็บเข้าคิวรอเรนเดอร์ (+${imageBatchCount} รูป)`
-                      : '💾 เก็บเข้าคิวรอเรนเดอร์ A100 (บันทึกถาวรข้ามเครื่อง)'
+                      : '💾 เก็บเข้าคิวรอเรนเดอร์ L4 (บันทึกถาวรข้ามเครื่อง)'
                     : isImageTask && imageBatchCount > 1
                     ? `เก็บเข้าคิว Batch (+${imageBatchCount} รูป)`
                     : 'เก็บเข้าคิว Batch (เตรียมไว้รันพร้อมกัน)'}

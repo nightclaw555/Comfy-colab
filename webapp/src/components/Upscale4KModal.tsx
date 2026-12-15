@@ -45,7 +45,7 @@ const ENGINE_CHOICES: EngineChoice[] = [
     title: 'RelayVSR 2× (MiniMax-H3 Tuned)',
     subtitle: 'จูนมาสำหรับ MiniMax-H3 โดยเฉพาะ คมชัด นิ่งข้ามเฟรม',
     resolutionHint: '1280×704 → 2560×1408 (2.5K)',
-    speedHint: '~20–35 วิ (A100)',
+    speedHint: '~30–50 วิ (L4)',
     badge: 'เร็วสุด · แนะนำสำหรับ H3',
     icon: <Zap className="w-4 h-4 text-amber-400" />,
   },
@@ -54,7 +54,7 @@ const ENGINE_CHOICES: EngineChoice[] = [
     title: 'RelayVSR 4× (True 4K UHD)',
     subtitle: 'ขยาย 4 เท่าในขั้นตอนเดียว 1-Step รักษาเสียงและ FPS เดิม',
     resolutionHint: '960×544 → 3840×2176 / 576×1024 → 2304×4096',
-    speedHint: '~35–60 วิ (A100)',
+    speedHint: '~50–90 วิ (L4)',
     badge: '4K เร็วมาก',
     icon: <Rocket className="w-4 h-4 text-cyan-400" />,
   },
@@ -63,7 +63,7 @@ const ENGINE_CHOICES: EngineChoice[] = [
     title: 'SeedVR2 7B Sharp 2×',
     subtitle: 'Diffusion Restoration สร้างรูขุมขน เส้นผม เนื้อผิวสมจริง',
     resolutionHint: '1280×704 → 2560×1408 (2.5K)',
-    speedHint: '~1–2 นาที (A100)',
+    speedHint: '~1.5–3 นาที (L4)',
     badge: 'ผิวสมจริงระดับ Studio',
     icon: <Gem className="w-4 h-4 text-purple-400" />,
   },
@@ -72,7 +72,7 @@ const ENGINE_CHOICES: EngineChoice[] = [
     title: 'SeedVR2 7B Sharp 3× (4K Master)',
     subtitle: 'คุณภาพสูงสุดระดับภาพยนตร์ (Auto Temporal Chunk + LAB Color)',
     resolutionHint: '1280×704 → 3840×2112 (4K UHD)',
-    speedHint: '~2–4 นาที (A100)',
+    speedHint: '~3–5 นาที (L4)',
     badge: 'คุณภาพสูงสุด',
     icon: <Crown className="w-4 h-4 text-amber-300" />,
   },
@@ -213,7 +213,7 @@ export const Upscale4KModal: React.FC<Upscale4KModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-white">
-                ✨ Studio 4K Video Upscaler (Colab A100 / L4)
+                ✨ Studio 4K Video Upscaler (Colab L4 24GB)
               </h3>
               <p className="text-xs text-gray-400">
                 ขยายคลิปที่คัดผ่านแล้วขึ้น 2.5K / 4K คมกริบระดับ Studio พร้อมคงเสียงและ FPS เดิมครบ

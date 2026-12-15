@@ -9,7 +9,8 @@
   "2": {
     "inputs": {
       "clip_name": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
-      "type": "minimax"
+      "type": "minimax",
+      "device": "default"
     },
     "class_type": "CLIPLoader"
   },
@@ -28,13 +29,14 @@
   "5": {
     "inputs": {
       "lora_name": "minimax_h3_turbo_v4_step600_ema.safetensors",
-      "strength_model": 1.0,
+      "strength": 1.0,
+      "low_vram": false,
       "model": [
         "1",
         0
       ]
     },
-    "class_type": "LoraLoaderModelOnly"
+    "class_type": "MiniMaxH3TurboLoRA"
   },
   "6": {
     "inputs": {
@@ -52,7 +54,7 @@
         "3",
         0
       ],
-      "prompt": "Smooth character movement, realistic physics, lifelike blinking and smiling, natural camera motion, studio lighting.",
+      "prompt": "Smooth character movement, realistic physics, lifelike blinking and smiling, natural camera motion, studio lighting.\n\nAudio: subtle natural ambient sound, gentle cinematic background atmosphere, clean high fidelity stereo",
       "width": 576,
       "height": 1024,
       "length": 124,
@@ -65,32 +67,57 @@
   },
   "8": {
     "inputs": {
-      "text": "distortions, limbs morphing, flickering, unrealistic motion, low quality, artifacts",
-      "clip": [
-        "2",
-        0
-      ]
-    },
-    "class_type": "CLIPTextEncode"
-  },
-  "10": {
-    "inputs": {
-      "seed": 98312048,
-      "steps": 8,
-      "cfg": 2.0,
-      "sampler_name": "euler",
-      "scheduler": "simple",
-      "denoise": 1.0,
       "model": [
         "5",
         0
       ],
-      "positive": [
+      "conditioning": [
         "7",
         0
+      ]
+    },
+    "class_type": "BasicGuider"
+  },
+  "9": {
+    "inputs": {
+      "sampler_name": "euler"
+    },
+    "class_type": "KSamplerSelect"
+  },
+  "10": {
+    "inputs": {
+      "noise_seed": 98312048
+    },
+    "class_type": "RandomNoise"
+  },
+  "11": {
+    "inputs": {
+      "scheduler": "simple",
+      "steps": 8,
+      "denoise": 1.0,
+      "model": [
+        "5",
+        0
+      ]
+    },
+    "class_type": "BasicScheduler"
+  },
+  "12": {
+    "inputs": {
+      "noise": [
+        "10",
+        0
       ],
-      "negative": [
+      "guider": [
         "8",
+        0
+      ],
+      "sampler": [
+        "9",
+        0
+      ],
+      "sigmas": [
+        "11",
         0
       ],
       "latent_image": [
@@ -98,12 +125,12 @@
         1
       ]
     },
-    "class_type": "KSampler"
+    "class_type": "SamplerCustomAdvanced"
   },
-  "11": {
+  "13": {
     "inputs": {
       "samples": [
-        "10",
+        "12",
         0
       ],
       "vae": [
@@ -113,10 +140,10 @@
     },
     "class_type": "VAEDecode"
   },
-  "12": {
+  "14": {
     "inputs": {
       "samples": [
-        "10",
+        "12",
         0
       ],
       "vae": [
@@ -126,23 +153,31 @@
     },
     "class_type": "VAEDecodeAudio"
   },
-  "13": {
+  "15": {
     "inputs": {
-      "frame_rate": 24.0,
-      "loop_count": 0,
-      "filename_prefix": "MiniMax_I2V_Studio",
-      "format": "video/h264-mp4",
-      "pingpong": false,
-      "save_output": true,
+      "fps": 24,
+      "audio_fps": 8,
       "images": [
-        "11",
+        "13",
         0
       ],
       "audio": [
-        "12",
+        "14",
         0
       ]
     },
-    "class_type": "VHS_VideoCombine"
+    "class_type": "CreateVideo"
+  },
+  "16": {
+    "inputs": {
+      "filename_prefix": "video/MiniMax_I2V_Studio",
+      "format": "auto",
+      "codec": "auto",
+      "video": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "SaveVideo"
   }
 }
