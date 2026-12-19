@@ -35,6 +35,7 @@ import {
 import {
   ConnectionConfig,
   LlmProviderMode,
+  LocalHubModelInfo,
   MangaSubStyle,
   NovelAspectRatio,
   NovelBible,
@@ -183,27 +184,29 @@ function stripConflictingCameraPhrases(
   if (kind === 'shot_type') {
     if (isThai) {
       cleaned = cleaned.replace(
-        /(?:ภาพระยะใกล้\s*(?:\([^)]*\))?[^,。\n]*|ภาพซูมใกล้มาก[^,。\n]*|ภาพโคลสอัพ[^,。\n]*|ภาพระยะกลาง[^,。\n]*|ภาพมุมกว้าง[^,。\n]*|มุมกล้องมองข้ามไหล่[^,。\n]*|ช็อตมุมกว้าง[^,。\n]*|ช็อตระยะใกล้[^,。\n]*|ช็อตครึ่งตัว[^,。\n]*),?\s*/gi,
+        /(?:ภาพระยะใกล้\s*(?:\([^)]*\))?[^,。\n]*|ภาพซูมใกล้มาก[^,。\n]*|ภาพโคลสอัพ[^,。\n]*|ภาพโคลสอัป[^,。\n]*|ภาพระยะกลาง[^,。\n]*|ภาพมุมกว้าง[^,。\n]*|ภาพเต็มตัว[^,。\n]*|ภาพครึ่งตัว[^,。\n]*|มุมกล้องมองข้ามไหล่[^,。\n]*|ช็อตมุมกว้าง[^,。\n]*|ช็อตระยะใกล้[^,。\n]*|ช็อตครึ่งตัว[^,。\n]*|ช็อตเต็มตัว[^,。\n]*),?\s*/gi,
         ''
       );
     } else {
       cleaned = cleaned.replace(
-        /\b(?:(?:intimate|tight|dramatic|cinematic|candid)\s+)?(?:extreme\s+close[\s-]?up(?:\s*\(ecu\))?|medium\s+close[\s-]?up|close[\s-]?up|macro\s+(?:body\s+)?detail|wide\s+establishing|establishing|wide|medium\s+wide|medium|full[\s-]?body|full|two|over[\s-]?the[\s-]?shoulder(?:\s+perspective)?)\s+(?:shot|framing|frame|view|crop)(?:\s+(?:of|framing|showing|focusing(?:\s+tightly)?\s+on))?\s*(?:,)?\s*/gi,
-        (match) => (/\bof\s*$/i.test(match) ? '' : '')
+        /\b(?:(?:intimate|tight|dramatic|cinematic|candid|wide|expansive|tightly\s+cropped)\s+)?(?:extreme\s+close[\s-]?up(?:\s*\(ecu\))?|medium\s+close[\s-]?up|close[\s-]?up|macro\s+(?:body\s+)?detail|wide\s+establishing|establishing|wide|medium\s+wide|medium|full[\s-]?body|full[\s-]?length|waist[\s-]?up|chest[\s-]?up|head[\s-]?to[\s-]?toe|full|two|over[\s-]?the[\s-]?shoulder(?:\s+perspective)?)\s+(?:shot|framing|frame|view|crop)(?:\s+(?:of|framing|showing|focusing(?:\s+tightly)?\s+on))?\s*(?:,)?\s*/gi,
+        ''
       );
       cleaned = cleaned.replace(/\b(?:shallow|razor-thin)\s+depth\s+of\s+field\s*,?\s*/gi, '');
+      cleaned = cleaned.replace(/\b(?:framed\s+from\s+(?:the\s+)?(?:waist|chest|shoulders|knees|head)[\s-]+(?:up|to\s+toe)|tightly\s+cropped\s+on\s+[^,.\n]+)\s*,?\s*/gi, '');
     }
   } else {
     if (isThai) {
       cleaned = cleaned.replace(
-        /(?:มุมมองมด[^,。\n]*|มุมมองนก[^,。\n]*|มุมกล้องเสย[^,。\n]*|มุมกล้องมุมสูง[^,。\n]*|มุมกล้องระดับสายตา[^,。\n]*|มุมต่ำ[^,。\n]*|มุมสูง[^,。\n]*),?\s*/gi,
+        /(?:มุมมองมด[^,。\n]*|มุมมองนก[^,。\n]*|มุมกล้องเสย[^,。\n]*|มุมกล้องมุมสูง[^,。\n]*|มุมกล้องระดับสายตา[^,。\n]*|มุมต่ำ[^,。\n]*|มุมสูง[^,。\n]*|มุมกด[^,。\n]*|มุมเสย[^,。\n]*|มุมด้านข้าง[^,。\n]*|มุมเฉียง[^,。\n]*|มุมด้านหลัง[^,。\n]*),?\s*/gi,
         ''
       );
     } else {
       cleaned = cleaned.replace(
-        /\b(?:(?:dramatic|steep|sharp|extreme|natural|cinema)\s+)?(?:low[\s-]?angle(?:\s+worm['’]?s?[\s-]?eye(?:\s+view)?)?|worm['’]?s?[\s-]?eye(?:\s+view)?|high[\s-]?angle(?:\s+bird['’]?s?[\s-]?eye(?:\s+view)?)?|bird['’]?s?[\s-]?eye(?:\s+view)?|top[\s-]?down(?:\s+overhead)?|overhead|eye[\s-]?level|dutch\s+angle|tilted\s+camera)(?:\s+(?:cinema\s+)?(?:camera\s+)?(?:angle|perspective|view))?(?:\s+looking\s+(?:sharply\s+)?(?:upward|downward|up|down)(?:\s+from\s+(?:near\s+ground\s+level|above|below))?)?\s*,?\s*/gi,
+        /\b(?:(?:dramatic|steep|sharp|extreme|natural|cinema|candid)\s+)?(?:low[\s-]?angle(?:\s+worm['’]?s?[\s-]?eye(?:\s+view)?)?|worm['’]?s?[\s-]?eye(?:\s+view)?|high[\s-]?angle(?:\s+bird['’]?s?[\s-]?eye(?:\s+view)?)?|bird['’]?s?[\s-]?eye(?:\s+view)?|top[\s-]?down(?:\s+overhead)?|overhead|eye[\s-]?level|dutch\s+angle|tilted\s+camera|three[\s-]?quarter\s+(?:side\s+|rear\s+)?(?:angle|view)|side[\s-]?profile(?:\s+angle|\s+view)?|rear[\s-]?view(?:\s+angle)?|front[\s-]?view(?:\s+angle)?)(?:\s+(?:cinema\s+)?(?:camera\s+)?(?:angle|perspective|view|shot))?(?:\s+looking\s+(?:sharply\s+|steeply\s+)?(?:upward|downward|up|down)(?:\s+(?:toward\s+[^,.\n]+|from\s+(?:near\s+ground\s+level|above|below|high\s+above)))?)?\s*,?\s*/gi,
         ''
       );
+      cleaned = cleaned.replace(/\b(?:camera\s+(?:mounted|positioned|placed)\s+[^,.\n]+|dramatic\s+(?:downward|upward)\s+foreshortening|shot\s+from\s+(?:above|below|behind|high\s+above|ground\s+level))\s*,?\s*/gi, '');
     }
   }
 
@@ -278,6 +281,49 @@ const MANGA_SUB_STYLES: Array<{ id: MangaSubStyle; label: string }> = [
   { id: 'dark_fantasy_comic', label: 'Dark Fantasy' },
 ];
 
+const FALLBACK_LOCAL_MODELS: LocalHubModelInfo[] = [
+  {
+    name: 'qwen-image-2.1-step90000-INT8-ConvRot-comfy.safetensors',
+    display_name: 'Qwen 2.1 ChatR Labs Omni [Uncensored + Turbo 8-Step]',
+    category: 'qwen',
+    family_label: 'Qwen-Image-2.1',
+    companion_summary: 'Qwen3-VL 8B Heretic + Qwen 2.1 VAE',
+    supports_multi_ref: true,
+    default_steps: 8,
+    default_cfg: 1,
+  },
+  {
+    name: 'rayQwen21_turboV13Int8convrot.safetensors',
+    display_name: 'RayQwen 2.1 Turbo V1.3 [Heretic NSFW]',
+    category: 'qwen',
+    family_label: 'Qwen-Image-2.1',
+    companion_summary: 'Qwen3-VL 8B Heretic + Qwen 2.1 VAE',
+    supports_multi_ref: true,
+    default_steps: 8,
+    default_cfg: 1,
+  },
+  {
+    name: 'moodyDesireMix_v31_fp8.safetensors',
+    display_name: 'MoodyDesireMix v3.1 FP8 [FLUX.2 Klein 9B]',
+    category: 'klein',
+    family_label: 'FLUX.2 Klein 9B',
+    companion_summary: 'Qwen3 8B + FLUX.2 VAE',
+    supports_multi_ref: false,
+    default_steps: 8,
+    default_cfg: 2,
+  },
+  {
+    name: 'flux3Klein_klein_pruned_int8.safetensors',
+    display_name: 'FLUX.3 Klein (Pruned INT8)',
+    category: 'flux3',
+    family_label: 'FLUX.3 Klein',
+    companion_summary: 'Qwen3-VL 4B + FLUX.2 VAE',
+    supports_multi_ref: false,
+    default_steps: 8,
+    default_cfg: 1,
+  },
+];
+
 export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   connection,
   preferredSlug,
@@ -303,6 +349,15 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [uploadIntensity, setUploadIntensity] = useState<PromptIntensity>('sfw');
   const [uploadAspect, setUploadAspect] = useState<NovelAspectRatio>('16:9');
   const [uploadEngine, setUploadEngine] = useState<NovelImageEngine>('auto');
+  const [localModels, setLocalModels] = useState<LocalHubModelInfo[]>([]);
+  const [localHubOnline, setLocalHubOnline] = useState<boolean>(false);
+  const [defaultLocalModel, setDefaultLocalModel] = useState<string>(
+    'qwen-image-2.1-step90000-INT8-ConvRot-comfy.safetensors'
+  );
+  const [uploadLocalModel, setUploadLocalModel] = useState<string>(
+    'qwen-image-2.1-step90000-INT8-ConvRot-comfy.safetensors'
+  );
+  const uploadLocalModelTouchedRef = useRef(false);
   const [isUploading, setIsUploading] = useState(false);
   const [forceAnalyze, setForceAnalyze] = useState(false);
 
@@ -445,10 +500,31 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   }, []);
 
+  const loadLocalModels = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/novel/local-models?_t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      setLocalHubOnline(Boolean(data.online));
+      if (Array.isArray(data.models)) {
+        setLocalModels(data.models);
+      }
+      if (data.default_model) {
+        setDefaultLocalModel(String(data.default_model));
+        if (!uploadLocalModelTouchedRef.current) {
+          setUploadLocalModel(String(data.default_model));
+        }
+      }
+    } catch {
+      setLocalHubOnline(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadProjects();
     loadPersonas();
     loadCinemaStyles();
+    loadLocalModels();
     // Re-attach to any still-running background job (e.g. after tab switch or page reload)
     (async () => {
       try {
@@ -670,6 +746,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       fd.append('intensity', uploadIntensity);
       fd.append('aspectRatio', uploadAspect);
       fd.append('imageEngine', uploadEngine);
+      if (uploadLocalModel) fd.append('localModel', uploadLocalModel);
 
       const res = await fetch('/api/novel/upload', { method: 'POST', body: fd });
       const data = await res.json();
@@ -733,6 +810,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       intensity: currentProject.project.intensity,
       aspectRatio: currentProject.project.aspect_ratio,
       imageEngine: currentProject.project.image_engine,
+      localModel: currentProject.project.local_model || defaultLocalModel,
       ...extra,
     };
 
@@ -783,7 +861,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const handleSavePersona = async (createNew = false) => {
     if (!personaDraft) return;
     const targetName = createNew
-      ? window.prompt('ตั้งชื่อ Preset คาแร็กเตอร์ Qwen4 ใหม่ (เช่น นิยายจีนกำลังภายใน / สืบสวนเข้มข้น):', `${personaDraft.name} (Copy)`)
+      ? window.prompt('ตั้งชื่อ Preset คาแร็กเตอร์ AI ใหม่ (เช่น นิยายจีนกำลังภายใน / สืบสวนเข้มข้น):', `${personaDraft.name} (Copy)`)
       : personaDraft.name;
     if (createNew && (!targetName || !targetName.trim())) return;
 
@@ -1411,7 +1489,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             <span>AI Novel Storyboard Studio (PDF/MD → Character Bible → Storyboard → Video-Ready)</span>
           </h2>
           <p className="text-xs text-gray-400 mt-0.5">
-            Phase 0 หั่นนิยาย (0 เครดิต) → Phase 1 Qwen4 สร้าง Bible &amp; Storyboard → Phase 2 เจนภาพล็อกหน้าตัวละครหลายมุม (พร้อมส่งต่อวิดีโอยาว)
+            Phase 0 หั่นนิยาย (0 เครดิต) → Phase 1 AI สร้าง Bible &amp; Storyboard → Phase 2 เจนภาพล็อกหน้าตัวละครหลายมุม (พร้อมส่งต่อวิดีโอยาว)
           </p>
         </div>
 
@@ -1471,20 +1549,30 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
             }`}
           >
-            🧠 Qwen4 / LLM: {connection.isLlmConnected ? 'Online' : 'Offline (เช็ก Settings)'}
+            🧠 AI / LLM: {connection.isLlmConnected ? 'Online' : 'Offline (เช็ก Settings)'}
           </span>
           <span
             className={`px-2.5 py-1 rounded-lg border font-medium ${
               connection.isConnected
                 ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-300'
+                : localHubOnline
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
                 : 'bg-studio-900 border-studio-700 text-gray-400'
             }`}
           >
-            🎨 ComfyUI GPU: {connection.isConnected ? connection.gpuStats?.name || 'Online' : 'Offline / ใช้ Local FLUX'}
+            🎨 ComfyUI GPU:{' '}
+            {connection.isConnected
+              ? connection.gpuStats?.name || 'Online'
+              : localHubOnline
+              ? 'Local PC Ready (Qwen2.1 / FLUX)'
+              : 'Offline'}
           </span>
           <button
             type="button"
-            onClick={onRefreshConnection}
+            onClick={() => {
+              onRefreshConnection();
+              loadLocalModels();
+            }}
             className="text-[11px] text-cyan-400 hover:text-cyan-300 underline"
           >
             เช็กการเชื่อมต่อใหม่
@@ -1665,10 +1753,34 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                     <option value="auto">⚡ Auto (สมจริง→MiniMax / มังงะ→Qwen2.1)</option>
                     <option value="minimax_h3">💎 MiniMax-H3-Image (Colab)</option>
                     <option value="qwen21">🎨 Qwen-Image 2.1 (Colab)</option>
-                    <option value="local_flux">💻 Local FLUX Hub (PC ฟรี)</option>
+                    <option value="local_flux">💻 Local PC (เลือกโมเดลได้)</option>
                   </select>
                 </div>
               </div>
+
+              {(uploadEngine === 'local_flux' || uploadEngine === 'auto') && (
+                <div>
+                  <label className="block text-[11px] text-gray-400 mb-1">
+                    โมเดล Local PC {localHubOnline ? '🟢' : '(Offline Fallback)'}
+                  </label>
+                  <select
+                    value={uploadLocalModel}
+                    onChange={(e) => {
+                      uploadLocalModelTouchedRef.current = true;
+                      setUploadLocalModel(e.target.value);
+                    }}
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  >
+                    {(localModels.length > 0 ? localModels : FALLBACK_LOCAL_MODELS).map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.supports_multi_ref ? '✨ ' : ''}
+                        {m.display_name}
+                        {m.supports_multi_ref ? ' [Multi-Ref]' : ' [Text-Only]'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               {uploadStyle === 'manga' && (
                 <div>
@@ -1771,9 +1883,39 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 <option value="auto">⚡ Auto</option>
                 <option value="minimax_h3">💎 MiniMax-H3</option>
                 <option value="qwen21">🎨 Qwen-Image 2.1</option>
-                <option value="local_flux">💻 Local FLUX</option>
+                <option value="local_flux">💻 Local PC (เลือกโมเดลได้)</option>
               </select>
             </div>
+
+            {(currentProject.project.image_engine === 'local_flux' ||
+              currentProject.project.image_engine === 'auto') && (() => {
+              const modelOptions = localModels.length > 0 ? localModels : FALLBACK_LOCAL_MODELS;
+              const activeLocalModel = currentProject.project.local_model || defaultLocalModel;
+              const hasActiveOption = modelOptions.some((m) => m.name === activeLocalModel);
+              return (
+                <div>
+                  <label className="block text-[10px] text-gray-400 mb-1">
+                    โมเดล Local PC {localHubOnline ? '🟢' : '(Offline)'}
+                  </label>
+                  <select
+                    value={activeLocalModel}
+                    onChange={(e) => handlePatchProject({ local_model: e.target.value })}
+                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2 py-1.5 text-xs text-white"
+                  >
+                    {!hasActiveOption && activeLocalModel && (
+                      <option value={activeLocalModel}>{activeLocalModel}</option>
+                    )}
+                    {modelOptions.map((m) => (
+                      <option key={m.name} value={m.name}>
+                        {m.supports_multi_ref ? '✨ ' : ''}
+                        {m.display_name}
+                        {m.supports_multi_ref ? ' [Multi-Ref]' : ' [Text-Only]'}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              );
+            })()}
 
             <div>
               <label className="block text-[10px] text-gray-400 mb-1">สัดส่วนภาพ</label>
@@ -1816,7 +1958,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
               <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
                 <span className="text-[11px] font-bold text-fuchsia-300 flex items-center space-x-1.5 shrink-0">
                   <Sliders className="w-3.5 h-3.5" />
-                  <span>คาแร็กเตอร์ Qwen4:</span>
+                  <span>คาแร็กเตอร์ AI:</span>
                 </span>
                 <select
                   value={activePersonaId}
@@ -1912,7 +2054,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
                 <div>
                   <label className="block text-[10px] text-gray-400 mb-1">
-                    คำสั่งคาแร็กเตอร์และกฎเหล็กของ Qwen4 (System Persona Prompt — ส่งให้ Qwen4 ทุกครั้งที่วิเคราะห์นิยาย &amp; แตก Storyboard)
+                    คำสั่งคาแร็กเตอร์และกฎเหล็กของ AI (System Persona Prompt — ส่งให้ AI ทุกครั้งที่วิเคราะห์นิยาย &amp; แตก Storyboard)
                   </label>
                   <textarea
                     rows={6}
@@ -2115,7 +2257,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
                 <div>
                   <label className="block text-[10px] text-gray-400 mb-1">
-                    คำสั่งไวยากรณ์ภาพยนตร์ (Shot Grammar Prompt — ส่งให้ Qwen4 ตอนแตก Storyboard &amp; Re-Prompt)
+                    คำสั่งไวยากรณ์ภาพยนตร์ (Shot Grammar Prompt — ส่งให้ AI ตอนแตก Storyboard &amp; Re-Prompt)
                   </label>
                   <textarea
                     rows={5}
@@ -2201,7 +2343,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 title: 'Phase 1: Character & Location Bible',
                 sub: draftBible
                   ? `${characters.length} ตัวละคร • ${Object.keys(currentProject.files.refs).length} รูป Ref`
-                  : 'รอ Qwen4 วิเคราะห์',
+                  : 'รอ AI วิเคราะห์',
                 done: Boolean(draftBible && characters.length > 0),
               },
               {
@@ -2244,7 +2386,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                   <p className="text-xs text-gray-400 mt-0.5">
                     ความยาวรวม {(currentProject.parsedSummary?.total_chars || 0).toLocaleString()} ตัวอักษร •{' '}
                     {currentProject.parsedSummary?.total_chapters || 0} บท •{' '}
-                    {currentProject.parsedSummary?.total_chunks || 0} Chunks (แบ่งพอดี Context Qwen4)
+                    {currentProject.parsedSummary?.total_chunks || 0} Chunks (แบ่งพอดี Context AI)
                   </p>
                 </div>
 
@@ -2266,7 +2408,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                     className="px-4 py-2 rounded-xl bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-2"
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>🧠 ให้ Qwen4 วิเคราะห์นิยาย &amp; สร้าง Character Bible</span>
+                    <span>🧠 ให้ AI วิเคราะห์นิยาย &amp; สร้าง Character Bible</span>
                   </button>
                 </div>
               </div>
@@ -2307,7 +2449,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 <div className="bg-studio-950 border border-studio-800 rounded-xl p-8 text-center space-y-3">
                   <Users className="w-8 h-8 text-fuchsia-400 mx-auto" />
                   <p className="text-sm font-semibold text-white">ยังไม่มี Character Bible</p>
-                  <p className="text-xs text-gray-400">กดปุ่มด้านล่างเพื่อให้ Qwen4 อ่านนิยายและสร้าง Character &amp; Location Bible</p>
+                  <p className="text-xs text-gray-400">กดปุ่มด้านล่างเพื่อให้ AI อ่านนิยายและสร้าง Character &amp; Location Bible</p>
                   <button
                     type="button"
                     onClick={() => startNovelJob('analyze')}
@@ -2315,7 +2457,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                     className="px-4 py-2 rounded-xl bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold inline-flex items-center space-x-2"
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>เริ่มให้ Qwen4 วิเคราะห์นิยาย</span>
+                    <span>เริ่มให้ AI วิเคราะห์นิยาย</span>
                   </button>
                 </div>
               ) : (
@@ -2547,7 +2689,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                     onClick={() => startNovelJob('vision-sync', { charId: char.id })}
                                     disabled={activeJob?.status === 'running'}
                                     className="px-2.5 py-1 rounded-lg bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/40 text-amber-200 text-[11px] font-semibold flex items-center space-x-1"
-                                    title="ให้ Qwen4 Vision สแกนรูปนี้เพื่ออัปเดต Visual Anchor ให้ตรงเป๊ะ"
+                                    title="ให้ AI Vision สแกนรูปนี้เพื่ออัปเดต Visual Anchor ให้ตรงเป๊ะ"
                                   >
                                     <Eye className="w-3 h-3" />
                                     <span>Vision ล็อกหน้า</span>
@@ -2684,7 +2826,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="text-xs font-bold text-fuchsia-300 flex items-center space-x-1.5">
                       <Sparkles className="w-4 h-4" />
-                      <span>1. ให้ Qwen4 แตกนิยายเป็น Storyboard</span>
+                      <span>1. ให้ AI แตกนิยายเป็น Storyboard</span>
                     </div>
                     {activeCinemaStyle && (
                       <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[10px] text-amber-200">
@@ -2763,14 +2905,17 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                       onChange={(e) => setMaxPanelsInput(e.target.value)}
                       className="w-24 bg-studio-900 border border-studio-700 rounded-lg px-2 py-1.5 text-white text-xs"
                     />
-                    <label className="flex items-center space-x-1 text-[11px] text-gray-300 cursor-pointer">
+                    <label
+                      className="flex items-center space-x-1 text-[11px] text-gray-300 cursor-pointer"
+                      title="โหมดฉลาด: แนบภาพฉากเฉพาะมุม Eye-level/Wide/Medium และจะตัดออกอัตโนมัติเมื่อสั่งมุมกล้องอื่น (Low/High/Dutch/OTS/Side/Rear/Reverse/Close-up/มุมไทย) เพื่อไม่ให้ฉากหลังล็อกมุมกล้อง"
+                    >
                       <input
                         type="checkbox"
                         checked={useLocationRef}
                         onChange={(e) => setUseLocationRef(e.target.checked)}
                         className="accent-indigo-500"
                       />
-                      <span>แนบ Location Ref #3</span>
+                      <span>แนบ Location Ref (อัตโนมัติตามมุมกล้อง)</span>
                     </label>
                     <label className="flex items-center space-x-1 text-[11px] text-gray-300 cursor-pointer">
                       <input
@@ -2800,7 +2945,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                         })
                       }
                       disabled={activeJob?.status === 'running' || shots.length === 0}
-                      title="ให้ Qwen4 Vision สแกนตรวจหาหัว/แขนขาเกิน, โครงสร้างรถ/มือถือผิดฟิสิกส์ หรือไม่ตรงเนื้อเรื่อง"
+                      title="ให้ AI Vision สแกนตรวจหาหัว/แขนขาเกิน, โครงสร้างรถ/มือถือผิดฟิสิกส์ หรือไม่ตรงเนื้อเรื่อง"
                       className="px-2.5 py-1.5 rounded-lg bg-emerald-700/80 hover:bg-emerald-600 disabled:opacity-50 text-white text-xs font-semibold flex items-center space-x-1"
                     >
                       <Eye className="w-3.5 h-3.5" />
@@ -2846,7 +2991,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
               {/* Storyboard Grid */}
               {filteredShots.length === 0 ? (
                 <div className="bg-studio-950 border border-studio-800 rounded-xl p-8 text-center text-xs text-gray-400">
-                  ยังไม่มีช็อต Storyboard ในบทนี้ กดปุ่ม <strong className="text-fuchsia-300">&quot;แตก Storyboard&quot;</strong> ด้านบนเพื่อให้ Qwen4 สร้างเลยครับ
+                  ยังไม่มีช็อต Storyboard ในบทนี้ กดปุ่ม <strong className="text-fuchsia-300">&quot;แตก Storyboard&quot;</strong> ด้านบนเพื่อให้ AI สร้างเลยครับ
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
