@@ -62,6 +62,32 @@ function resolveQwenClipName(encoders?: string[]): string {
   return 'qwen3vl_8b_int8_convrot.safetensors';
 }
 
+const DISMISSED_QUEUE_KEY = 'studio_dismissed_queue_ids_v1';
+
+function getDismissedQueueIds(): Set<string> {
+  if (typeof window === 'undefined') return new Set();
+  try {
+    const raw = localStorage.getItem(DISMISSED_QUEUE_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return new Set(Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function markQueueIdsDismissed(ids: string[]): void {
+  if (typeof window === 'undefined' || ids.length === 0) return;
+  try {
+    const current = Array.from(getDismissedQueueIds());
+    const merged = Array.from(new Set([...current, ...ids]));
+    const capped = merged.slice(-200);
+    localStorage.setItem(DISMISSED_QUEUE_KEY, JSON.stringify(capped));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export default function StudioDashboard() {
   const [connection, setConnection] = useState<ConnectionConfig>({
     comfyUrl: '',
@@ -334,7 +360,11 @@ export default function StudioDashboard() {
             setSavedPrompts((prev) => mergePromptEntries(prev, remote.prompts));
           }
           if (remote.pendingQueue.length > 0) {
-            setQueue((prev) => mergeQueueItems(prev, remote.pendingQueue));
+            const dismissed = getDismissedQueueIds();
+            const freshRemote = remote.pendingQueue.filter((item) => !dismissed.has(item.id));
+            if (freshRemote.length > 0) {
+              setQueue((prev) => mergeQueueItems(prev, freshRemote));
+            }
           }
         }
       });
@@ -1608,8 +1638,28 @@ export default function StudioDashboard() {
                   autoShutdownOnFinish={autoShutdownOnFinish}
                   setAutoShutdownOnFinish={setAutoShutdownOnFinish}
                   onStartQueue={() => executeBatchQueue(queue)}
-                  onClearQueue={() => setQueue([])}
-                  onRemoveItem={(id) => setQueue((prev) => prev.filter((i) => i.id !== id))}
+                  onClearQueue={() => {
+                    const ids = queue.map((i) => i.id);
+                    markQueueIdsDismissed(ids);
+                    setQueue([]);
+                    if (connection.isSidecarConnected) {
+                      syncVaultToDrive(connection.sidecarUrl, savedPrompts, []).then((res) => {
+                        if (res.success && res.updatedAt) setLastVaultSyncAt(res.updatedAt);
+                      });
+                    }
+                  }}
+                  onRemoveItem={(id) => {
+                    markQueueIdsDismissed([id]);
+                    setQueue((prev) => {
+                      const next = prev.filter((i) => i.id !== id);
+                      if (connection.isSidecarConnected) {
+                        syncVaultToDrive(connection.sidecarUrl, savedPrompts, next).then((res) => {
+                          if (res.success && res.updatedAt) setLastVaultSyncAt(res.updatedAt);
+                        });
+                      }
+                      return next;
+                    });
+                  }}
                   onRetryItem={(id) =>
                     setQueue((prev) =>
                       prev.map((i) => (i.id === id ? { ...i, status: 'pending', error: undefined } : i))
