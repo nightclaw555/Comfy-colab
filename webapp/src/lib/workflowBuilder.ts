@@ -1201,10 +1201,14 @@ function buildVideoUpscale4KWorkflow(config: PromptConfig): Record<string, any> 
       }
     },
     "48": {
-      "class_type": "VAEEncode",
+      "class_type": "VAEEncodeTiled",
       "inputs": {
         "pixels": ["58", 0],
-        "vae": ["51", 0]
+        "vae": ["51", 0],
+        "tile_size": 512,
+        "overlap": 64,
+        "temporal_size": 16,
+        "temporal_overlap": 4
       }
     },
     "99": {
@@ -1245,10 +1249,14 @@ function buildVideoUpscale4KWorkflow(config: PromptConfig): Record<string, any> 
       }
     },
     "55": {
-      "class_type": "VAEDecode",
+      "class_type": "VAEDecodeTiled",
       "inputs": {
         "samples": ["100", 0],
-        "vae": ["51", 0]
+        "vae": ["51", 0],
+        "tile_size": 512,
+        "overlap": 64,
+        "temporal_size": 16,
+        "temporal_overlap": 4
       }
     },
     "59": {
