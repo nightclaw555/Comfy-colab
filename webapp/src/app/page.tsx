@@ -526,6 +526,12 @@ export default function StudioDashboard() {
     setConnection((prev) => ({ ...prev, llmModel: model }));
   };
 
+  const handleFreeAllVram = async () => {
+    if (!connection.comfyUrl) return;
+    await ComfyApiClient.freeTelaVram(connection.comfyUrl);
+    await ComfyApiClient.freeComfyVram(connection.comfyUrl);
+  };
+
   const handleTriggerKillSwitch = async () => {
     if (!connection.sidecarUrl) {
       alert('Sidecar URL is not configured.');
@@ -676,6 +682,7 @@ export default function StudioDashboard() {
       setEditingStoryboard(entry);
       setIsStoryboardOpen(true);
     } else {
+      setStudioTab('main_studio');
       setIncomingVaultPrompt({ entry, timestamp: Date.now() });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
@@ -906,8 +913,14 @@ export default function StudioDashboard() {
           prev.map((q) => (q.id === item.id ? { ...q, status: 'rendering' } : q))
         );
 
-        // If rendering via Tela Engine on L4 24GB, unload ComfyUI VRAM first so both never collide
-        if (finalConfig.videoRenderEngine === 'tela_engine') {
+        // Prevent VRAM collision on L4 24GB between Tela Engine (127.0.0.1:8765) and ComfyUI Native (RelayVSR / Image / Native Video)
+        const usesTelaEngine = Object.values(promptGraph).some(
+          (node: any) => node?.class_type === 'TelaVideoRender'
+        );
+        if (usesTelaEngine) {
+          await ComfyApiClient.freeComfyVram(connection.comfyUrl);
+        } else {
+          await ComfyApiClient.freeTelaVram(connection.comfyUrl);
           await ComfyApiClient.freeComfyVram(connection.comfyUrl);
         }
 
@@ -1342,6 +1355,7 @@ export default function StudioDashboard() {
         soundAlertEnabled={soundAlertEnabled}
         onToggleAutoWatch={handleToggleAutoWatch}
         onToggleSoundAlert={handleToggleSoundAlert}
+        onNotify={showNotification}
       />
 
       {notification && (
@@ -1413,6 +1427,7 @@ export default function StudioDashboard() {
               llmProviderMode={connection.llmProviderMode}
               llmProfile={connection.llmProfile}
               onEmergencyShutdown={handleTriggerKillSwitch}
+              onFreeVram={handleFreeAllVram}
               activeJobCount={isProcessing ? 1 : 0}
               isLocal={connection.comfyUrl.includes('127.0.0.1') || connection.comfyUrl.includes('localhost')}
               gpuName={connection.gpuStats?.name || ''}

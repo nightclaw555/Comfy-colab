@@ -13,6 +13,7 @@ interface CreditMonitorProps {
   llmProviderMode?: LlmProviderMode;
   llmProfile?: string;
   onEmergencyShutdown: () => void;
+  onFreeVram?: () => Promise<void> | void;
   activeJobCount: number;
   isLocal?: boolean;
   gpuName?: string;
@@ -27,6 +28,7 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
   llmProviderMode = 'colab_local',
   llmProfile = '',
   onEmergencyShutdown,
+  onFreeVram,
   activeJobCount,
   isLocal = false,
   gpuName = '',
@@ -46,6 +48,20 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
 
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [totalConsumedCredits, setTotalConsumedCredits] = useState(0);
+  const [isFreeingVram, setIsFreeingVram] = useState(false);
+  const [vramFreedRecently, setVramFreedRecently] = useState(false);
+
+  const handleFreeVramClick = async () => {
+    if (!onFreeVram || isFreeingVram) return;
+    setIsFreeingVram(true);
+    try {
+      await onFreeVram();
+      setVramFreedRecently(true);
+      setTimeout(() => setVramFreedRecently(false), 2500);
+    } finally {
+      setIsFreeingVram(false);
+    }
+  };
 
   useEffect(() => {
     let timer: NodeJS.Timeout;
@@ -166,6 +182,17 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
             {isSidecarConnected ? 'Auto-Kill พร้อมทำงาน' : 'Kill-Switch Standby'}
           </span>
         </div>
+
+        {isConnected && onFreeVram && (
+          <button
+            onClick={handleFreeVramClick}
+            disabled={isFreeingVram}
+            title="สั่งคืน VRAM ทั้งฝั่ง Tela Engine และ ComfyUI ทันที"
+            className="flex items-center space-x-1.5 py-1.5 px-3 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/35 border border-cyan-500/40 text-cyan-200 font-semibold transition shadow-sm disabled:opacity-50"
+          >
+            <span>{isFreeingVram ? '⏳ กำลังคืน VRAM...' : vramFreedRecently ? '✅ คืน VRAM แล้ว' : '🧹 คืน VRAM'}</span>
+          </button>
+        )}
 
         {anyRemoteActive && isSidecarConnected && !isLocal && (
           <button

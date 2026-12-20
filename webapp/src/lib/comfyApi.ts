@@ -427,4 +427,33 @@ export class ComfyApiClient {
       // Non-fatal: ComfyUI may not have anything loaded yet
     }
   }
+
+  /**
+   * Ask Tela Engine (127.0.0.1:8765) via ComfyUI's TelaFreeVRAM node to park/free GPU VRAM
+   * before running ComfyUI Native jobs (e.g., RelayVSR 4K Upscaler / Image / Native Video).
+   */
+  static async freeTelaVram(baseUrl: string): Promise<void> {
+    try {
+      const res = await this.submitPrompt(baseUrl, {
+        tela_free: {
+          class_type: 'TelaFreeVRAM',
+          inputs: {
+            server_url: 'http://127.0.0.1:8765',
+          },
+        },
+      });
+      const promptId = res?.prompt_id;
+      if (promptId) {
+        for (let i = 0; i < 20; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+          const history = await this.getHistory(baseUrl, promptId);
+          if (history && history[promptId]) {
+            break;
+          }
+        }
+      }
+    } catch {
+      // Non-fatal: Tela Engine may not be installed or running
+    }
+  }
 }
