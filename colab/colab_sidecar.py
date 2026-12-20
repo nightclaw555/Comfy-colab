@@ -311,6 +311,129 @@ def health_check():
     }
 
 
+def _http_post_json(url: str, payload: dict, timeout: float = 5.0) -> None:
+    import urllib.request
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=data,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout):
+        pass
+
+
+@app.post("/engine/prepare/comfy")
+def prepare_engine_comfy():
+    """Hard-stop Tela Engine and free ComfyUI VRAM so native ComfyUI jobs (e.g. RelayVSR 4K) get 100% GPU VRAM."""
+    try:
+        _http_post_json(f"http://127.0.0.1:{TELA_PORT}/free", {}, timeout=3.0)
+    except Exception:
+        pass
+    try:
+        subprocess.run(["pkill", "-9", "-f", "tela serve"], check=False)
+        subprocess.run(["fuser", "-k", "-9", f"{TELA_PORT}/tcp"], check=False)
+    except Exception as e:
+        print(f"Warning stopping tela serve: {e}")
+    try:
+        _http_post_json(
+            "http://127.0.0.1:8188/free",
+            {"unload_models": True, "free_memory": True},
+            timeout=5.0,
+        )
+    except Exception:
+        pass
+    time.sleep(0.5)
+    return {
+        "status": "ok",
+        "mode": "comfy",
+        "tela_running": check_tela_running(TELA_PORT),
+        "gpu": get_gpu_info(),
+    }
+
+
+@app.post("/engine/prepare/tela")
+def prepare_engine_tela():
+    """Unload ComfyUI models and auto-start Tela Engine (if stopped), waiting until /readyz returns 200."""
+    import urllib.request
+    try:
+        _http_post_json(
+            "http://127.0.0.1:8188/free",
+            {"unload_models": True, "free_memory": True},
+            timeout=5.0,
+        )
+    except Exception:
+        pass
+
+    if not check_tela_running(TELA_PORT) and os.path.exists("/usr/local/bin/tela"):
+        tela_args = None
+        cfg_path = "/content/tela_launch_config.json"
+        if os.path.exists(cfg_path):
+            try:
+                with open(cfg_path, "r", encoding="utf-8") as cf:
+                    loaded = json.load(cf)
+                if isinstance(loaded, dict) and isinstance(loaded.get("args"), list) and loaded["args"]:
+                    tela_args = loaded["args"]
+            except Exception as e:
+                print(f"Warning reading {cfg_path}: {e}")
+
+        if not tela_args:
+            lora_flags = []
+            turbo_lora = "/content/ComfyUI/models/loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors"
+            if os.path.exists(turbo_lora):
+                lora_flags.extend(["--lora", f"{turbo_lora}:1.0:fold"])
+            else:
+                lora_flags = ["--lora", "none"]
+            tela_args = [
+                "/usr/local/bin/tela", "serve",
+                "--listen", f"127.0.0.1:{TELA_PORT}",
+                "--checkpoint", "Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors",
+                "--quant", "dit=int8",
+                "--quant", "text=int4",
+                "--quant", "vae-video-dec=fp16",
+                *lora_flags,
+                "--spark", "on",
+                "--allow-local-paths",
+            ]
+
+        tela_env = os.environ.copy()
+        tela_env["COMFYUI_MODELS"] = "/content/ComfyUI/models"
+        tela_env["TELA_MODELS"] = "/content/ComfyUI/models"
+        try:
+            with open("/content/tela_serve.log", "a", encoding="utf-8") as out_tela:
+                subprocess.Popen(
+                    tela_args,
+                    env=tela_env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=out_tela,
+                    stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to start tela serve: {e}")
+
+        ready = False
+        for _ in range(90):
+            time.sleep(1.0)
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{TELA_PORT}/readyz", timeout=2) as rz:
+                    if rz.status == 200:
+                        ready = True
+                        break
+            except Exception:
+                pass
+        if not ready:
+            print("Warning: tela serve did not become ready within 90s")
+
+    return {
+        "status": "ok",
+        "mode": "tela",
+        "tela_running": check_tela_running(TELA_PORT),
+        "gpu": get_gpu_info(),
+    }
+
+
 @app.api_route("/llm/{subpath:path}", methods=["GET", "POST", "OPTIONS"])
 async def proxy_llm_request(subpath: str, request: Request):
     """Reverse proxy to local llama-server (with SSE streaming pass-through)."""

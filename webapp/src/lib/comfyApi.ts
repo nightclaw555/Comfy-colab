@@ -456,4 +456,20 @@ export class ComfyApiClient {
       // Non-fatal: Tela Engine may not be installed or running
     }
   }
+
+  /**
+   * Ask Colab Sidecar to perform a hard switch between Tela Engine and ComfyUI Native,
+   * stopping/freeing the opposite engine for 100% VRAM availability and auto-starting Tela when needed.
+   * Returns true if Sidecar handled the switch, false if unavailable (caller should fall back to soft /free).
+   */
+  static async prepareEngine(sidecarUrl: string, target: 'tela' | 'comfy'): Promise<boolean> {
+    if (!sidecarUrl) return false;
+    try {
+      const cleanUrl = sidecarUrl.replace(/\/+$/, '');
+      await this.proxyRequest(`${cleanUrl}/engine/prepare/${target}`, 'POST', {});
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }

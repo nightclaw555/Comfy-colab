@@ -528,8 +528,11 @@ export default function StudioDashboard() {
 
   const handleFreeAllVram = async () => {
     if (!connection.comfyUrl) return;
-    await ComfyApiClient.freeTelaVram(connection.comfyUrl);
-    await ComfyApiClient.freeComfyVram(connection.comfyUrl);
+    const ok = await ComfyApiClient.prepareEngine(connection.sidecarUrl, 'comfy');
+    if (!ok) {
+      await ComfyApiClient.freeTelaVram(connection.comfyUrl);
+      await ComfyApiClient.freeComfyVram(connection.comfyUrl);
+    }
   };
 
   const handleTriggerKillSwitch = async () => {
@@ -918,10 +921,16 @@ export default function StudioDashboard() {
           (node: any) => node?.class_type === 'TelaVideoRender'
         );
         if (usesTelaEngine) {
-          await ComfyApiClient.freeComfyVram(connection.comfyUrl);
+          const switched = await ComfyApiClient.prepareEngine(connection.sidecarUrl, 'tela');
+          if (!switched) {
+            await ComfyApiClient.freeComfyVram(connection.comfyUrl);
+          }
         } else {
-          await ComfyApiClient.freeTelaVram(connection.comfyUrl);
-          await ComfyApiClient.freeComfyVram(connection.comfyUrl);
+          const switched = await ComfyApiClient.prepareEngine(connection.sidecarUrl, 'comfy');
+          if (!switched) {
+            await ComfyApiClient.freeTelaVram(connection.comfyUrl);
+            await ComfyApiClient.freeComfyVram(connection.comfyUrl);
+          }
         }
 
         // Submit to ComfyUI
