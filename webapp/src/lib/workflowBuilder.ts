@@ -132,13 +132,7 @@ function buildTelaMiniMaxVideoGraph(
     : 0;
   const useUncensoredLora = options.allowUncensoredLora && uncensoredStrength > 0;
 
-  let baseUnetName = 'minimax_h3_fl2va_pruned_int8_convrot.safetensors';
-  if (useR2vNode) {
-    baseUnetName =
-      config.videoR2vCheckpoint === 'pure_ref2va'
-        ? 'minimax_h3_ref2va_pruned_int8_convrot.safetensors'
-        : 'minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors';
-  }
+  const baseUnetName = 'Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors';
 
   const effectiveSteps = isNaturalMaster
     ? config.steps && config.steps >= 16
@@ -152,15 +146,9 @@ function buildTelaMiniMaxVideoGraph(
   const rawWinLen = config.contextWindowLength || 124;
   const ctxLen = Math.max(56, 17 * Math.round((rawWinLen - 5) / 17) + 5);
 
-  // Per-request LoRA overrides: clear startup LoRA first, then stack requested LoRAs
-  const extraOptions: string[] = ['lora=none'];
-  if (!isNaturalMaster) {
-    const tStr = (turboStrength || (useUncensoredLora ? 0.9 : 1.0)).toFixed(2);
-    extraOptions.push(`lora=minimax_h3_turbo_v4_step600_ema.safetensors:${tStr}:fold`);
-  }
-  if (useUncensoredLora) {
-    extraOptions.push(`lora=MysticXXX_MMH3-V4.safetensors:${uncensoredStrength.toFixed(2)}:fold`);
-  }
+  // NOTE: tela serve rejects `option 'lora' is not allowed over HTTP` on /v1/videos.
+  // LoRAs for Tela must be loaded at `tela serve` startup via `--lora`, not per-request over HTTP.
+  const extraOptions: string[] = [];
 
   // Tela rejects multistep samplers with blended windowing; use euler when windowed
   const telaSampler = useContextWindows
@@ -362,13 +350,7 @@ function buildMiniMaxVideoGraph(
   // Checkpoint selection:
   // - Pure FL2VA for clean I2V / T2V color & skin realism
   // - Pure official REF2VA or Hybrid FL2VA+REF2VA when R2V / Reference Video is active
-  let baseUnetName = 'minimax_h3_fl2va_pruned_int8_convrot.safetensors';
-  if (useR2vNode) {
-    baseUnetName =
-      config.videoR2vCheckpoint === 'pure_ref2va'
-        ? 'minimax_h3_ref2va_pruned_int8_convrot.safetensors'
-        : 'minimax_h3_hybrid_fl2va_ref2va_b25-49-int8.safetensors';
-  }
+  const baseUnetName = 'Minimax-h3_Singularity_ref2va_v3_pruned_int8.safetensors';
 
   // Model wiring chain:
   // "127" (UNETLoader) -> optional "134" (Turbo LoRA) -> optional "136" (MysticXXX LoRA)
@@ -891,7 +873,7 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
   const useTurboLora = turboStrength > 0;
   const clipName = config.qwenClipName || 'qwen3vl_8b_int8_convrot.safetensors';
 
-  const editResolution = hasInputImage ? (usePixelLockEdit ? 1024 : 768) : 1024;
+  const editResolution = hasInputImage ? (usePixelLockEdit ? 1024 : 640) : 1024;
 
   let fluxWidth = safeWidth;
   let fluxHeight = safeHeight;
@@ -917,7 +899,7 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
     } else if (usePixelLockEdit) {
       effectivePrompt = ` Edit <image1>: ${positiveText}`;
     } else {
-      effectivePrompt = ` Show the same adult person from <image1>, retaining their face, hair, and identity while completely replacing their original clothing, pose, and scene as follows: ${positiveText}`;
+      effectivePrompt = ` Show the same adult person from <image1>, retaining their facial identity, hair, and age with natural realistic head-to-body proportions, respecting natural optical depth of field for the described lens so any subject outside the focal plane blurs consistently across both face and body, while completely replacing their original clothing, pose, lighting, and scene as follows: ${positiveText}`;
     }
   }
 
@@ -1041,7 +1023,7 @@ function buildQwen21UncensoredWorkflow(config: PromptConfig): Record<string, any
     };
     graph["5"]["inputs"]["images.image_1"] = ["2", 0];
     // Always connect VAE so Qwen-Image 2.1 uses its trained reference_latents pathway (keep_vision=False).
-    // Character-ref mode uses resolution=768 + EmptyLatentImage for free pose/outfit/NSFW generation;
+    // Character-ref mode uses resolution=640 + EmptyLatentImage for free pose/outfit/NSFW generation & fast L4 VRAM residency;
     // Direct-edit mode uses resolution=1024 + node 5 latent output to preserve original framing.
     graph["5"]["inputs"]["vae"] = ["4", 0];
   }
