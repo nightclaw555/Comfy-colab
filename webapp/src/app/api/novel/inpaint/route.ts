@@ -51,6 +51,77 @@ function inpaintModelPriority(m: any): number {
   return idx >= 0 ? idx : 10;
 }
 
+async function translateThaiPromptIfNeeded(fluxUrl: string, rawPrompt: string): Promise<string> {
+  const clean = (rawPrompt || '').trim();
+  if (!clean || !/[ก-๙]/.test(clean)) return clean;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10_000);
+    const res = await fetch(`${fluxUrl}/api/translate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ text: clean }),
+      cache: 'no-store',
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    if (!res.ok) return clean;
+    const data = await res.json().catch(() => null);
+    const translated = String(data?.translated_text || '').trim();
+    return translated || clean;
+  } catch {
+    return clean;
+  }
+}
+
+async function unloadLocalOllamaModels(ollamaBase = 'http://127.0.0.1:11434'): Promise<boolean> {
+  const base = ollamaBase.replace(/\/+$/, '');
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const psRes = await fetch(`${base}/api/ps`, { cache: 'no-store', signal: controller.signal }).finally(() =>
+      clearTimeout(timer)
+    );
+    if (!psRes.ok) return false;
+    const psData = await psRes.json().catch(() => null);
+    const models: any[] = Array.isArray(psData?.models) ? psData.models : [];
+    if (models.length === 0) return false;
+
+    let unloaded = false;
+    for (const m of models) {
+      const modelName = String(m?.name || m?.model || '').trim();
+      if (!modelName) continue;
+      try {
+        const uCtrl = new AbortController();
+        const uTimer = setTimeout(() => uCtrl.abort(), 5000);
+        const uRes = await fetch(`${base}/api/generate`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: modelName, prompt: '', keep_alive: 0 }),
+          cache: 'no-store',
+          signal: uCtrl.signal,
+        }).finally(() => clearTimeout(uTimer));
+        if (uRes.ok) unloaded = true;
+      } catch {
+        // best-effort
+      }
+    }
+    return unloaded;
+  } catch {
+    return false;
+  }
+}
+
+async function freeLocalVramBeforeInpaint(fluxUrl: string): Promise<void> {
+  const unloadedOllama = await unloadLocalOllamaModels();
+  await Promise.allSettled([
+    fetch(`${fluxUrl}/api/tela/free-memory`, { method: 'POST', cache: 'no-store' }),
+    fetch(`${fluxUrl}/api/comfyui/free-memory`, { method: 'POST', cache: 'no-store' }),
+  ]);
+  if (unloadedOllama) {
+    await new Promise((r) => setTimeout(r, 600));
+  }
+}
+
 async function ensureComfyUiRunning(fluxUrl: string): Promise<void> {
   try {
     const stRes = await fetch(`${fluxUrl}/api/status`, { cache: 'no-store' });
@@ -233,10 +304,11 @@ export async function POST(req: NextRequest) {
         'You are an expert Surgical Image Inpainting Prompt Director.',
         'The user has painted a BRIGHT PINK/MAGENTA highlight mask over a specific defect or area on the attached image (e.g., extra fingers/hand, extra foot, clothing tweak, unwanted object, facial flaw).',
         'Visually inspect ONLY the highlighted pink/magenta region and its immediate surrounding anatomy/clothing/lighting.',
-        'Write a concise, crystal-clear English surgical inpaint prompt describing ONLY what should appear cleanly inside the masked region — seamlessly matching surrounding skin tone, fabric texture, perspective, and lighting.',
-        'Do NOT mention pink/magenta highlight marks in the prompt itself. Do NOT describe the whole unrelated scene.',
-        'If the user wants an extra limb/hand/foot/object removed, choose edit_mode="remove" and describe the clean background/surface/fabric that should replace it.',
-        'If fixing fingers/hands/feet/face/outfit, choose edit_mode="replace" and specify exact natural anatomy (e.g. "natural human hand with five well-proportioned fingers") or exact garment details.',
+        'Write a concise, crystal-clear English instruction-based edit prompt for Qwen-Image 2.1 (<image1>).',
+        'CRITICAL: Because Qwen-Image 2.1 edits <image1> by instruction, ALWAYS explicitly name WHAT subject/object/limb is being removed or replaced and WHERE it is located in the frame (e.g., "Remove the woman on the right side of the frame and seamlessly fill the area with a clean, slightly out-of-focus cozy bedroom interior matching the dark warm lighting" or "Replace the computer screen on the desk with...").',
+        'Do NOT mention pink/magenta highlight marks in the prompt itself. Do NOT describe unrelated parts of the scene.',
+        'If the user wants a person/limb/hand/foot/object removed, choose edit_mode="remove" and explicitly start with "Remove <the exact subject and position> and seamlessly fill the area with <clean background/surface/fabric>".',
+        'If fixing fingers/hands/feet/face/outfit, choose edit_mode="replace" and specify exact natural anatomy (e.g. "Replace the hand on the left with a natural human hand with five well-proportioned fingers") or exact garment details.',
         'Recommend a sensible denoise strength (0.45-0.60 for subtle texture/face tweaks, 0.65-0.80 for anatomy/hand/foot/outfit replacement or removal).',
         'Return ONLY valid JSON (no markdown fences, no extra text):',
         '{',
@@ -297,6 +369,7 @@ export async function POST(req: NextRequest) {
               messages: [{ role: 'system', content: systemPrompt }, userMsg],
               stream: false,
               think: false,
+              keep_alive: '45s',
               format: 'json',
               options: { num_ctx: 8192, num_predict: 700, temperature: 0.25 },
             }),
@@ -439,6 +512,8 @@ export async function POST(req: NextRequest) {
       }
 
       const fluxUrl = getFluxUrl();
+      const effectivePrompt = await translateThaiPromptIfNeeded(fluxUrl, prompt);
+      await freeLocalVramBeforeInpaint(fluxUrl);
       await ensureComfyUiRunning(fluxUrl);
       const startRes = await fetch(`${fluxUrl}/api/inpaint`, {
         method: 'POST',
@@ -446,7 +521,7 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({
           base_image_base64: baseImageBase64,
           mask_base64: maskBase64,
-          prompt,
+          prompt: effectivePrompt,
           negative_prompt: negativePrompt,
           ...(modelName ? { model_name: modelName } : {}),
           edit_mode: editMode,

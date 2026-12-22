@@ -156,6 +156,7 @@ export default function PanelInpaintModal({
   const [assisting, setAssisting] = useState(false);
   const [running, setRunning] = useState(false);
   const [committing, setCommitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [resultBase64, setResultBase64] = useState<string | null>(null);
   const [resultSeed, setResultSeed] = useState<number | null>(null);
   const [compareView, setCompareView] = useState<CompareView>('after');
@@ -179,6 +180,7 @@ export default function PanelInpaintModal({
     historyRef.current = [];
     setHistoryIndex(-1);
     setImageError(null);
+    setActionError(null);
   }, [open, imageUrl, shot.shot_id]);
 
   // Fetch available inpaint models from local dashboard
@@ -625,6 +627,7 @@ export default function PanelInpaintModal({
     }
     setAssisting(true);
     setAssistSummary(null);
+    setActionError(null);
     try {
       const highlightedImageBase64 = exportHighlightedCompositeBase64();
       const res = await fetch('/api/novel/inpaint', {
@@ -657,7 +660,9 @@ export default function PanelInpaintModal({
       );
       onNotify('✨ LLM เขียนคำสั่งแก้เฉพาะจุดเรียบร้อยแล้ว', 'success');
     } catch (e: any) {
-      onNotify(`LLM Assist ล้มเหลว: ${e?.message || e}`, 'warn');
+      const msg = `LLM Assist ล้มเหลว: ${e?.message || e}`;
+      setActionError(msg);
+      onNotify(msg, 'warn');
     } finally {
       setAssisting(false);
     }
@@ -679,6 +684,7 @@ export default function PanelInpaintModal({
     }
 
     setRunning(true);
+    setActionError(null);
     try {
       const maskBase64 = exportBlackWhiteMaskBase64();
       const baseImageBase64 = workingBaseSrc.startsWith('data:')
@@ -716,7 +722,9 @@ export default function PanelInpaintModal({
       setSplitPercent(50);
       onNotify('🎨 Inpaint เฉพาะจุดเสร็จแล้ว! ลองเทียบ Before/After แล้วกดบันทึกทับได้เลย', 'success');
     } catch (e: any) {
-      onNotify(`Inpaint ล้มเหลว: ${e?.message || e}`, 'warn');
+      const msg = `Inpaint ล้มเหลว: ${e?.message || e}`;
+      setActionError(msg);
+      onNotify(msg, 'warn');
     } finally {
       setRunning(false);
     }
@@ -730,12 +738,14 @@ export default function PanelInpaintModal({
     setCompareView('after');
     setHasMask(false);
     setAssistSummary(null);
+    setActionError(null);
     onNotify('นำภาพผลลัพธ์ใหม่มาเป็นฐานแล้ว — ระบายแก้ไขจุดอื่นต่อได้เลยครับ', 'info');
   };
 
   const handleCommit = async () => {
     if (!resultBase64) return;
     setCommitting(true);
+    setActionError(null);
     try {
       const res = await fetch('/api/novel/inpaint', {
         method: 'POST',
@@ -755,7 +765,9 @@ export default function PanelInpaintModal({
       onCommitted(data.shot);
       onClose();
     } catch (e: any) {
-      onNotify(`บันทึกล้มเหลว: ${e?.message || e}`, 'warn');
+      const msg = `บันทึกล้มเหลว: ${e?.message || e}`;
+      setActionError(msg);
+      onNotify(msg, 'warn');
     } finally {
       setCommitting(false);
     }
@@ -1361,6 +1373,20 @@ export default function PanelInpaintModal({
 
             {/* Sticky Footer */}
             <div className="space-y-2 border-t border-zinc-800 bg-zinc-900/70 p-3.5">
+              {actionError && (
+                <div className="flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-950/60 px-3 py-2 text-[11px] text-red-200">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-400" />
+                  <div className="min-w-0 flex-1 break-words">{actionError}</div>
+                  <button
+                    type="button"
+                    onClick={() => setActionError(null)}
+                    className="shrink-0 rounded p-0.5 text-red-300 hover:bg-red-500/20 hover:text-white"
+                    aria-label="ปิดข้อความแจ้งเตือน"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
                 disabled={running || !hasMask || !modelsOnline || !selectedModel}
