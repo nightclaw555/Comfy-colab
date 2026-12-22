@@ -51,6 +51,125 @@ function getIntensityDirective(intensity: string): string {
   return 'Tasteful SFW dramatic cinematography.';
 }
 
+function inferCarriedSleepingChars(
+  shots: any[],
+  targetIdx: number,
+  allChars: any[]
+): string[] {
+  const sleepBeatRe =
+    /หลับตา|นอนหลับ|สลบ|หมดสติ|หลับใหล|หลับไหล|ผล็อยหลับ|ยังหลับ|หลับลึก|หลับอยู่|หลับสนิท|เคลิ้มหลับ|นิทรา|สิ้นสติ|ไร้สติ|หลับไป/i;
+  const wakeBeatRe =
+    /ตื่นขึ้น|ตื่นมา|ตื่นก่อน|ตื่นแล้ว|สะดุ้งตื่น|ลืมตา|เริ่มรู้สึกตัว|รู้สึกตัว|ได้สติ|ฟื้น(?:ขึ้น|ตัว|คืนสติ)|เบิกตากว้าง/i;
+  const sleepPromptRe =
+    /\b(?:eyes?\s+(?:are\s+|remain\s+)?(?:tightly\s+|gently\s+|peacefully\s+|completely\s+)?(?:closed|shut)|eyelids?\s+(?:are\s+)?(?:closed|shut)|fast\s+asleep|deeply\s+asleep|in\s+deep\s+sleep|unconscious|unresponsive|passed\s+out|drug-induced\s+haze|drugged\s+sleep)\b/i;
+  const wakePromptRe =
+    /\b(?:wakes?\s+up|waking\s+up|opens?\s+(?:her|his|their)\s+eyes|eyes?\s+(?:are\s+)?(?:wide\s+open|wide\s+with\s+(?:terror|shock|panic|fear|surprise)|open\s+wide|flutter\s+open|snap\s+open)|pupils?\s+dilated|regains?\s+consciousness|conscious\s+and\s+alert)\b/i;
+
+  const charById = new Map<string, any>(allChars.map((c) => [String(c.id), c]));
+  const activeSleep = new Map<string, { loc: string; ch: number }>();
+
+  for (let i = 0; i <= targetIdx && i < shots.length; i++) {
+    const s = shots[i] || {};
+    const loc = String(s.location_id || '').trim();
+    const ch = Number(s.chapter_index || 0);
+    const cont = String(s.continuity_mode || 'new_cut').trim().toLowerCase();
+    const kp = String(s.keyframe_prompt_en || '');
+    const beatAll = `${s.thai_story_beat || ''} ${s.dialogue_or_narration_th || ''}`.trim();
+
+    const visible: string[] = Array.isArray(s.character_ids) ? s.character_ids.map(String) : [];
+    const tagMatches = kp.match(/\[(char_[a-z0-9_]+)\]/gi) || [];
+    for (const rawTag of tagMatches) {
+      const cid = rawTag.slice(1, -1);
+      if (charById.has(cid) && !visible.includes(cid)) visible.push(cid);
+    }
+
+    const explicitStates = s.character_states && typeof s.character_states === 'object' ? s.character_states : {};
+    const explicitAwake = new Set<string>();
+    const explicitAsleep = new Set<string>();
+    for (const [cid, stVal] of Object.entries<any>(explicitStates)) {
+      if (!stVal || typeof stVal !== 'object') continue;
+      const cons = String(stVal.consciousness || '').toLowerCase();
+      const eyes = String(stVal.eyes || '').toLowerCase();
+      if (cons === 'asleep' || cons === 'unconscious' || eyes === 'closed') {
+        explicitAsleep.add(cid);
+        activeSleep.set(cid, { loc, ch });
+      } else if (cons === 'awake' && eyes === 'open') {
+        explicitAwake.add(cid);
+        activeSleep.delete(cid);
+      }
+    }
+
+    for (const [cid, prev] of Array.from(activeSleep.entries())) {
+      if (explicitAsleep.has(cid)) continue;
+      if (cont === 'new_cut' && ((loc && prev.loc && loc !== prev.loc) || (ch && prev.ch && ch !== prev.ch))) {
+        activeSleep.delete(cid);
+        continue;
+      }
+      if (i === targetIdx) {
+        // On target shot itself, only clear sleep if explicit wake beat or wake prompt occurs for this character
+        const cObj = charById.get(cid);
+        const names = [String(cObj?.name || ''), ...(Array.isArray(cObj?.aliases) ? cObj.aliases.map(String) : [])].filter(Boolean);
+        if (wakeBeatRe.test(beatAll) && (visible.length <= 1 || names.some((n) => beatAll.includes(n)))) {
+          activeSleep.delete(cid);
+          continue;
+        }
+        continue;
+      }
+      if (wakePromptRe.test(kp) && visible.length <= 1) {
+        activeSleep.delete(cid);
+        continue;
+      }
+      const cObj = charById.get(cid);
+      const names = [String(cObj?.name || ''), ...(Array.isArray(cObj?.aliases) ? cObj.aliases.map(String) : [])].filter(Boolean);
+      if (wakeBeatRe.test(beatAll) && (visible.length <= 1 || names.some((n) => beatAll.includes(n)))) {
+        activeSleep.delete(cid);
+        continue;
+      }
+      activeSleep.set(cid, { loc, ch });
+    }
+
+    if (i < targetIdx) {
+      for (const cid of visible) {
+        if (explicitAwake.has(cid) || activeSleep.has(cid)) continue;
+        const mTag = kp.match(new RegExp(`\\[${cid}\\]([\\s\\S]{0,360})`, 'i'));
+        const clause = mTag ? mTag[1].split(/\[char_[a-z0-9_]+\]/i)[0] : visible.length === 1 ? kp : '';
+        if (clause && sleepPromptRe.test(clause) && !wakePromptRe.test(clause)) {
+          activeSleep.set(cid, { loc, ch });
+        }
+      }
+      if (sleepBeatRe.test(beatAll) && !wakeBeatRe.test(beatAll) && visible.length > 0) {
+        if (visible.length === 1 && !explicitAwake.has(visible[0])) {
+          activeSleep.set(visible[0], { loc, ch });
+        } else {
+          let bestCid = '';
+          let bestScore = 0;
+          for (const cid of visible) {
+            if (explicitAwake.has(cid)) continue;
+            let score = 0;
+            const mTag = kp.match(new RegExp(`\\[${cid}\\]([\\s\\S]{0,360})`, 'i'));
+            const clause = mTag ? mTag[1].split(/\[char_[a-z0-9_]+\]/i)[0] : '';
+            if (clause) {
+              if (sleepPromptRe.test(clause)) score += 10;
+              else if (/\b(?:lies?|lying|asleep|bed|pillow|motionless)\b/i.test(clause)) score += 4;
+              if (/\b(?:stands?|standing|kneels?|kneeling|leans?|leaning|grabs?|grabbing)\b/i.test(clause)) score -= 5;
+            }
+            const cObj = charById.get(cid);
+            const names = [String(cObj?.name || ''), ...(Array.isArray(cObj?.aliases) ? cObj.aliases.map(String) : [])].filter(Boolean);
+            if (names.some((n) => beatAll.includes(n))) score += 2;
+            if (score > bestScore) {
+              bestScore = score;
+              bestCid = cid;
+            }
+          }
+          if (bestCid) activeSleep.set(bestCid, { loc, ch });
+        }
+      }
+    }
+  }
+
+  return Array.from(activeSleep.keys());
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
@@ -58,6 +177,12 @@ export async function POST(req: NextRequest) {
     const shotId = Number(body.shotId);
     const instruction = String(body.instruction || '').trim();
     const shotDraft = body.shotDraft && typeof body.shotDraft === 'object' ? body.shotDraft : null;
+    const rawMode = String(body.mode || '').trim().toLowerCase();
+    const validModes = ['from_scratch', 'pose_first', 'patch'] as const;
+    type RepromptMode = (typeof validModes)[number];
+    const requestedMode: RepromptMode | null = (validModes as readonly string[]).includes(rawMode)
+      ? (rawMode as RepromptMode)
+      : null;
 
     const llmUrl = String(body.llmUrl || process.env.LLM_URL || '').trim();
     const llmModel = String(body.llmModel || process.env.LLM_MODEL || 'qwen4-35b-a3b-uncensored').trim();
@@ -111,6 +236,12 @@ export async function POST(req: NextRequest) {
             camera_movement: shotDraft.camera_movement ?? baseShot.camera_movement,
             mood: shotDraft.mood ?? baseShot.mood,
             framing_focus: shotDraft.framing_focus ?? baseShot.framing_focus,
+            ...(shotDraft.pose_id !== undefined ? { pose_id: shotDraft.pose_id } : {}),
+            ...(shotDraft.pose_ref_mode !== undefined ? { pose_ref_mode: shotDraft.pose_ref_mode } : {}),
+            ...(shotDraft.pose_title_th !== undefined ? { pose_title_th: shotDraft.pose_title_th } : {}),
+            ...(shotDraft.pose_thumb_url !== undefined ? { pose_thumb_url: shotDraft.pose_thumb_url } : {}),
+            ...(shotDraft.pose_image_rel !== undefined ? { pose_image_rel: shotDraft.pose_image_rel } : {}),
+            ...(shotDraft.pose_depth_rel !== undefined ? { pose_depth_rel: shotDraft.pose_depth_rel } : {}),
             lighting_lock_en: shotDraft.lighting_lock_en ?? baseShot.lighting_lock_en,
             keyframe_prompt_en: shotDraft.keyframe_prompt_en ?? baseShot.keyframe_prompt_en,
             negative_prompt_en: shotDraft.negative_prompt_en ?? baseShot.negative_prompt_en,
@@ -124,6 +255,11 @@ export async function POST(req: NextRequest) {
     const allLocs: any[] = Array.isArray(bible.locations) ? bible.locations : [];
     const charById = new Map<string, any>(allChars.map((c) => [String(c.id), c]));
     const activeCharIds: string[] = Array.isArray(effectiveShot.character_ids) ? effectiveShot.character_ids : [];
+    const carriedSleepingIds = inferCarriedSleepingChars(sb.shots, shotIdx, allChars);
+    const carriedSleepingLabels = carriedSleepingIds.map((cid) => {
+      const c = charById.get(cid);
+      return `[${cid}] (${c?.name || cid}): ASLEEP / UNCONSCIOUS — MUST keep eyes completely closed unless this shot explicitly wakes them`;
+    });
 
     const activeCharactersPayload = activeCharIds
       .map((cid) => {
@@ -192,6 +328,11 @@ export async function POST(req: NextRequest) {
     const isMulti = activeCharIds.length >= 2;
     const targetWordRange = isGroup ? '150-220 words' : isMulti ? '115-175 words' : '95-155 words';
 
+    const effectiveMode: RepromptMode =
+      requestedMode || (String(effectiveShot.pose_id || '').trim() ? 'pose_first' : 'patch');
+    const shouldSyncStoryBeat =
+      body.syncStoryBeat !== undefined ? Boolean(body.syncStoryBeat) : effectiveMode !== 'patch';
+
     const systemPrompt = [
       'You are an elite Film Storyboard Visual Prompt Architect & 3D Camera Continuity Fixer.',
       personaText ? `Director Persona Guidance:\n${personaText}` : '',
@@ -199,7 +340,8 @@ export async function POST(req: NextRequest) {
       'Your task is to REWRITE and FIX a single storyboard shot prompt (`keyframe_prompt_en`, plus updated `negative_prompt_en`, `motion_prompt_en`, `shot_type`, `camera_angle`, `framing_focus`, and `character_ids` if needed) so image generation (Qwen-Image 2.1 / MiniMax-H3 / FLUX) renders the exact intended scene accurately with ZERO cloned heads/people, ZERO impossible 3D camera geometry, ZERO outfit bleed, and ZERO anatomy distortion.',
       'CRITICAL RULES:',
       '1. USER CORRECTION HAS HIGHEST PRIORITY: If the user gave a specific fix instruction (in Thai or English), obey it 100% and eliminate the problem they described.',
-      `2. TARGET LENGTH & SINGLE FROZEN MOMENT: Write \`keyframe_prompt_en\` in crisp photographic English (${targetWordRange} for \`full_scene\`, or 65-130 crisp macro/poetic words when \`framing_focus\` is \`face_ecu\`, \`body_detail\`, or \`object_atmosphere\`) with ZERO Thai text. Depict ONE single frozen physical instant (never chain 3-4 sequential actions into one still frame).`,
+      '1B. STRICT CAMERA / ANGLE / FRAMING OVERRIDE (PURGE OLD CAMERA — NEVER BLEND OLD & NEW ANGLES): Whenever the user asks to change the camera angle, shot distance, framing, or perspective (e.g. changing to close-up, wide shot, high-angle/bird\'s-eye, low-angle/worm\'s-eye, top-down overhead, over-the-shoulder, side profile, rear view, POV, or macro detail), you MUST COMPLETELY DELETE AND PURGE EVERY phrase describing the old camera angle, old shot distance, old lens/crop, and old camera-facing layout from `keyframe_prompt_en`, `motion_prompt_en`, `shot_type`, `camera_angle`, and `framing_focus`. NEVER append the new angle on top of the old angle or leave conflicting words (such as leaving "wide shot", "full body", "eye-level", or "front view" inside a requested close-up or high-angle shot). Place the newly requested shot type and camera angle at the VERY BEGINNING (opening clause) of `keyframe_prompt_en`, and rebuild the entire spatial composition and visible body crop to match that new camera position 100%.',
+      `2. TARGET LENGTH & SINGLE FROZEN MOMENT: Write \`keyframe_prompt_en\` in crisp photographic English (${targetWordRange} for \`full_scene\`, or 65-130 crisp macro/poetic words when \`framing_focus\` is \`face_ecu\`, \`body_detail\`, or \`object_atmosphere\`) with ZERO Thai text. Depict ONE single frozen physical instant (never chain 3-4 sequential actions into one still frame, and NEVER write time-jump endings like "the scene ends with...", "moments later", or "then collapses").`,
       '2B. FRAMING FOCUS & ARTISTIC MACRO/ECU SHOTS (WHEN REQUESTED OR FITTING THE CINEMA STYLE):',
       '   - `framing_focus` MUST be one of: `"full_scene"` | `"face_ecu"` | `"body_detail"` | `"object_atmosphere"`.',
       '   - `"face_ecu"`: Extreme Close-up tightly framing eyes, eyelashes, tears, lips, or jawline/cheek micro-emotion (`shot_type` = `"Extreme Close-up (ECU)"`). Tag the character ONCE with `[char_id]` and describe razor-thin macro depth of field.',
@@ -224,8 +366,12 @@ export async function POST(req: NextRequest) {
       '   - ZERO OFF-FRAME / UNSEEN HANDS: NEVER write "unseen hands from off-frame" or "off-frame arms gripping" in a Medium or Wide shot! Anyone holding, escorting, or supporting a character MUST be visibly placed inside the frame with their full body, left/right position, outfit, and arms connected to their own shoulders.',
       '   - SLEEPING / UNCONSCIOUS EYE-STATE LOCK & HAIRSTYLE CONTINUITY: If the story beat says a character is asleep, unconscious, or has eyes closed (หลับ/สลบ/หลับตา), ALWAYS explicitly write "eyes completely closed" so open-eyed reference portraits never open their eyes! Keep each character\'s exact hairstyle & hair color identical to their reference/previous shot (avoid writing "reddish-brown eyes" which bleeds red dye onto black hair). For crowd scenes, space background bodies cleanly apart in soft focus so limbs never tangle.',
       '   - Explicitly state accurate relative heights and natural proportions matching perspective depth.',
+      '5B. STRUCTURED POSE, WEIGHT & CONTACT BLOCKING (1 / 2 / 3 CHARACTERS — ZERO VAGUE POSES):',
+      '   - NEVER use vague pose labels alone (`standing together`, `posing naturally`, `hugging closely`, `embracing`, `interacting`). For every visible character, explicitly anchor: (a) WEIGHT & SUPPORT (`both feet planted on floor`, `weight shifted onto left hip`, `elbow braced on mattress`, `back resting against wall/headboard`, `knees bent on edge of bed`), (b) TORSO & SPINE ANGLE (`upright`, `leaning slightly forward`, `arched back`, `twisted 3/4 toward partner`), and (c) LEFT & RIGHT HAND PLACEMENT (state what EACH visible hand rests on, grips, holds, or touches — zero floating idle arms).',
+      '   - 2-CHARACTER SCENES: Explicitly state (a) layer order / overlap (who is closer to the camera or overlapping whom), (b) distance (`pressed chest-to-chest`, `arm\'s length apart`, `hips aligned`), and (c) a concrete hand-by-hand contact map (e.g., `his right hand firmly grips her left waist, her left hand rests on his right shoulder`).',
+      '   - 3-CHARACTER SCENES: Arrange characters in a clean triangular or staggered depth layout (`foreground left` / `midground center` / `background right`, or `left` / `center` / `right` with distinct depth planes). Specify which two characters share active contact and keep the third character cleanly separated with unmistakable limb ownership so arms/legs never merge across bodies.',
       '6. NATURAL ANATOMY — NO BUST/CURVE AMPLIFICATION: NEVER use exaggerated hype words (`voluptuous`, `large breasts`, `large bust`, `prominent breasts`, `huge`, `massive`, `busty`, `oversized`). Describe natural realistic body proportions matching the character reference.',
-      '7. STRICT 100% CANDID CINEMA & NATURAL 3D INTERACTION / INTIMATE BLOCKING (ZERO CAMERA STARING — NEVER CHEAT FACES OUTWARD — ZERO HIP GAP): Characters are completely unaware of the camera and NEVER look at, glance at, or turn outward toward the lens! During conversation, embrace, struggle, or intimate/sex acts, orient partners naturally TOWARD EACH OTHER in authentic 3D physical space (true side-profile two-shot, 3/4 diagonal, over-the-shoulder, or rear view) so torsos, hips, and limbs align naturally — NEVER twist both partners\' faces/chests outward toward the camera just to show both faces (their identity stays locked across side/3-4/back angles via our multi-view character turnaround sheets). Always specify explicit off-camera gaze targets.',
+      '7. STRICT 100% CANDID CINEMA & NATURAL 3D INTERACTION / INTIMATE BLOCKING (ZERO CAMERA STARING — NEVER CHEAT FACES OUTWARD — ZERO HIP GAP): NEVER write "facing camera", "looking at camera", "eye contact with viewer", or posed portraits. For EVERY awake visible character, explicitly specify BOTH a natural head orientation (three-quarter profile, side profile, head tilted down, three-quarter rear view) AND a concrete physical gaze target inside the scene (e.g., eyes fixed on [char_id], looking down at object in hand, gazing off-frame left) — omitting gaze direction causes portrait-ref eye contact to bleed into the render! During conversation, embrace, struggle, or intimate/sex acts, orient partners naturally TOWARD EACH OTHER in authentic 3D physical space (true side-profile two-shot, 3/4 diagonal, over-the-shoulder, or rear view) so torsos, hips, and limbs align naturally — NEVER twist both partners\' faces/chests outward toward the camera just to show both faces.',
       '7B. EXACT PELVIS/WAIST FLUSH CONTACT IN SEXUAL POSITIONS (ZERO FLOATING GAP): During active intercourse/penetration, NEVER leave an air gap between partners! Explicitly state: (a) Between-the-legs / front-facing (missionary, reclining, table-edge): the man\'s hips and waist are positioned deeply between her parted thighs with his pelvis pressed FLUSH directly against her groin/vulva (zero gap); (b) From-behind / rear-entry (doggy-style, bent over bed/table/sofa, standing behind): the man\'s waist, lower abdomen, and pelvis are pressed FLUSH and tightly sealed directly against her buttocks and rear groin (zero gap), hands gripping her hips tightly along the same 3D axis; (c) Riding / on-top: her pelvis sits FLUSH directly down onto his pelvis/groin with zero gap.',
       `8. Visual Style: ${styleDir}`,
       `9. Content Tone: ${getIntensityDirective(intensity)}`,
@@ -238,28 +384,134 @@ export async function POST(req: NextRequest) {
       '  "camera_angle": "e.g. Eye-level | Low-angle | High-angle | Top-down overhead | Worm\'s-eye | Dutch angle | Three-quarter side angle",',
       '  "framing_focus": "full_scene | face_ecu | body_detail | object_atmosphere",',
       '  "character_ids": ["optional_updated_char_ids_e.g._empty_for_object_atmosphere"],',
+      '  "character_states": {"char_id": {"consciousness": "awake | asleep | unconscious", "eyes": "open | closed", "posture": "standing | sitting | lying"}},',
+      '  "thai_story_beat": "บทบรรยายฉากภาษาไทยสั้นๆ 1-2 ประโยคที่ตรงกับภาพ/ท่าโพสใหม่",',
       '  "summary_th": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าแก้ Prompt ตรงไหนบ้าง"',
       '}',
     ]
       .filter(Boolean)
       .join('\n');
 
+    const isCameraChangeRequest =
+      Boolean(instruction) &&
+      /(?:มุมมอง|มุมกล้อง|เปลี่ยนมุม|มุมสูง|มุมต่ำ|มุมนก|มุมมด|มุมเสย|มุมกด|มุมข้าง|ด้านข้าง|ด้านหลัง|ด้านหน้า|ข้ามไหล่|โคลสอัพ|โคลสอัป|ซูม|ระยะใกล้|ระยะกลาง|ระยะไกล|มุมกว้าง|ครึ่งตัว|เต็มตัว|บนลงล่าง|ล่างขึ้นบน|ระดับสายตา|close[\s-]?up|ecu|wide|medium|full[\s-]?body|angle|overhead|top[\s-]?down|low[\s-]?angle|high[\s-]?angle|bird|worm|pov|ots|over[\s-]?the[\s-]?shoulder|profile|rear\s+view|from\s+behind|from\s+above|from\s+below|camera|framing|perspective|dutch|macro|zoom)/i.test(
+        instruction
+      );
+
+    // Optionally load the selected Pose Reference image from Pose Library FIRST (always prefer standard pose image over depth map for Vision LLM accuracy)
+    let poseDataUrl: string | null = null;
+    const poseIdForVision = String(effectiveShot.pose_id || '').trim();
+    const poseModeForVision = String(effectiveShot.pose_ref_mode || 'image').trim().toLowerCase();
+    if (poseIdForVision && effectiveMode !== 'from_scratch') {
+      try {
+        const poseLibDir =
+          process.env.POSE_LIBRARY_DIR ||
+          'C:\\Users\\Administrator\\comfyui-flux2-dashboard\\data\\pose_library';
+        const relImg = String(effectiveShot.pose_image_rel || `img/${poseIdForVision}.png`).replace(/\\/g, '/');
+        const relDepth = String(effectiveShot.pose_depth_rel || `img/depth/${poseIdForVision}.png`).replace(/\\/g, '/');
+        const primary = path.resolve(poseLibDir, relImg);
+        const fallback = path.resolve(poseLibDir, relDepth);
+        const resolvedPose = fs.existsSync(primary) ? primary : fs.existsSync(fallback) ? fallback : '';
+        if (resolvedPose && resolvedPose.startsWith(path.resolve(poseLibDir) + path.sep)) {
+          const st = fs.statSync(resolvedPose);
+          if (st.isFile() && st.size > 1000 && st.size <= 8 * 1024 * 1024) {
+            const ext = path.extname(resolvedPose).toLowerCase();
+            const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
+            const b64 = fs.readFileSync(resolvedPose).toString('base64');
+            poseDataUrl = `data:${mime};base64,${b64}`;
+          }
+        }
+      } catch {
+        poseDataUrl = null;
+      }
+    }
+
+    // Load previously rendered panel image ONLY in 'patch' mode when no Pose Reference is active
+    let panelDataUrl: string | null = null;
+    if (effectiveMode === 'patch' && !poseDataUrl) {
+      try {
+        const panelRel =
+          String(effectiveShot.panel_image_rel || '').trim() ||
+          `storyboard/panels/shot_${String(shotId).padStart(3, '0')}.png`;
+        const resolvedPanel = path.resolve(pdir, panelRel);
+        if (resolvedPanel.startsWith(pdir + path.sep) && fs.existsSync(resolvedPanel)) {
+          const st = fs.statSync(resolvedPanel);
+          if (st.isFile() && st.size > 5000 && st.size <= 8 * 1024 * 1024) {
+            const ext = path.extname(resolvedPanel).toLowerCase();
+            const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
+            const b64 = fs.readFileSync(resolvedPanel).toString('base64');
+            panelDataUrl = `data:${mime};base64,${b64}`;
+          }
+        }
+      } catch {
+        panelDataUrl = null;
+      }
+    }
+
+    const isPoseFirst = effectiveMode === 'pose_first';
+    const isFromScratch = effectiveMode === 'from_scratch';
+
     const userPrompt = [
       `Shot #${effectiveShot.shot_id} (${effectiveShot.shot_code || ''}) — Title: ${effectiveShot.title || ''}`,
-      `Thai Story Beat: ${effectiveShot.thai_story_beat || ''}`,
+      `REWRITE MODE: ${effectiveMode.toUpperCase()}`,
+      isPoseFirst && poseDataUrl
+        ? `Selected Pose Reference (STEP 1 SOURCE — HIGHEST PRIORITY): ${effectiveShot.pose_title_th || poseIdForVision} (${poseIdForVision}, render_mode=${poseModeForVision})`
+        : '',
+      isPoseFirst
+        ? `Story Beat Context (EMOTIONAL INTENT ONLY — REWRITE thai_story_beat TO MATCH THE POSE IMAGE): ${effectiveShot.thai_story_beat || ''}`
+        : isFromScratch
+        ? `Original Story Beat (BACKGROUND CONTEXT ONLY — USER MANUAL DESCRIPTION BELOW HAS 100% PRIORITY): ${effectiveShot.thai_story_beat || ''}`
+        : `Thai Story Beat: ${effectiveShot.thai_story_beat || ''}`,
       effectiveShot.dialogue_or_narration_th ? `Dialogue/Narration: ${effectiveShot.dialogue_or_narration_th}` : '',
-      `Framing Focus: ${effectiveShot.framing_focus || 'full_scene'} | Mood: ${effectiveShot.mood || ''}`,
+      isPoseFirst
+        ? `Framing Focus Hint: ${effectiveShot.framing_focus || 'full_scene'} | Mood: ${effectiveShot.mood || ''}`
+        : `Framing Focus: ${effectiveShot.framing_focus || 'full_scene'} | Mood: ${effectiveShot.mood || ''}`,
       `Lighting Lock: ${effectiveShot.lighting_lock_en || ''}`,
-      `Current Shot Type / Angle: ${effectiveShot.shot_type || 'Medium Shot'} / ${effectiveShot.camera_angle || 'Eye-level'}`,
+      isPoseFirst
+        ? 'Shot Type / Camera Angle: DETERMINE STRICTLY FROM THE ATTACHED POSE IMAGE (ignore any previous angle).'
+        : isFromScratch
+        ? 'Shot Type / Camera Angle: DETERMINE FROM THE USER DESCRIPTION BELOW (build completely fresh).'
+        : isCameraChangeRequest
+        ? `Previous Shot Type / Angle (TO BE DISCARDED & REPLACED): ${effectiveShot.shot_type || 'Medium Shot'} / ${effectiveShot.camera_angle || 'Eye-level'}`
+        : `Current Shot Type / Angle: ${effectiveShot.shot_type || 'Medium Shot'} / ${effectiveShot.camera_angle || 'Eye-level'}`,
       prevShot
         ? `Previous Shot Continuity Context (#${prevShot.shot_id}): location_id="${prevShot.location_id || ''}", beat="${prevShot.thai_story_beat || ''}"`
         : '',
-      `Location:\n${JSON.stringify(activeLoc || { id: effectiveShot.location_id, name: 'Scene location' }, null, 2)}`,
+      carriedSleepingLabels.length > 0
+        ? `Carried-Over Character States (STRICT CONTINUITY — OBEY UNLESS EXPLICITLY WAKING UP):\n${carriedSleepingLabels.join('\n')}`
+        : '',
+      `Location (PLACE AT THE END OF keyframe_prompt_en IN POSE_FIRST / FROM_SCRATCH):\n${JSON.stringify(activeLoc || { id: effectiveShot.location_id, name: 'Scene location' }, null, 2)}`,
       `Active Characters & Baseline Outfits (STRICTLY RESPECT GENDER & KEEP EACH CHARACTER'S OUTFIT ISOLATED):\n${JSON.stringify(activeCharactersPayload, null, 2)}`,
-      `Previous (broken/weak) keyframe_prompt_en:\n${effectiveShot.keyframe_prompt_en || '(empty)'}`,
-      instruction
-        ? `USER FIX INSTRUCTION (FOLLOW STRICTLY):\n${instruction}`
-        : 'USER FIX INSTRUCTION:\nRewrite this shot prompt cleanly to fix any outfit/gender confusion, improve spatial blocking/standing posture/limb placement/proportions (+30% richer physical detail), and keep every character strictly locked to their own gender-appropriate wardrobe and reference proportions.',
+      !isFromScratch && !isPoseFirst
+        ? `Previous (broken/weak) keyframe_prompt_en:\n${effectiveShot.keyframe_prompt_en || '(empty)'}`
+        : '',
+      isPoseFirst
+        ? [
+            'POSE-FIRST 4-STEP PIPELINE (EXECUTE IN THIS EXACT ORDER):',
+            '1) STEP 1 — INSPECT POSE IMAGE & ADAPT THAI STORY BEAT: First visually inspect the attached pose image carefully (exact posture: standing/sitting/kneeling/lying, torso lean/twist, left/right arm & hand placement, leg & knee angles, contact points, facing & gaze direction). Rewrite `thai_story_beat` (1-2 concise natural Thai sentences) so the story action matches what actually happens in the pose image while preserving the scene\'s emotional intent.',
+            '2) STEP 2 — CAMERA ANGLE MATCHED TO POSE: Determine `shot_type` and `camera_angle` directly from the attached pose image\'s camera viewpoint and place that camera/framing clause as the VERY FIRST opening clause of `keyframe_prompt_en`.',
+            '3) STEP 3 — INJECT CHARACTERS INTO THE POSE: Place each active character (`[char_id]`, exact gender, age, hair, outfit/undressing state, facial expression matching the scene mood) directly into the figure slots seen in the pose image, preserving left/right/front/back layout and exact limb/contact positions.',
+            '4) STEP 4 — APPEND SCENE/LOCATION & LIGHTING AT THE END: Append the scene location (`activeLoc`), supporting furniture/ground surfaces compatible with the pose, `lighting_lock_en`, and visual style at the VERY END of `keyframe_prompt_en`.',
+            instruction
+              ? `EXTRA USER DIRECTION (apply cleanly on top without breaking the pose geometry):\n${instruction}`
+              : '',
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : isFromScratch
+        ? [
+            'FROM-SCRATCH MANUAL SCENE DESCRIPTION (SOLE SPECIFICATION — IGNORE ANY OLD PROMPT OR OLD IMAGE):',
+            instruction || effectiveShot.thai_story_beat || 'Describe the scene cleanly based on characters and location.',
+            'Build `keyframe_prompt_en` fresh in this clean structure: (1) camera shot type & angle matching the user description, (2) each active character with their exact `[char_id]`, isolated outfit, grounded pose & gaze, (3) location environment, props, lighting lock & visual style at the end.',
+            'Also rewrite `thai_story_beat` (1-2 concise Thai sentences) so it accurately reflects this newly described scene.',
+          ].join('\n\n')
+        : instruction
+        ? `USER FIX INSTRUCTION (FOLLOW STRICTLY):\n${instruction}${
+            isCameraChangeRequest
+              ? '\n\n⚠️ CAMERA / ANGLE CHANGE DETECTED: COMPLETELY PURGE the old shot_type, camera_angle, framing, and camera perspective from both the previous prompt and the attached image. Do NOT keep any leftover camera/crop words from the previous prompt. Rebuild the entire composition from scratch around the newly requested camera view, starting `keyframe_prompt_en` with the new shot type & camera angle in the very first clause, and update `shot_type`, `camera_angle`, `framing_focus`, and `motion_prompt_en` to match.'
+              : ''
+          }`
+        : 'USER FIX INSTRUCTION:\nRewrite this shot prompt cleanly to fix any outfit/gender confusion, improve spatial blocking/body posture/limb placement/proportions (+30% richer physical detail), and keep every character strictly locked to their own gender-appropriate wardrobe and reference proportions.',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -289,41 +541,44 @@ export async function POST(req: NextRequest) {
       headers['X-Title'] = 'ComfyUI Novel Storyboard Re-Prompt';
     }
 
-    // Optionally load the previously rendered panel image so Vision-enabled LLMs (Qwen4 + mmproj) can inspect actual visual defects
-    let panelDataUrl: string | null = null;
-    try {
-      const panelRel =
-        String(effectiveShot.panel_image_rel || '').trim() ||
-        `storyboard/panels/shot_${String(shotId).padStart(3, '0')}.png`;
-      const resolvedPanel = path.resolve(pdir, panelRel);
-      if (resolvedPanel.startsWith(pdir + path.sep) && fs.existsSync(resolvedPanel)) {
-        const st = fs.statSync(resolvedPanel);
-        if (st.isFile() && st.size > 5000 && st.size <= 8 * 1024 * 1024) {
-          const ext = path.extname(resolvedPanel).toLowerCase();
-          const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
-          const b64 = fs.readFileSync(resolvedPanel).toString('base64');
-          panelDataUrl = `data:${mime};base64,${b64}`;
-        }
-      }
-    } catch {
-      panelDataUrl = null;
-    }
-
     const effectiveTemp = Math.max(0.15, Math.min(0.65, reqTemp !== undefined ? reqTemp : 0.35));
+    const buildVisionNote = (hasPose: boolean, hasPanel: boolean): string => {
+      let visionNote = '';
+      if (hasPose) {
+        visionNote +=
+          '\n\n⚠️ ATTACHED POSE REFERENCE IMAGE (PRIMARY SOURCE FOR POSE, THAI BEAT & CAMERA ANGLE): ' +
+          `A standard pose reference image (${poseIdForVision}) is attached above. ` +
+          'Follow the 4-step order strictly: ' +
+          '(1) Inspect the EXACT posture, facing, head tilt, limb/hand/leg positions, and contact points visible in this pose image, and rewrite `thai_story_beat` (Thai) to match what happens in the pose; ' +
+          '(2) Set `shot_type`, `camera_angle`, and the opening clause of `keyframe_prompt_en` to match this pose image\'s exact camera viewpoint; ' +
+          '(3) Map each real character (`[char_id]`, identity, hair, skin tone, outfit, mood expression) onto the figure slots seen in the pose (do NOT render a mannequin or blank face); ' +
+          '(4) Put the location environment, compatible furniture/ground surfaces, lighting lock, and visual style at the END of `keyframe_prompt_en`.' +
+          (instruction ? ' Apply the extra user instruction cleanly on top where compatible.' : '');
+      }
+      if (hasPanel) {
+        visionNote +=
+          '\n\nATTACHED RENDERED IMAGE INSPECTION (VISION): The previously rendered image for this shot is attached above. ' +
+          (isCameraChangeRequest
+            ? 'The user is explicitly requesting a NEW CAMERA ANGLE / FRAMING. Use the attached image ONLY to see character outfits, environment continuity, and any visual defects to avoid — DO NOT preserve or copy the old camera angle, distance, or framing from this image. Completely redesign the camera placement and composition to match the new angle requested.'
+            : 'Visually inspect what actually went wrong (e.g. character staring at the camera instead of candid acting, both partners twisting outward toward the lens instead of facing each other, floating air gap between waist/pelvis and partner\'s groin/buttocks in intimate poses, cloned heads/limbs, wrong clothing, or proportion drift) and rewrite `keyframe_prompt_en` to fix EVERY defect you observe while obeying the user fix instruction.');
+      }
+      return visionNote;
+    };
     const buildLlmPayload = (withVision: boolean): Record<string, any> => {
-      const userContent: any =
-        withVision && panelDataUrl
-          ? [
-              { type: 'image_url', image_url: { url: panelDataUrl } },
-              {
-                type: 'text',
-                text:
-                  userPrompt +
-                  '\n\nATTACHED RENDERED IMAGE INSPECTION (VISION): The previously rendered image for this shot is attached above. ' +
-                  'Visually inspect what actually went wrong (e.g. character staring at the camera instead of candid acting, both partners twisting outward toward the lens instead of facing each other, floating air gap between waist/pelvis and partner\'s groin/buttocks in intimate poses, cloned heads/limbs, wrong clothing, or proportion drift) and rewrite `keyframe_prompt_en` to fix EVERY defect you observe while obeying the user fix instruction.',
-              },
-            ]
-          : userPrompt;
+      const hasPose = withVision && Boolean(poseDataUrl);
+      const hasPanel = withVision && Boolean(panelDataUrl && !poseDataUrl);
+      const hasAnyVisionImg = hasPose || hasPanel;
+      const userParts: any[] = [];
+      if (hasAnyVisionImg) {
+        if (hasPose && poseDataUrl) {
+          userParts.push({ type: 'image_url', image_url: { url: poseDataUrl } });
+        }
+        if (hasPanel && panelDataUrl) {
+          userParts.push({ type: 'image_url', image_url: { url: panelDataUrl } });
+        }
+        userParts.push({ type: 'text', text: userPrompt + buildVisionNote(hasPose, hasPanel) });
+      }
+      const userContent: any = hasAnyVisionImg ? userParts : userPrompt;
       const payload: Record<string, any> = {
         model: llmModel || (isOpenRouter ? 'thedrummer/cydonia-24b-v4.1' : 'qwen4-35b-a3b-uncensored'),
         messages: [
@@ -341,25 +596,67 @@ export async function POST(req: NextRequest) {
       return payload;
     };
 
-    let usedVision = Boolean(panelDataUrl);
-    let upstream = await fetch(`${cleanBase}/v1/chat/completions`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(buildLlmPayload(usedVision)),
-      cache: 'no-store',
-    });
+    const isOllama = cleanBase.includes(':11434') || cleanBase.toLowerCase().includes('ollama');
 
-    let data = await upstream.json().catch(() => ({}));
+    const callLlm = async (useVision: boolean) => {
+      if (isOllama) {
+        const hasPose = useVision && Boolean(poseDataUrl);
+        const hasPanel = useVision && Boolean(panelDataUrl && !poseDataUrl);
+        const userText = hasPose || hasPanel ? userPrompt + buildVisionNote(hasPose, hasPanel) : userPrompt;
+        const userMsg: Record<string, any> = { role: 'user', content: userText };
+        const ollamaImages: string[] = [];
+        if (hasPose && poseDataUrl) {
+          ollamaImages.push(poseDataUrl.includes(',') ? poseDataUrl.split(',', 2)[1] : poseDataUrl);
+        }
+        if (hasPanel && panelDataUrl) {
+          ollamaImages.push(panelDataUrl.includes(',') ? panelDataUrl.split(',', 2)[1] : panelDataUrl);
+        }
+        if (ollamaImages.length > 0) {
+          userMsg.images = ollamaImages;
+        }
+        const ollamaPayload: Record<string, any> = {
+          model: llmModel || 'gemma4:12b',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            userMsg,
+          ],
+          stream: false,
+          think: false,
+          format: 'json',
+          options: {
+            num_ctx: 16384,
+            num_predict: isGroup ? 2200 : 1800,
+            temperature: effectiveTemp,
+            top_p: 0.88,
+          },
+        };
+        const res = await fetch(`${cleanBase}/api/chat`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(ollamaPayload),
+          cache: 'no-store',
+        });
+        const json = await res.json().catch(() => ({}));
+        return { upstream: res, data: json, content: String(json?.message?.content || '') };
+      }
+
+      const res = await fetch(`${cleanBase}/v1/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(buildLlmPayload(useVision)),
+        cache: 'no-store',
+      });
+      const json = await res.json().catch(() => ({}));
+      return { upstream: res, data: json, content: String(json?.choices?.[0]?.message?.content || '') };
+    };
+
+    let usedVision = Boolean(panelDataUrl || poseDataUrl);
+    let { upstream, data, content: rawContent } = await callLlm(usedVision);
+
     // Automatic text-only fallback if the LLM server has Vision disabled or model does not support image_url
     if (!upstream.ok && usedVision) {
       usedVision = false;
-      upstream = await fetch(`${cleanBase}/v1/chat/completions`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(buildLlmPayload(false)),
-        cache: 'no-store',
-      });
-      data = await upstream.json().catch(() => ({}));
+      ({ upstream, data, content: rawContent } = await callLlm(false));
     }
 
     if (!upstream.ok) {
@@ -371,7 +668,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: msg }, { status: upstream.status });
     }
 
-    const rawContent = String(data?.choices?.[0]?.message?.content || '');
     const parsed = stripThinkingAndExtractJson<{
       keyframe_prompt_en?: string;
       negative_prompt_en?: string;
@@ -380,6 +676,8 @@ export async function POST(req: NextRequest) {
       camera_angle?: string;
       framing_focus?: string;
       character_ids?: string[];
+      character_states?: Record<string, { consciousness?: string; eyes?: string; posture?: string }>;
+      thai_story_beat?: string;
       summary_th?: string;
     }>(rawContent);
 
@@ -404,10 +702,21 @@ export async function POST(req: NextRequest) {
         ? parsed.character_ids.filter((id) => validCharSet.has(String(id)))
         : effectiveShot.character_ids;
 
-    // Merge updated fields back into storyboard.json
+    const nextCharStates =
+      parsed.character_states && typeof parsed.character_states === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.character_states).filter(([k, v]) => validCharSet.has(String(k)) && v && typeof v === 'object')
+          )
+        : effectiveShot.character_states;
+
+    // Merge updated fields back into storyboard.json and clear stale QA flags so the shot is ready for re-render & fresh QA
     const updatedShot = {
       ...effectiveShot,
       character_ids: nextCharIds,
+      ...(nextCharStates ? { character_states: nextCharStates } : {}),
+      ...(shouldSyncStoryBeat && parsed.thai_story_beat && parsed.thai_story_beat.trim()
+        ? { thai_story_beat: parsed.thai_story_beat.trim() }
+        : {}),
       keyframe_prompt_en: parsed.keyframe_prompt_en.trim(),
       negative_prompt_en:
         (parsed.negative_prompt_en && parsed.negative_prompt_en.trim()) || effectiveShot.negative_prompt_en,
@@ -416,6 +725,10 @@ export async function POST(req: NextRequest) {
       shot_type: (parsed.shot_type && parsed.shot_type.trim()) || effectiveShot.shot_type,
       camera_angle: (parsed.camera_angle && parsed.camera_angle.trim()) || effectiveShot.camera_angle,
       framing_focus: nextFramingFocus,
+      qa_status: undefined,
+      qa_score: undefined,
+      qa_issues_th: undefined,
+      qa_fix_suggestion: undefined,
     };
 
     sb.shots[shotIdx] = updatedShot;
@@ -425,6 +738,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       shot: updatedShot,
+      mode: effectiveMode,
       used_vision: usedVision,
       summary_th: (parsed.summary_th || 'เขียน Prompt ใหม่และบันทึกเรียบร้อยแล้ว').trim(),
     });

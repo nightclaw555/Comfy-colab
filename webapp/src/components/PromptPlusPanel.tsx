@@ -31,6 +31,8 @@ import {
   buildRefineMessages,
   callPromptPlusLlm,
   DEFAULT_OLLAMA_MODEL,
+  formatOllamaModelLabel,
+  isVideoPromptMode,
   modelSupportsVision,
   OPENROUTER_PRESET_MODELS,
   parseExpandResponse,
@@ -139,6 +141,9 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
   }, [taskMode]);
 
   const canUseVision = modelSupportsVision(llmProviderMode, llmModel, llmVisionEnabled);
+  const isVideoMode = isVideoPromptMode(style, taskMode);
+  const isVideoLockedRef =
+    isVideoMode && Boolean(imagePreview) && videoRefMode !== 'r2v_character_ref';
 
   const handleExpand = async () => {
     const rawIdea = positivePrompt.trim();
@@ -223,6 +228,9 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
         action,
         style,
         intensity,
+        taskMode,
+        hasReferenceImage: Boolean(imagePreview),
+        videoRefMode,
       });
       const rawOutput = await callPromptPlusLlm(
         llmUrl,
@@ -290,8 +298,21 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
             <Sparkles className="w-3.5 h-3.5 text-fuchsia-300" />
           </div>
           <div>
-            <div className="text-xs font-bold text-white flex items-center space-x-1.5">
+            <div className="text-xs font-bold text-white flex flex-wrap items-center gap-1.5">
               <span>AI Prompt Plus</span>
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${
+                  isVideoMode
+                    ? 'bg-indigo-500/15 text-indigo-200 border-indigo-400/30'
+                    : 'bg-amber-500/15 text-amber-200 border-amber-400/30'
+                }`}
+              >
+                {isVideoLockedRef
+                  ? '🎬 วิดีโอ + ภาพอ้างอิง (เน้นฟิสิกส์/การขยับ)'
+                  : isVideoMode
+                  ? '🎬 โหมดวิดีโอ'
+                  : '🖼️ โหมดภาพนิ่ง'}
+              </span>
               <span
                 className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold border ${
                   isLlmConnected
@@ -303,7 +324,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
               >
                 {llmProviderMode === 'ollama_local'
                   ? isLlmConnected
-                    ? `🦙 Ollama: ${llmModel || DEFAULT_OLLAMA_MODEL}`
+                    ? `🦙 Ollama: ${formatOllamaModelLabel(llmModel)}`
                     : '🦙 Ollama Offline'
                   : llmProviderMode === 'openrouter'
                   ? isLlmConnected
@@ -319,7 +340,11 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
               </span>
             </div>
             <p className="text-[10px] text-gray-400">
-              พิมพ์ไทยสั้นๆ แล้วกดขยาย เพื่อให้ AI เติมแสง อารมณ์ เสื้อผ้า ฉากหลัง และระยะเลนส์ให้อัตโนมัติ
+              {isVideoLockedRef
+                ? 'รับรู้ภาพอ้างอิงแล้ว: จะเน้นเพิ่มฟิสิกส์และการขยับที่เป็นธรรมชาติของคนและวัตถุในฉาก โดยคงฉากและแสงเดิมไว้'
+                : isVideoMode
+                ? 'โหมดวิดีโอ: พิมพ์ไอเดียสั้นๆ เพื่อให้ AI ขยายการเคลื่อนไหว ฟิสิกส์ มุมกล้อง และเสียงประกอบอัตโนมัติ'
+                : 'โหมดภาพนิ่ง: พิมพ์ไทยสั้นๆ แล้วกดขยาย เพื่อให้ AI เติมแสง อารมณ์ เสื้อผ้า ฉากหลัง และระยะเลนส์ให้อัตโนมัติ'}
             </p>
           </div>
         </div>
@@ -387,16 +412,16 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
           <select
             value={llmModel || DEFAULT_OLLAMA_MODEL}
             onChange={(e) => onChangeLlmModel(e.target.value)}
-            className="flex-1 min-w-[180px] bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-mono focus:outline-none focus:border-emerald-400"
+            title={llmModel || DEFAULT_OLLAMA_MODEL}
+            className="flex-1 min-w-[180px] bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-medium focus:outline-none focus:border-emerald-400"
           >
             {(ollamaModels && ollamaModels.length > 0
               ? ollamaModels
               : [llmModel || DEFAULT_OLLAMA_MODEL]
             ).map((m) => (
-              <option key={m} value={m}>
-                {m}
+              <option key={m} value={m} title={m}>
+                {formatOllamaModelLabel(m)}
                 {m.toLowerCase().includes('gemma4') ? ' • 👁️ Vision' : ''}
-                {m.toLowerCase().includes('uncensored') ? ' • 🔓 Uncensored' : ''}
               </option>
             ))}
           </select>
@@ -484,21 +509,34 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
           </select>
         </div>
 
-        <div className="flex items-center justify-between bg-studio-950/70 border border-studio-800 rounded-lg px-2 py-1">
+        <div
+          className={`flex items-center justify-between bg-studio-950/70 border border-studio-800 rounded-lg px-2 py-1 ${
+            isVideoLockedRef ? 'opacity-60' : ''
+          }`}
+          title={
+            isVideoLockedRef
+              ? 'โหมดวิดีโอที่มีภาพอ้างอิงจะคงแสงและฉากเดิมตามภาพ ไม่กำหนดแสงใหม่'
+              : undefined
+          }
+        >
           <span className="text-gray-400">โทนแสง:</span>
-          <select
-            value={lighting}
-            onChange={(e) => setLighting(e.target.value as PromptLighting)}
-            className="bg-transparent text-gray-100 font-semibold focus:outline-none"
-          >
-            <option value="auto" className="bg-studio-900">ให้ AI เลือก</option>
-            <option value="everyday_indoor" className="bg-studio-900">แสงในห้องธรรมดา (สีไม่ติด AI)</option>
-            <option value="natural" className="bg-studio-900">แสงธรรมชาติ</option>
-            <option value="golden_hour" className="bg-studio-900">Golden Hour</option>
-            <option value="neon_night" className="bg-studio-900">กลางคืน / นีออน</option>
-            <option value="chiaroscuro" className="bg-studio-900">แสงเงาจัด (Chiaroscuro)</option>
-            <option value="studio_softbox" className="bg-studio-900">สตูดิโอ Softbox</option>
-          </select>
+          {isVideoLockedRef ? (
+            <span className="text-emerald-300 font-semibold">คงแสงเดิมตามภาพ</span>
+          ) : (
+            <select
+              value={lighting}
+              onChange={(e) => setLighting(e.target.value as PromptLighting)}
+              className="bg-transparent text-gray-100 font-semibold focus:outline-none"
+            >
+              <option value="auto" className="bg-studio-900">ให้ AI เลือก</option>
+              <option value="everyday_indoor" className="bg-studio-900">แสงในห้องธรรมดา (สีไม่ติด AI)</option>
+              <option value="natural" className="bg-studio-900">แสงธรรมชาติ</option>
+              <option value="golden_hour" className="bg-studio-900">Golden Hour</option>
+              <option value="neon_night" className="bg-studio-900">กลางคืน / นีออน</option>
+              <option value="chiaroscuro" className="bg-studio-900">แสงเงาจัด (Chiaroscuro)</option>
+              <option value="studio_softbox" className="bg-studio-900">สตูดิโอ Softbox</option>
+            </select>
+          )}
         </div>
       </div>
 
@@ -574,7 +612,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>
                 {llmProviderMode === 'ollama_local'
-                  ? `${llmModel || DEFAULT_OLLAMA_MODEL} กำลังคิดและเขียนรายละเอียด...`
+                  ? `${formatOllamaModelLabel(llmModel)} กำลังคิดและเขียนรายละเอียด...`
                   : 'AI กำลังคิดและเขียนรายละเอียด...'}
               </span>
             </>
@@ -584,7 +622,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
               <span>
                 ✨ ขยายพรอมต์ (
                 {llmProviderMode === 'ollama_local'
-                  ? `Ollama: ${llmModel || DEFAULT_OLLAMA_MODEL}`
+                  ? `Ollama: ${formatOllamaModelLabel(llmModel)}`
                   : llmProviderMode === 'openrouter'
                   ? 'OpenRouter API'
                   : llmProviderMode === 'custom_api'

@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import PosePickerModal, { PoseLibraryItem } from './PosePickerModal';
+import PanelInpaintModal from './PanelInpaintModal';
 import {
   BookOpen,
   Upload,
@@ -31,6 +33,7 @@ import {
   Wand2,
   Languages,
   Check,
+  Paintbrush,
 } from 'lucide-react';
 import {
   ConnectionConfig,
@@ -52,7 +55,7 @@ import {
   QueueItem,
   VideoQualityProfile,
 } from '../types';
-import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
+import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS, formatOllamaModelLabel } from '../lib/promptPlus';
 import { triggerStudioAlert } from '../lib/studioAlerts';
 import { containsThai, translateBatchLightweight } from '../lib/lightTranslate';
 import { BilingualPromptField } from './BilingualPromptField';
@@ -281,6 +284,25 @@ const MANGA_SUB_STYLES: Array<{ id: MangaSubStyle; label: string }> = [
   { id: 'dark_fantasy_comic', label: 'Dark Fantasy' },
 ];
 
+const isMiniMaxH3LocalModel = (name?: string) => {
+  const low = String(name || '').toLowerCase();
+  return (
+    low.includes('minimax') &&
+    (low.includes('h3-image') || low.includes('h3_image') || low.includes('h3image'))
+  );
+};
+
+const isFluxNativeRefLocalModel = (name?: string) => {
+  const low = String(name || '').toLowerCase();
+  return (
+    low.includes('flux3') ||
+    low.includes('flux-3') ||
+    low.includes('klein') ||
+    low.includes('moody') ||
+    low.includes('miracle')
+  );
+};
+
 const FALLBACK_LOCAL_MODELS: LocalHubModelInfo[] = [
   {
     name: 'qwen-image-2.1-step90000-INT8-ConvRot-comfy.safetensors',
@@ -303,12 +325,32 @@ const FALLBACK_LOCAL_MODELS: LocalHubModelInfo[] = [
     default_cfg: 1,
   },
   {
+    name: 'minimax_h3_image_pruned_int8_convrot.safetensors',
+    display_name: 'MiniMax-H3-Image INT8 ConvRot [Tela Engine ⚡ คุณภาพสูงสุด]',
+    category: 'minimax',
+    family_label: 'MiniMax-H3-Image (Tela INT8)',
+    companion_summary: 'Tela Bare-Metal · Qwen3-VL 32B INT4 + H3 Image VAE',
+    supports_multi_ref: true,
+    default_steps: 6,
+    default_cfg: 1,
+  },
+  {
+    name: 'minimax-h3-image-int4.safetensors',
+    display_name: 'MiniMax-H3-Image INT4 [Tela Engine ⚡ เร็ว]',
+    category: 'minimax',
+    family_label: 'MiniMax-H3-Image (Tela INT4)',
+    companion_summary: 'Tela Bare-Metal · Qwen3-VL 32B INT4 + H3 Image VAE',
+    supports_multi_ref: true,
+    default_steps: 6,
+    default_cfg: 1,
+  },
+  {
     name: 'moodyDesireMix_v31_fp8.safetensors',
     display_name: 'MoodyDesireMix v3.1 FP8 [FLUX.2 Klein 9B]',
     category: 'klein',
     family_label: 'FLUX.2 Klein 9B',
     companion_summary: 'Qwen3 8B + FLUX.2 VAE',
-    supports_multi_ref: false,
+    supports_multi_ref: true,
     default_steps: 8,
     default_cfg: 2,
   },
@@ -318,7 +360,7 @@ const FALLBACK_LOCAL_MODELS: LocalHubModelInfo[] = [
     category: 'flux3',
     family_label: 'FLUX.3 Klein',
     companion_summary: 'Qwen3-VL 4B + FLUX.2 VAE',
-    supports_multi_ref: false,
+    supports_multi_ref: true,
     default_steps: 8,
     default_cfg: 1,
   },
@@ -373,6 +415,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [forceStoryboard, setForceStoryboard] = useState(false);
   const [maxPanelsInput, setMaxPanelsInput] = useState('');
   const [useLocationRef, setUseLocationRef] = useState(true);
+  const [twoPassLocationReangle, setTwoPassLocationReangle] = useState(false);
   const [autoDisconnect, setAutoDisconnect] = useState(false);
   const [forcePanels, setForcePanels] = useState(false);
   const [expandedShotIds, setExpandedShotIds] = useState<Record<number, boolean>>({});
@@ -385,6 +428,14 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [savingShotId, setSavingShotId] = useState<number | null>(null);
   const [repromptOpenShotId, setRepromptOpenShotId] = useState<number | null>(null);
   const [repromptNotes, setRepromptNotes] = useState<Record<number, string>>({});
+  const [repromptModeByShot, setRepromptModeByShot] = useState<
+    Record<number, 'from_scratch' | 'pose_first' | 'patch'>
+  >({});
+  const [syncStoryBeatByShot, setSyncStoryBeatByShot] = useState<Record<number, boolean>>({});
+  const [posePickerShot, setPosePickerShot] = useState<NovelShot | null>(null);
+  const [inpaintShot, setInpaintShot] = useState<NovelShot | null>(null);
+  const [mediaBustVersion, setMediaBustVersion] = useState<number>(0);
+  const [autoPickingPoseId, setAutoPickingPoseId] = useState<number | null>(null);
   const [repromptingShotId, setRepromptingShotId] = useState<number | null>(null);
   const [shotThaiDrafts, setShotThaiDrafts] = useState<
     Record<number, Partial<Record<ShotThaiField, string>>>
@@ -1279,6 +1330,12 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             camera_movement: resolvedShot.camera_movement,
             mood: resolvedShot.mood,
             framing_focus: resolvedShot.framing_focus,
+            pose_id: resolvedShot.pose_id ?? null,
+            pose_ref_mode: resolvedShot.pose_ref_mode ?? null,
+            pose_title_th: resolvedShot.pose_title_th ?? null,
+            pose_thumb_url: resolvedShot.pose_thumb_url ?? null,
+            pose_image_rel: resolvedShot.pose_image_rel ?? null,
+            pose_depth_rel: resolvedShot.pose_depth_rel ?? null,
             continuity_mode: resolvedShot.continuity_mode,
             estimated_duration_sec: resolvedShot.estimated_duration_sec,
             lighting_lock_en: resolvedShot.lighting_lock_en,
@@ -1313,12 +1370,26 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   };
 
-  const handleRePromptShot = async (shot: NovelShot, alsoRenderImage = false) => {
+  const handleRePromptShot = async (
+    shot: NovelShot,
+    alsoRenderImage = false,
+    modeOverride?: 'from_scratch' | 'pose_first' | 'patch'
+  ) => {
     if (!currentProject) return;
     if (repromptingShotId !== null) return;
+    const effectiveMode: 'from_scratch' | 'pose_first' | 'patch' =
+      modeOverride || repromptModeByShot[shot.shot_id] || (shot.pose_id ? 'pose_first' : 'from_scratch');
+    const syncStoryBeat = syncStoryBeatByShot[shot.shot_id] ?? effectiveMode !== 'patch';
+    const instruction = (repromptNotes[shot.shot_id] || '').trim();
+    if (effectiveMode === 'from_scratch' && !instruction) {
+      onNotify(
+        'กรุณาพิมพ์คำอธิบายฉากที่ต้องการก่อน หรือสลับไปโหมด Pose-First / แก้จากภาพเดิมครับ',
+        'warn'
+      );
+      return;
+    }
     setRepromptingShotId(shot.shot_id);
     try {
-      const instruction = (repromptNotes[shot.shot_id] || '').trim();
       const res = await fetch('/api/novel/reprompt', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1326,6 +1397,8 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
           project: currentProject.slug,
           shotId: shot.shot_id,
           instruction,
+          mode: effectiveMode,
+          syncStoryBeat,
           shotDraft: shot,
           llmUrl: connection.llmUrl,
           llmModel: connection.llmModel,
@@ -1359,7 +1432,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       setRepromptOpenShotId(null);
       await loadProjects(true);
       onNotify(
-        `✨ Re-Prompt${data.used_vision ? ' (👁️ Vision เห็นภาพเดิม)' : ''} Shot #${shot.shot_id} สำเร็จ: ${
+        `✨ Re-Prompt [${data.mode || effectiveMode}]${data.used_vision ? ' (👁️ Vision)' : ''} Shot #${shot.shot_id} สำเร็จ: ${
           data.summary_th || 'อัปเดต Prompt แล้ว'
         }`,
         'success'
@@ -1368,6 +1441,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         await startNovelJob('gen-panels', {
           shotId: shot.shot_id,
           useLocationRef,
+          twoPassLocationReangle: useLocationRef && twoPassLocationReangle,
           force: true,
         });
       }
@@ -1375,6 +1449,60 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       onNotify(`Re-Prompt ล้มเหลว: ${e?.message || e}`, 'warn');
     } finally {
       setRepromptingShotId(null);
+    }
+  };
+
+  const handleAutoPickPose = async (shot: NovelShot, autoDescribe = true) => {
+    const personCount = shot.character_ids?.length || 0;
+    if (personCount === 0) {
+      onNotify('ฉากนี้ยังไม่มีตัวละคร (0 คน) กรุณาเลือกตัวละครก่อนใช้ Auto-Pose', 'warn');
+      return;
+    }
+    setAutoPickingPoseId(shot.shot_id);
+    try {
+      const res = await fetch('/api/novel/poses/auto-pick', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          person_count: personCount,
+          exclude_ids: shot.pose_id ? [shot.pose_id] : [],
+          intensity: currentProject?.project?.intensity || 'sfw',
+          camera_angle: shot.camera_angle || '',
+          title: shot.title || '',
+          thai_story_beat: shot.thai_story_beat || '',
+          keyframe_prompt_en: shot.keyframe_prompt_en || '',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok || !data.pose) {
+        onNotify(
+          data?.error || 'ไม่พบท่าโพสที่ตรงจำนวนตัวละคร — เปิดหน้าต่างให้เลือกเองครับ',
+          'warn'
+        );
+        setPosePickerShot(shot);
+        return;
+      }
+      const mode: 'image' | 'depth' = data.pose_ref_mode || 'image';
+      const updated: NovelShot = {
+        ...shot,
+        pose_id: data.pose.id,
+        pose_ref_mode: mode,
+        pose_title_th: data.pose.title_th,
+        pose_thumb_url:
+          mode === 'depth' && data.pose.has_depth ? data.pose.depth_url : data.pose.thumb_url,
+        pose_image_rel: data.pose.image_rel,
+        pose_depth_rel: data.pose.depth_rel,
+      };
+      await handleSaveShot(updated, false);
+      setRepromptModeByShot((prev) => ({ ...prev, [shot.shot_id]: 'pose_first' }));
+      if (autoDescribe) {
+        await handleRePromptShot(updated, false, 'pose_first');
+      }
+    } catch (e: any) {
+      onNotify(e?.message || 'Auto-Pose ไม่สำเร็จ — เปิดหน้าต่างให้เลือกเองครับ', 'warn');
+      setPosePickerShot(shot);
+    } finally {
+      setAutoPickingPoseId(null);
     }
   };
 
@@ -1619,14 +1747,15 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             <select
               value={connection.llmModel || DEFAULT_OLLAMA_MODEL}
               onChange={(e) => onChangeLlmModel(e.target.value)}
-              className="bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-mono max-w-[210px]"
+              title={connection.llmModel || DEFAULT_OLLAMA_MODEL}
+              className="bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-medium max-w-[210px]"
             >
               {(connection.ollamaModels && connection.ollamaModels.length > 0
                 ? connection.ollamaModels
                 : [connection.llmModel || DEFAULT_OLLAMA_MODEL]
               ).map((m) => (
-                <option key={m} value={m}>
-                  {m}
+                <option key={m} value={m} title={m}>
+                  {formatOllamaModelLabel(m)}
                 </option>
               ))}
             </select>
@@ -1779,6 +1908,16 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                       </option>
                     ))}
                   </select>
+                  {isMiniMaxH3LocalModel(uploadLocalModel) && (
+                    <p className="mt-1 text-[10px] text-emerald-300/90">
+                      ⚡ Tela Engine · 2K · 6 Steps / CFG 1.0 / Euler · Native Ref (&lt;Picture N&gt;)
+                    </p>
+                  )}
+                  {isFluxNativeRefLocalModel(uploadLocalModel) && (
+                    <p className="mt-1 text-[10px] text-sky-300/90">
+                      ✨ Native Reference (method: none · ไม่ใช้ Plugin)
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -1913,6 +2052,16 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                       </option>
                     ))}
                   </select>
+                  {isMiniMaxH3LocalModel(activeLocalModel) && (
+                    <p className="mt-1 text-[10px] text-emerald-300/90">
+                      ⚡ Tela Engine · 2K · 6 Steps / CFG 1.0 / Euler · Native Ref (&lt;Picture N&gt;)
+                    </p>
+                  )}
+                  {isFluxNativeRefLocalModel(activeLocalModel) && (
+                    <p className="mt-1 text-[10px] text-sky-300/90">
+                      ✨ Native Reference (method: none · ไม่ใช้ Plugin)
+                    </p>
+                  )}
                 </div>
               );
             })()}
@@ -1924,9 +2073,20 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 onChange={(e) => handlePatchProject({ aspect_ratio: e.target.value as NovelAspectRatio })}
                 className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2 py-1.5 text-xs text-white"
               >
-                <option value="16:9">16:9 (1536×864)</option>
-                <option value="9:16">9:16 (864×1536)</option>
-                <option value="1:1">1:1 (1280×1280)</option>
+                {currentProject.project.image_engine === 'local_flux' &&
+                isMiniMaxH3LocalModel(currentProject.project.local_model || defaultLocalModel) ? (
+                  <>
+                    <option value="16:9">16:9 (2560×1440 · 2K)</option>
+                    <option value="9:16">9:16 (1440×2560 · 2K)</option>
+                    <option value="1:1">1:1 (1920×1920 · 2K)</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="16:9">16:9 (1536×864)</option>
+                    <option value="9:16">9:16 (864×1536)</option>
+                    <option value="1:1">1:1 (1280×1280)</option>
+                  </>
+                )}
               </select>
             </div>
 
@@ -2587,6 +2747,11 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                       const refImgSrc = refFileMeta
                         ? mediaUrl(char.ref_image_rel || `bible/refs/${refFname}`, refFileMeta.mtimeMs)
                         : '';
+                      const headRefFname = `${char.id}__head_bust.png`;
+                      const headRefMeta = currentProject.files.refs[headRefFname];
+                      const headRefImgSrc = headRefMeta
+                        ? mediaUrl(`bible/refs/${headRefFname}`, headRefMeta.mtimeMs)
+                        : '';
 
                       const updateChar = (patch: Partial<NovelCharacter>) => {
                         const next = [...characters];
@@ -2600,19 +2765,33 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           className="bg-studio-950 border border-studio-800 rounded-xl p-4 space-y-3"
                         >
                           <div className="flex gap-3.5">
-                            <div className="w-36 h-36 rounded-xl bg-studio-950 border border-studio-700 overflow-hidden shrink-0 flex items-center justify-center relative group p-0.5">
-                              {refImgSrc ? (
-                                <>
+                            <div className="flex gap-1.5 shrink-0">
+                              <div className="w-24 h-36 rounded-xl bg-studio-950 border border-studio-700 overflow-hidden shrink-0 flex items-center justify-center relative group p-0.5">
+                                {headRefImgSrc ? (
+                                  <img
+                                    src={headRefImgSrc}
+                                    alt={`${char.name} Head Bust`}
+                                    className="w-full h-full object-cover object-top cursor-pointer rounded-lg"
+                                    onClick={() => setLightboxUrl({ url: headRefImgSrc, title: `${char.name} (Head & Bare-Shoulders Ref)` })}
+                                  />
+                                ) : (
+                                  <span className="text-[10px] text-gray-500 text-center px-1.5 leading-tight">ยังไม่มีรูป<br/>หัว+ไหล่เปลือย</span>
+                                )}
+                                <span className="absolute bottom-1 left-1 right-1 text-[9px] text-center bg-black/70 text-cyan-200 rounded px-1 py-0.5 pointer-events-none">หัว+ไหล่</span>
+                              </div>
+                              <div className="w-28 h-36 rounded-xl bg-studio-950 border border-studio-700 overflow-hidden shrink-0 flex items-center justify-center relative group p-0.5">
+                                {refImgSrc ? (
                                   <img
                                     src={refImgSrc}
                                     alt={char.name}
                                     className="w-full h-full object-contain cursor-pointer rounded-lg"
-                                    onClick={() => setLightboxUrl({ url: refImgSrc, title: `${char.name} (Character Ref)` })}
+                                    onClick={() => setLightboxUrl({ url: refImgSrc, title: `${char.name} (Full-Body Outfit Ref)` })}
                                   />
-                                </>
-                              ) : (
-                                <span className="text-[11px] text-gray-500 text-center px-2">ยังไม่มีแผ่น Ref หลายมุม</span>
-                              )}
+                                ) : (
+                                  <span className="text-[10px] text-gray-500 text-center px-1.5 leading-tight">ยังไม่มีรูป<br/>เต็มตัว+ชุด</span>
+                                )}
+                                <span className="absolute bottom-1 left-1 right-1 text-[9px] text-center bg-black/70 text-indigo-200 rounded px-1 py-0.5 pointer-events-none">เต็มตัว+ชุด</span>
+                              </div>
                             </div>
 
                             <div className="flex-1 min-w-0 space-y-2">
@@ -2663,10 +2842,10 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                   }
                                   disabled={activeJob?.status === 'running'}
                                   className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center space-x-1"
-                                  title="เจนแผ่น Ref หลายมุม (หัว หน้าตรง/3-4/หันข้าง + เต็มตัว หน้า/หันข้าง/หลัง) รวมเป็น 1 แผ่นเพื่อล็อกหน้าและสัดส่วนรูปร่างทุกมุม"
+                                  title="เจนภาพ Ref แยก 2 รูป: (1) หัว+ไหล่เปลือยความละเอียดสูง และ (2) เต็มตัว+ชุดหลักที่ล็อกหน้าจากรูปแรก"
                                 >
                                   <Sparkles className="w-3 h-3" />
-                                  <span>{refImgSrc ? 'เจน Ref หลายมุมใหม่' : 'เจน Ref หลายมุม'}</span>
+                                  <span>{refImgSrc ? 'เจน Ref ใหม่ (หัว+ชุด)' : 'เจน Ref (หัว+ชุด)'}</span>
                                 </button>
 
                                 <label className="px-2.5 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-200 text-[11px] font-semibold cursor-pointer flex items-center space-x-1">
@@ -2917,6 +3096,20 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                       />
                       <span>แนบ Location Ref (อัตโนมัติตามมุมกล้อง)</span>
                     </label>
+                    {useLocationRef && (
+                      <label
+                        className="flex items-center space-x-1 text-[11px] text-cyan-300 cursor-pointer"
+                        title="2-Pass Re-angle: เมื่อช็อตเป็นมุมกล้องใหม่ (Low/High/Dutch/OTS/Rear/Side/Reverse/POV) จะเจนฉากเปล่ามุมใหม่ก่อน (Pass 1) แล้วแคชไว้ที่ bible/locations/angles/ จากนั้นค่อยเจนตัวละครใส่ฉากมุมใหม่ (Pass 2)"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={twoPassLocationReangle}
+                          onChange={(e) => setTwoPassLocationReangle(e.target.checked)}
+                          className="accent-cyan-500"
+                        />
+                        <span>2-Pass Re-angle ฉาก</span>
+                      </label>
+                    )}
                     <label className="flex items-center space-x-1 text-[11px] text-gray-300 cursor-pointer">
                       <input
                         type="checkbox"
@@ -2974,6 +3167,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           chapter: sbChapterFilter === 'all' ? '' : sbChapterFilter,
                           maxPanels: maxPanelsInput ? Number(maxPanelsInput) : undefined,
                           useLocationRef,
+                          twoPassLocationReangle: useLocationRef && twoPassLocationReangle,
                           force: forcePanels,
                           autoDisconnect,
                         });
@@ -3000,7 +3194,10 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                     const fname = `shot_${String(shot.shot_id).padStart(3, '0')}.png`;
                     const pMeta = currentProject.files.panels[fname];
                     const imgSrc = pMeta
-                      ? mediaUrl(shot.panel_image_rel || `storyboard/panels/${fname}`, pMeta.mtimeMs)
+                      ? mediaUrl(
+                          shot.panel_image_rel || `storyboard/panels/${fname}`,
+                          pMeta.mtimeMs + mediaBustVersion
+                        )
                       : '';
                     const isExpanded = Boolean(expandedShotIds[shot.shot_id]);
 
@@ -3505,133 +3702,354 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           </div>
                         )}
 
-                        {/* Inline AI Re-Prompt Fix Panel */}
-                        {repromptOpenShotId === shot.shot_id && (
-                          <div className="bg-fuchsia-950/30 border border-fuchsia-500/40 rounded-xl p-2.5 space-y-2 text-[11px]">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-fuchsia-200 flex items-center space-x-1">
-                                <Wand2 className="w-3.5 h-3.5 text-fuchsia-400" />
-                                <span>AI Re-Prompt Shot #{shot.shot_id} (เขียน Prompt แก้ใหม่)</span>
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => setRepromptOpenShotId(null)}
-                                className="text-gray-400 hover:text-white p-0.5"
-                                title="ปิด"
-                              >
-                                <X className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                            <textarea
-                              rows={2}
-                              value={repromptNotes[shot.shot_id] || ''}
-                              onChange={(e) =>
-                                setRepromptNotes((prev) => ({
-                                  ...prev,
-                                  [shot.shot_id]: e.target.value,
-                                }))
-                              }
-                              placeholder="ระบุจุดที่อยากให้ AI แก้ เช่น ผู้ชายต้องใส่กางเกงว่ายน้ำไม่ใช่บิกินี่, แยกตำแหน่งยืนให้ชัดเจน, ปรับมุมกล้อง... (ปล่อยว่างเพื่อให้ AI ตรวจแก้และขยายรายละเอียดอัตโนมัติ)"
-                              className="w-full bg-studio-950 border border-fuchsia-500/30 rounded-lg p-2 text-gray-100 placeholder:text-gray-500 focus:outline-none focus:border-fuchsia-400"
-                            />
-                            <div className="flex flex-wrap gap-1">
-                              {[
-                                {
-                                  label: '🎥 แคนดิด/หันหากันธรรมชาติ',
-                                  text: 'ปรับเป็นมุมกล้องแคนดิด 100% ห้ามตัวละครมองกล้องหรือหันหน้า/หันลำตัวออกหากล้องทั้งคู่ ให้ตัวละครหันหน้าและร่างกายเข้าหากันตามหลักกายวิภาคจริง (ใช้มุมหันข้าง Side Profile, มุมเฉียง 3/4 หรือข้ามไหล่แทน เพื่อให้ท่ายืนและท่าร่วมรักสมจริงไม่ผิดรูป)',
-                                },
-                                {
-                                  label: '🔥 แนบชิดเอว-เป้า (ไร้ช่องว่าง)',
-                                  text: 'จัดตำแหน่งร่างกายท่าร่วมรักให้สมจริงไร้ช่องว่าง: ถ้าอยู่หว่างขาให้สะโพกและเอวผู้ชายแทรกแนบสนิทติดอวัยวะฝ่ายหญิงโดยตรง (pelvis pressed flush against her groin, zero gap) ถ้าเข้าจากด้านหลังให้เอวและสะโพกผู้ชายแนบสนิทติดบั้นท้ายและอวัยวะด้านหลังของฝ่ายหญิง (waist and pelvis pressed flush against her buttocks and rear groin, zero gap) และใช้มุมแคนดิดด้านข้างหรือเฉียง 3/4',
-                                },
-                                {
-                                  label: '👕 แยกชุดชาย/หญิงให้ชัด',
-                                  text: 'แยกชุดของตัวละครชายและหญิงใน Prompt ให้ชัดเจน ผู้ชายต้องใส่ชุดผู้ชายเท่านั้น ห้ามเอาชุดผู้หญิงมาปนกับผู้ชาย',
-                                },
-                                {
-                                  label: '🧍 แก้ท่ายืน/สัดส่วนหลายคน',
-                                  text: 'บรรยายตำแหน่งยืนซ้าย-ขวา-หน้า-หลัง ท่าวางแขนขาทั้งสองข้าง และความสูง/สัดส่วนธรรมชาติให้ชัดเจน ป้องกันสัดส่วนผิดเพี้ยน',
-                                },
-                                {
-                                  label: '📐 เปลี่ยนมุมกล้องใหม่',
-                                  text: 'เปลี่ยนมุมกล้องและองค์ประกอบภาพใหม่ให้ไดนามิก เป็นธรรมชาติ และเห็นตัวละครชัดเจนขึ้น',
-                                },
-                                {
-                                  label: '🚫 แก้หัว/คนโคลนซ้ำ',
-                                  text: 'แก้จำนวนคนให้ตรงเป๊ะ ห้ามมีหัวซ้ำหรือมือเกิน ห้ามบรรยายสีหน้าของคนที่หันหลังหรือหน้าซุกอก',
-                                },
-                                {
-                                  label: '🚗📱 แก้ฟิสิกส์รถ/จอมือถือ',
-                                  text: 'แก้ทิศทางกล้องให้ถูกหลักฟิสิกส์ 3 มิติ: ห้ามโชว์ทั้งหน้าคนดูและภาพบนจอมือถือพร้อมกัน (เห็นแค่หลังเครื่องหรือเปลี่ยนเป็นมุม OTS) และในรถเบาะทุกแถวต้องหันไปข้างหน้าทิศเดียวกัน',
-                                },
-                                {
-                                  label: '👁️ ECU ดวงตา/ริมฝีปาก',
-                                  text: 'เปลี่ยนเป็น Extreme Close-up (ECU) ซูมใกล้มากที่ดวงตา แววตา ขนตา หรือริมฝีปากที่สื่ออารมณ์ลึกซึ้ง ระยะชัดตื้นจัด ตั้ง framing_focus="face_ecu" และ shot_type="Extreme Close-up (ECU)"',
-                                },
-                                {
-                                  label: '✋ ซูมมือ/นิ้ว/แขนขา',
-                                  text: 'เปลี่ยนเป็น Macro Body Detail ซูมใกล้มากที่ปลายนิ้ว มือ ข้อมือ แขน ขา เท้า หรือผิวสัมผัสในฉาก โดยครอปใบหน้าและศีรษะออกจากเฟรมอย่างตั้งใจ ตั้ง framing_focus="body_detail" และ shot_type="Macro Body Detail"',
-                                },
-                                {
-                                  label: '🪞 มุมมองผ่านกรอบ/เงาสะท้อน',
-                                  text: 'จัดองค์ประกอบแบบ Frame-within-Frame (แอบมองผ่านกรอบประตู ม่าน ราวบันได) หรือ Reflection Shot (เงาสะท้อนในกระจก/หน้าต่าง) พร้อมพื้นที่ว่างและแสงเงาแบบภาพยนตร์',
-                                },
-                                {
-                                  label: '🌫️ ช็อตสัญลักษณ์/บรรยากาศ',
-                                  text: 'เปลี่ยนเป็น Symbolic Insert ซูมวัตถุสำคัญ แสงลอดหน้าต่าง เงา หรือบรรยากาศที่สื่ออารมณ์แทนคน โดยไม่มีตัวละครในเฟรม (character_ids=[], framing_focus="object_atmosphere", shot_type="Symbolic Insert")',
-                                },
-                              ].map((preset) => (
-                                <button
-                                  key={preset.label}
-                                  type="button"
-                                  onClick={() =>
-                                    setRepromptNotes((prev) => ({
-                                      ...prev,
-                                      [shot.shot_id]: prev[shot.shot_id]
-                                        ? `${prev[shot.shot_id].trim()} + ${preset.text}`
-                                        : preset.text,
-                                    }))
-                                  }
-                                  className="px-2 py-0.5 rounded-full bg-studio-900 hover:bg-fuchsia-900/50 border border-fuchsia-500/30 text-[10px] text-fuchsia-200 transition"
-                                >
-                                  {preset.label}
-                                </button>
-                              ))}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                              <button
-                                type="button"
-                                onClick={() => handleRePromptShot(shot, false)}
-                                disabled={repromptingShotId === shot.shot_id}
-                                className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-60 text-white text-[11px] font-semibold flex items-center space-x-1"
-                              >
-                                {repromptingShotId === shot.shot_id ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Sparkles className="w-3 h-3" />
-                                )}
-                                <span>
-                                  {repromptingShotId === shot.shot_id ? 'กำลังเขียน Prompt...' : 'เขียน Prompt ใหม่'}
+                        {/* Inline AI Re-Prompt / From-Scratch / Pose-First Panel */}
+                        {repromptOpenShotId === shot.shot_id && (() => {
+                          const activeMode: 'from_scratch' | 'pose_first' | 'patch' =
+                            repromptModeByShot[shot.shot_id] || (shot.pose_id ? 'pose_first' : 'from_scratch');
+                          const charCount = shot.character_ids?.length || 0;
+                          const syncBeatChecked = syncStoryBeatByShot[shot.shot_id] ?? activeMode !== 'patch';
+                          const primaryLabel =
+                            repromptingShotId === shot.shot_id
+                              ? 'กำลังเขียน Prompt...'
+                              : activeMode === 'from_scratch'
+                              ? 'สร้าง Prompt จากคำอธิบาย'
+                              : activeMode === 'pose_first'
+                              ? 'AI ดูโพส + เขียนบท & Prompt'
+                              : 'แก้ Prompt จากภาพเดิม';
+                          return (
+                            <div className="bg-fuchsia-950/30 border border-fuchsia-500/40 rounded-xl p-2.5 space-y-2 text-[11px]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-semibold text-fuchsia-200 flex items-center space-x-1">
+                                  <Wand2 className="w-3.5 h-3.5 text-fuchsia-400" />
+                                  <span>เขียน Prompt ใหม่ Shot #{shot.shot_id}</span>
                                 </span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleRePromptShot(shot, true)}
-                                disabled={
-                                  repromptingShotId === shot.shot_id || activeJob?.status === 'running'
+                                <button
+                                  type="button"
+                                  onClick={() => setRepromptOpenShotId(null)}
+                                  className="text-gray-400 hover:text-white p-0.5"
+                                  title="ปิด"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              {/* 3-Mode Tab Selector */}
+                              <div className="grid grid-cols-3 gap-1 rounded-lg bg-studio-950/80 border border-studio-800 p-0.5 text-[10px]">
+                                {(
+                                  [
+                                    { id: 'from_scratch', label: '✍️ อธิบายฉากเอง (ล้างโครงเก่า)' },
+                                    { id: 'pose_first', label: '🎭 สร้างจากท่าโพส (Pose-First)' },
+                                    { id: 'patch', label: '🔧 แก้จากภาพเดิม' },
+                                  ] as const
+                                ).map((tab) => (
+                                  <button
+                                    key={tab.id}
+                                    type="button"
+                                    onClick={() =>
+                                      setRepromptModeByShot((prev) => ({
+                                        ...prev,
+                                        [shot.shot_id]: tab.id,
+                                      }))
+                                    }
+                                    className={`px-2 py-1 rounded-md font-medium transition ${
+                                      activeMode === tab.id
+                                        ? 'bg-fuchsia-600 text-white shadow-sm'
+                                        : 'text-gray-400 hover:text-white hover:bg-studio-800/70'
+                                    }`}
+                                  >
+                                    {tab.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {/* Pose-First Controls & Workflow Guide */}
+                              {activeMode === 'pose_first' && (
+                                <div className="rounded-lg border border-sky-500/30 bg-sky-950/25 p-2 space-y-1.5">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={autoPickingPoseId === shot.shot_id || repromptingShotId === shot.shot_id}
+                                      onClick={() => handleAutoPickPose(shot, true)}
+                                      className="flex items-center gap-1 rounded-lg border border-sky-500/50 bg-sky-500/20 px-2.5 py-1 text-[11px] font-medium text-sky-100 hover:bg-sky-500/30 disabled:opacity-50 transition"
+                                    >
+                                      <span>
+                                        {autoPickingPoseId === shot.shot_id
+                                          ? '⏳ กำลังคัดท่า...'
+                                          : `✨ Auto-Pose (${charCount} คน) + เขียนบท/Prompt`}
+                                      </span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setPosePickerShot(shot)}
+                                      className="flex items-center gap-1 rounded-lg border border-fuchsia-500/50 bg-fuchsia-500/15 px-2.5 py-1 text-[11px] font-medium text-fuchsia-200 hover:bg-fuchsia-500/25 transition"
+                                    >
+                                      <span>
+                                        🎭 {shot.pose_id ? 'เปลี่ยน Pose' : 'เลือก Pose'} ({charCount} คน)
+                                      </span>
+                                    </button>
+                                    {shot.pose_id && (
+                                      <span className="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-200">
+                                        {shot.pose_thumb_url && (
+                                          <img
+                                            src={shot.pose_thumb_url}
+                                            alt={shot.pose_title_th || shot.pose_id}
+                                            className="h-6 w-4 rounded object-cover"
+                                          />
+                                        )}
+                                        <span className="max-w-[150px] truncate">{shot.pose_title_th || shot.pose_id}</span>
+                                        <span
+                                          className={`rounded px-1 text-[9px] font-semibold ${
+                                            shot.pose_ref_mode === 'depth'
+                                              ? 'bg-sky-600/80 text-white'
+                                              : 'bg-fuchsia-600/80 text-white'
+                                          }`}
+                                        >
+                                          {shot.pose_ref_mode === 'depth' ? 'DEPTH' : 'POSE'}
+                                        </span>
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="text-[10px] text-sky-200/80">
+                                    ขั้นตอน: AI จะดูรูปโพสก่อน → แก้บทให้ตรงภาพ → ตั้งมุมกล้องตามโพส → ใส่ตัวละคร → ใส่ฉากตอนท้าย
+                                  </div>
+                                </div>
+                              )}
+
+                              {/* Scene Description / Fix Instruction Textarea */}
+                              <textarea
+                                rows={activeMode === 'patch' ? 2 : 4}
+                                value={repromptNotes[shot.shot_id] || ''}
+                                onChange={(e) =>
+                                  setRepromptNotes((prev) => ({
+                                    ...prev,
+                                    [shot.shot_id]: e.target.value,
+                                  }))
                                 }
-                                className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 disabled:opacity-60 text-white text-[11px] font-semibold flex items-center space-x-1"
-                              >
-                                {repromptingShotId === shot.shot_id ? (
-                                  <Loader2 className="w-3 h-3 animate-spin" />
-                                ) : (
-                                  <Wand2 className="w-3 h-3" />
-                                )}
-                                <span>Re-Prompt + เจนภาพเลย</span>
-                              </button>
+                                placeholder={
+                                  activeMode === 'from_scratch'
+                                    ? 'เล่าฉากที่อยากเห็นด้วยภาษาไทยตรงๆ เลยครับ เช่น "มุมข้างกลางห้องนอน นิรันดร์นั่งขอบเตียงก้มมองมือ มายด์ยืนหันหลังมองหน้าต่าง สีหน้าเศร้า แสงเย็น..." (ระบบจะล้าง Prompt เก่าและไม่ดูภาพเดิมที่พัง)'
+                                    : activeMode === 'pose_first'
+                                    ? 'เสริมรายละเอียดเพิ่มเติมได้ (ไม่บังคับ) เช่น สีหน้า อารมณ์ ชุดที่ใส่ หรือจุดที่ต้องการเน้น — AI จะใช้รูปโพสเป็นแกนหลักเสมอ'
+                                    : 'ระบุจุดที่อยากให้ AI แก้จากภาพเดิม เช่น ผู้ชายต้องใส่กางเกงว่ายน้ำไม่ใช่บิกินี่, แยกตำแหน่งยืนให้ชัดเจน, ปรับมุมกล้อง...'
+                                }
+                                className="w-full bg-studio-950 border border-fuchsia-500/30 rounded-lg p-2 text-gray-100 placeholder:text-gray-500 focus:outline-none focus:border-fuchsia-400"
+                              />
+
+                              {/* Character Chips (from_scratch & pose_first) */}
+                              {(activeMode === 'from_scratch' || activeMode === 'pose_first') && (
+                                <div className="space-y-1.5">
+                                  {characters.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                                      <span className="text-gray-400 mr-0.5">คลิกแทรกตัวละคร:</span>
+                                      {characters.map((c) => {
+                                        const isInShot = (shot.character_ids || []).includes(c.id);
+                                        return (
+                                          <button
+                                            key={c.id}
+                                            type="button"
+                                            onClick={() =>
+                                              setRepromptNotes((prev) => {
+                                                const cur = (prev[shot.shot_id] || '').trim();
+                                                const token = `${c.name} [${c.id}]`;
+                                                return {
+                                                  ...prev,
+                                                  [shot.shot_id]: cur ? `${cur} ${token}` : token,
+                                                };
+                                              })
+                                            }
+                                            className={`px-2 py-0.5 rounded-full border transition ${
+                                              isInShot
+                                                ? 'bg-fuchsia-600/30 border-fuchsia-400/70 text-fuchsia-100 hover:bg-fuchsia-600/50'
+                                                : 'bg-studio-900 border-studio-700 text-gray-400 hover:text-white hover:border-gray-500'
+                                            }`}
+                                          >
+                                            {isInShot ? '★ ' : ''}
+                                            {c.name}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                  <label className="flex items-center gap-1.5 text-[10px] text-fuchsia-200 cursor-pointer select-none">
+                                    <input
+                                      type="checkbox"
+                                      checked={syncBeatChecked}
+                                      onChange={(e) =>
+                                        setSyncStoryBeatByShot((prev) => ({
+                                          ...prev,
+                                          [shot.shot_id]: e.target.checked,
+                                        }))
+                                      }
+                                      className="accent-fuchsia-500"
+                                    />
+                                    <span>อัปเดตบทไทย (thai_story_beat) ให้ตรงตามคำอธิบาย/โพสใหม่ด้วย</span>
+                                  </label>
+                                </div>
+                              )}
+
+                              {/* Collapsed Preset Pills (patch mode only) */}
+                              {activeMode === 'patch' && (
+                                <details className="rounded-lg border border-fuchsia-500/20 bg-studio-950/50 px-2 py-1">
+                                  <summary className="cursor-pointer text-[10px] text-fuchsia-300/90 hover:text-fuchsia-200 select-none">
+                                    ตัวช่วยเสริม (Preset ด่วน)
+                                  </summary>
+                                  <div className="flex flex-wrap gap-1 pt-1.5 pb-0.5">
+                                    {[
+                                      {
+                                        label: '🎥 แคนดิด/หันหากันธรรมชาติ',
+                                        text: 'ปรับเป็นมุมกล้องแคนดิด 100% ห้ามตัวละครมองกล้องหรือหันหน้า/หันลำตัวออกหากล้องทั้งคู่ ให้ตัวละครหันหน้าและร่างกายเข้าหากันตามหลักกายวิภาคจริง (ใช้มุมหันข้าง Side Profile, มุมเฉียง 3/4 หรือข้ามไหล่แทน เพื่อให้ท่ายืนและท่าร่วมรักสมจริงไม่ผิดรูป)',
+                                      },
+                                      {
+                                        label: '🔥 แนบชิดเอว-เป้า (ไร้ช่องว่าง)',
+                                        text: 'จัดตำแหน่งร่างกายท่าร่วมรักให้สมจริงไร้ช่องว่าง: ถ้าอยู่หว่างขาให้สะโพกและเอวผู้ชายแทรกแนบสนิทติดอวัยวะฝ่ายหญิงโดยตรง (pelvis pressed flush against her groin, zero gap) ถ้าเข้าจากด้านหลังให้เอวและสะโพกผู้ชายแนบสนิทติดบั้นท้ายและอวัยวะด้านหลังของฝ่ายหญิง (waist and pelvis pressed flush against her buttocks and rear groin, zero gap) และใช้มุมแคนดิดด้านข้างหรือเฉียง 3/4',
+                                      },
+                                      {
+                                        label: '👕 แยกชุดชาย/หญิงให้ชัด',
+                                        text: 'แยกชุดของตัวละครชายและหญิงใน Prompt ให้ชัดเจน ผู้ชายต้องใส่ชุดผู้ชายเท่านั้น ห้ามเอาชุดผู้หญิงมาปนกับผู้ชาย',
+                                      },
+                                      {
+                                        label: '🧍 แก้ท่ายืน/สัดส่วนหลายคน',
+                                        text: 'บรรยายตำแหน่งยืนซ้าย-ขวา-หน้า-หลัง ท่าวางแขนขาทั้งสองข้าง และความสูง/สัดส่วนธรรมชาติให้ชัดเจน ป้องกันสัดส่วนผิดเพี้ยน',
+                                      },
+                                      {
+                                        label: '📐 เปลี่ยนมุมกล้องใหม่',
+                                        text: 'เปลี่ยนมุมกล้องและองค์ประกอบภาพใหม่ให้ไดนามิก เป็นธรรมชาติ และเห็นตัวละครชัดเจนขึ้น',
+                                      },
+                                      {
+                                        label: '🚫 แก้หัว/คนโคลนซ้ำ',
+                                        text: 'แก้จำนวนคนให้ตรงเป๊ะ ห้ามมีหัวซ้ำหรือมือเกิน ห้ามบรรยายสีหน้าของคนที่หันหลังหรือหน้าซุกอก',
+                                      },
+                                      {
+                                        label: '🚗📱 แก้ฟิสิกส์รถ/จอมือถือ',
+                                        text: 'แก้ทิศทางกล้องให้ถูกหลักฟิสิกส์ 3 มิติ: ห้ามโชว์ทั้งหน้าคนดูและภาพบนจอมือถือพร้อมกัน (เห็นแค่หลังเครื่องหรือเปลี่ยนเป็นมุม OTS) และในรถเบาะทุกแถวต้องหันไปข้างหน้าทิศเดียวกัน',
+                                      },
+                                      {
+                                        label: '👁️ ECU ดวงตา/ริมฝีปาก',
+                                        text: 'เปลี่ยนเป็น Extreme Close-up (ECU) ซูมใกล้มากที่ดวงตา แววตา ขนตา หรือริมฝีปากที่สื่ออารมณ์ลึกซึ้ง ระยะชัดตื้นจัด ตั้ง framing_focus="face_ecu" และ shot_type="Extreme Close-up (ECU)"',
+                                      },
+                                      {
+                                        label: '✋ ซูมมือ/นิ้ว/แขนขา',
+                                        text: 'เปลี่ยนเป็น Macro Body Detail ซูมใกล้มากที่ปลายนิ้ว มือ ข้อมือ แขน ขา เท้า หรือผิวสัมผัสในฉาก โดยครอปใบหน้าและศีรษะออกจากเฟรมอย่างตั้งใจ ตั้ง framing_focus="body_detail" และ shot_type="Macro Body Detail"',
+                                      },
+                                      {
+                                        label: '🪞 มุมมองผ่านกรอบ/เงาสะท้อน',
+                                        text: 'จัดองค์ประกอบแบบ Frame-within-Frame (แอบมองผ่านกรอบประตู ม่าน ราวบันได) หรือ Reflection Shot (เงาสะท้อนในกระจก/หน้าต่าง) พร้อมพื้นที่ว่างและแสงเงาแบบภาพยนตร์',
+                                      },
+                                      {
+                                        label: '🌫️ ช็อตสัญลักษณ์/บรรยากาศ',
+                                        text: 'เปลี่ยนเป็น Symbolic Insert ซูมวัตถุสำคัญ แสงลอดหน้าต่าง เงา หรือบรรยากาศที่สื่ออารมณ์แทนคน โดยไม่มีตัวละครในเฟรม (character_ids=[], framing_focus="object_atmosphere", shot_type="Symbolic Insert")',
+                                      },
+                                    ].map((preset) => (
+                                      <button
+                                        key={preset.label}
+                                        type="button"
+                                        onClick={() =>
+                                          setRepromptNotes((prev) => ({
+                                            ...prev,
+                                            [shot.shot_id]: prev[shot.shot_id]
+                                              ? `${prev[shot.shot_id].trim()} + ${preset.text}`
+                                              : preset.text,
+                                          }))
+                                        }
+                                        className="px-2 py-0.5 rounded-full bg-studio-900 hover:bg-fuchsia-900/50 border border-fuchsia-500/30 text-[10px] text-fuchsia-200 transition"
+                                      >
+                                        {preset.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </details>
+                              )}
+
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRePromptShot(shot, false, activeMode)}
+                                  disabled={repromptingShotId === shot.shot_id}
+                                  className="px-2.5 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 disabled:opacity-60 text-white text-[11px] font-semibold flex items-center space-x-1"
+                                >
+                                  {repromptingShotId === shot.shot_id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Sparkles className="w-3 h-3" />
+                                  )}
+                                  <span>{primaryLabel}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRePromptShot(shot, true, activeMode)}
+                                  disabled={
+                                    repromptingShotId === shot.shot_id || activeJob?.status === 'running'
+                                  }
+                                  className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-fuchsia-600 to-indigo-600 hover:from-fuchsia-500 hover:to-indigo-500 disabled:opacity-60 text-white text-[11px] font-semibold flex items-center space-x-1"
+                                >
+                                  {repromptingShotId === shot.shot_id ? (
+                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                  ) : (
+                                    <Wand2 className="w-3 h-3" />
+                                  )}
+                                  <span>Re-Prompt + เจนภาพเลย</span>
+                                </button>
+                              </div>
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
+
+                        {/* Always-visible Pose / Depth Controls */}
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-studio-800/50">
+                          <button
+                            type="button"
+                            onClick={() => setPosePickerShot(shot)}
+                            className="flex items-center gap-1 rounded-lg border border-fuchsia-500/50 bg-fuchsia-500/15 px-2.5 py-1 text-[11px] font-medium text-fuchsia-200 hover:bg-fuchsia-500/25 transition"
+                          >
+                            <span>
+                              🎭 {shot.pose_id ? 'เปลี่ยน Pose' : 'เลือก Pose'} ({shot.character_ids?.length || 0} คน)
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={autoPickingPoseId === shot.shot_id || repromptingShotId === shot.shot_id}
+                            onClick={() => handleAutoPickPose(shot, true)}
+                            className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 hover:bg-sky-500/25 disabled:opacity-50 transition"
+                          >
+                            <span>
+                              {autoPickingPoseId === shot.shot_id
+                                ? '⏳ กำลังคัด...'
+                                : `✨ Auto-Pose (${shot.character_ids?.length || 0} คน) + เขียนบท`}
+                            </span>
+                          </button>
+                          {shot.pose_id && (
+                            <button
+                              type="button"
+                              disabled={repromptingShotId === shot.shot_id}
+                              onClick={() => handleRePromptShot(shot, false, 'pose_first')}
+                              className="flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50 transition"
+                              title="ส่งรูปโพสนี้ให้ AI ดูก่อน → แก้บทให้ตรง → กำหนดมุมกล้อง → ใส่ตัวละคร → ใส่ฉากตอนท้าย"
+                            >
+                              <span>🔄 AI บรรยายตามโพสนี้</span>
+                            </button>
+                          )}
+                          {shot.pose_id && (
+                            <span className="flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[11px] text-zinc-200">
+                              {shot.pose_thumb_url && (
+                                <img
+                                  src={shot.pose_thumb_url}
+                                  alt={shot.pose_title_th || shot.pose_id}
+                                  className="h-5 w-4 rounded object-cover"
+                                />
+                              )}
+                              <span className="max-w-[140px] truncate">{shot.pose_title_th || shot.pose_id}</span>
+                              <span
+                                className={`rounded px-1 text-[9px] font-semibold ${
+                                  shot.pose_ref_mode === 'depth'
+                                    ? 'bg-sky-600/80 text-white'
+                                    : 'bg-fuchsia-600/80 text-white'
+                                }`}
+                              >
+                                {shot.pose_ref_mode === 'depth' ? 'DEPTH' : 'POSE'}
+                              </span>
+                            </span>
+                          )}
+                        </div>
 
                         {/* Action Footer */}
                         <div className="flex flex-wrap items-center gap-1.5 pt-1 mt-auto border-t border-studio-800/70">
@@ -3672,6 +4090,18 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                             <span>Re-Prompt</span>
                           </button>
 
+                          {imgSrc && (
+                            <button
+                              type="button"
+                              onClick={() => setInpaintShot(shot)}
+                              className="px-2.5 py-1.5 rounded-lg bg-pink-600/20 hover:bg-pink-600/35 border border-pink-500/40 text-pink-200 text-[11px] font-semibold flex items-center space-x-1 transition"
+                              title="เปิดหน้าต่างใหญ่ระบายไฮไลท์แก้เฉพาะจุด (มืองอก/เท้าเกิน/ปรับชุด) โดยคงส่วนอื่นไว้เหมือนเดิม"
+                            >
+                              <Paintbrush className="w-3 h-3" />
+                              <span>แก้เฉพาะจุด</span>
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             onClick={async () => {
@@ -3680,6 +4110,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                               await startNovelJob('gen-panels', {
                                 shotId: shot.shot_id,
                                 useLocationRef,
+                                twoPassLocationReangle: useLocationRef && twoPassLocationReangle,
                                 force: true,
                               });
                             }}
@@ -3924,6 +4355,77 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
           </div>
         </div>
       )}
+      {posePickerShot && (
+        <PosePickerModal
+          open={Boolean(posePickerShot)}
+          initialPoseId={posePickerShot.pose_id}
+          initialMode={posePickerShot.pose_ref_mode || 'image'}
+          defaultPersonCount={posePickerShot.character_ids?.length || 1}
+          defaultAutoDescribe={true}
+          onClose={() => setPosePickerShot(null)}
+          onSelect={async (pose: PoseLibraryItem, mode: 'image' | 'depth', autoDescribe: boolean) => {
+            const targetShot = posePickerShot;
+            const updated: NovelShot = {
+              ...targetShot,
+              pose_id: pose.id,
+              pose_ref_mode: mode,
+              pose_title_th: pose.title_th,
+              pose_thumb_url: mode === 'depth' && pose.has_depth ? pose.depth_url : pose.thumb_url,
+              pose_image_rel: pose.image_rel,
+              pose_depth_rel: pose.depth_rel,
+            };
+            await handleSaveShot(updated, false);
+            setRepromptModeByShot((prev) => ({ ...prev, [targetShot.shot_id]: 'pose_first' }));
+            if (autoDescribe) {
+              await handleRePromptShot(updated, false, 'pose_first');
+            }
+          }}
+          onClear={() => {
+            const updated: NovelShot = {
+              ...posePickerShot,
+              pose_id: null,
+              pose_ref_mode: null,
+              pose_title_th: null,
+              pose_thumb_url: null,
+              pose_image_rel: null,
+              pose_depth_rel: null,
+            };
+            handleSaveShot(updated, false);
+          }}
+        />
+      )}
+      {inpaintShot && currentProject && (() => {
+        const ipFname = `shot_${String(inpaintShot.shot_id).padStart(3, '0')}.png`;
+        const ipMeta = currentProject.files.panels[ipFname];
+        const ipUrl = ipMeta
+          ? mediaUrl(
+              inpaintShot.panel_image_rel || `storyboard/panels/${ipFname}`,
+              ipMeta.mtimeMs + mediaBustVersion
+            )
+          : '';
+        if (!ipUrl) return null;
+        return (
+          <PanelInpaintModal
+            open={Boolean(inpaintShot)}
+            projectSlug={currentProject.slug}
+            shot={inpaintShot}
+            imageUrl={ipUrl}
+            llmUrl={connection.llmUrl}
+            llmModel={connection.llmModel}
+            llmApiKey={connection.llmApiKey}
+            onClose={() => setInpaintShot(null)}
+            onNotify={onNotify}
+            onCommitted={async (updatedShot) => {
+              setShotDrafts((prev) => ({
+                ...prev,
+                [updatedShot.shot_id]: updatedShot,
+              }));
+              setMediaBustVersion((v) => v + 1);
+              await loadProjects(true);
+            }}
+          />
+        );
+      })()}
     </div>
   );
 };

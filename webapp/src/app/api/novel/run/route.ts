@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
     if (body.intensity) args.push('--intensity', String(body.intensity));
     if (body.aspectRatio) args.push('--aspect-ratio', String(body.aspectRatio));
     if (body.imageEngine) args.push('--image-engine', String(body.imageEngine));
+    if (body.localModel) args.push('--local-model', String(body.localModel));
     if (body.chapter !== undefined && body.chapter !== null && body.chapter !== '') {
       args.push('--chapter', String(body.chapter));
     }
@@ -75,6 +76,7 @@ export async function POST(req: NextRequest) {
     if (body.locationId) args.push('--location-id', String(body.locationId));
     if (body.includeLocations) args.push('--include-locations');
     if (body.useLocationRef) args.push('--use-location-ref');
+    if (body.twoPassLocationReangle) args.push('--two-pass-location-reangle');
     if (body.maxPanels) args.push('--max-panels', String(body.maxPanels));
     if (body.force) args.push('--force');
     if (body.autoDisconnect) args.push('--auto-disconnect');

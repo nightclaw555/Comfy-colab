@@ -45,7 +45,7 @@ import {
   PromptIntensity,
 } from '../types';
 import { WritingStylePanel } from './WritingStylePanel';
-import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS } from '../lib/promptPlus';
+import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS, formatOllamaModelLabel } from '../lib/promptPlus';
 import {
   WRITER_GENRE_PRESETS,
   ROLE_LABELS_TH,
@@ -752,7 +752,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
 
   const ensureLlmReady = (): boolean => {
     if (!connection.llmUrl) {
-      onNotify('กรุณาตั้งค่า Qwen4 / LLM URL ในปุ่ม Settings ด้านบนก่อนครับ', 'warn');
+      onNotify('กรุณาตั้งค่า AI / LLM URL ในปุ่ม Settings ด้านบนก่อนครับ', 'warn');
       return false;
     }
     if (connection.llmProviderMode === 'openrouter' && !connection.llmApiKey?.trim()) {
@@ -828,7 +828,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     abortRef.current = controller;
     setAiBusyTask('design_chars');
     setAiIsThinking(false);
-    setAiStreamStatus('กำลังให้ Qwen4 ออกแบบตัวละครและนิสัยใจคอ...');
+    setAiStreamStatus('กำลังให้ AI ออกแบบตัวละครและนิสัยใจคอ...');
 
     try {
       const messages = buildCharacterDesignMessages({
@@ -861,7 +861,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
           setAiIsThinking(isThinking);
           setAiStreamStatus(
             isThinking
-              ? '🧠 Qwen4 กำลังวางโครงนิสัยตัวละคร...'
+              ? '🧠 AI กำลังวางโครงนิสัยตัวละคร...'
               : `กำลังออกแบบตัวละคร... (${visibleText.length.toLocaleString()} ตัวอักษร)`
           );
         }
@@ -892,8 +892,8 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
       await persistProject(updated, true);
       onNotify(
         nextChapters.length === 0 && draft.chapters.length > 0
-          ? `✨ Qwen4 ออกแบบตัวละครใหม่ ${designed.length} ตัว และล้างตอนเก่าทั้งหมดเรียบร้อยแล้ว!`
-          : `✨ Qwen4 ออกแบบตัวละครให้ ${designed.length} ตัวเรียบร้อยแล้ว!`,
+          ? `✨ AI ออกแบบตัวละครใหม่ ${designed.length} ตัว และล้างตอนเก่าทั้งหมดเรียบร้อยแล้ว!`
+          : `✨ AI ออกแบบตัวละครให้ ${designed.length} ตัวเรียบร้อยแล้ว!`,
         'success'
       );
     } catch (err: any) {
@@ -917,7 +917,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     const tweak = isAutoClean
       ? autoTweakInstruction
       : window.prompt(
-          `อยากให้ Qwen4 ปรับหรือขยายอะไรสำหรับ "${char.name}" เพิ่มเติมไหม? (เว้นว่างได้เพื่อขยายให้อัตโนมัติ):`,
+          `อยากให้ AI ปรับหรือขยายอะไรสำหรับ "${char.name}" เพิ่มเติมไหม? (เว้นว่างได้เพื่อขยายให้อัตโนมัติ):`,
           ''
         );
     if (tweak === null) return;
@@ -1052,7 +1052,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
         const count = Math.min(batchSize, remaining);
         const batchEnd = cursor + count - 1;
         setAiStreamStatus(
-          `กำลังให้ Qwen4 เขียนไกด์ตอนที่ ${cursor}–${batchEnd} (จากทั้งหมด ${startFrom + totalToGen - 1} ตอน)...`
+          `กำลังให้ AI เขียนไกด์ตอนที่ ${cursor}–${batchEnd} (จากทั้งหมด ${startFrom + totalToGen - 1} ตอน)...`
         );
 
         const messages = buildChapterGuideMessages({
@@ -1087,7 +1087,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
             setAiIsThinking(isThinking);
             setAiStreamStatus(
               isThinking
-                ? `🧠 Qwen4 กำลังวางโครงเรื่องตอนที่ ${cursor}–${batchEnd}...`
+                ? `🧠 AI กำลังวางโครงเรื่องตอนที่ ${cursor}–${batchEnd}...`
                 : `กำลังเขียนไกด์ตอนที่ ${cursor}–${batchEnd}... (${visibleText.length.toLocaleString()} ตัวอักษร)`
             );
           }
@@ -1126,7 +1126,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
         setSelectedChapterNum(saved.chapters[0].chapter_number);
       }
       onNotify(
-        `🗺️ Qwen4 เขียนไกด์นิยายสำเร็จ ${generatedTotal} ตอนแล้ว! ตรวจสอบ/แก้ไขไกด์แล้วเริ่มเขียนทีละตอนได้เลย`,
+        `🗺️ AI เขียนไกด์นิยายสำเร็จ ${generatedTotal} ตอนแล้ว! ตรวจสอบ/แก้ไขไกด์แล้วเริ่มเขียนทีละตอนได้เลย`,
         'success'
       );
     } catch (err: any) {
@@ -1236,7 +1236,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
       ? [
           {
             timestamp: new Date().toISOString(),
-            note: 'สำรองก่อนให้ Qwen4 เขียนใหม่ทั้งตอน',
+            note: 'สำรองก่อนให้ AI เขียนใหม่ทั้งตอน',
             char_count: prevContent.length,
             content: prevContent,
           },
@@ -1270,7 +1270,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
           const tokNow = estimateTextTokens(visibleText);
           setAiStreamStatus(
             isThinking
-              ? `🧠 Qwen4 กำลังวางจังหวะตอนที่ ${chNum}...`
+              ? `🧠 AI กำลังวางจังหวะตอนที่ ${chNum}...`
               : `✍️ กำลังเขียนตอนที่ ${chNum}... ${visibleText.length.toLocaleString()} ตัวอักษร (~${tokNow.toLocaleString()} / ${chapterBudget.maxOutputTokens.toLocaleString()} tok)`
           );
           setDraft((prev) => {
@@ -1383,7 +1383,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     abortRef.current = controller;
     setAiBusyTask(`revise_ch_${chNum}`);
     setAiIsThinking(false);
-    setAiStreamStatus(`🪄 กำลังให้ Qwen4 แก้ไขตอนที่ ${chNum} ตามคำสั่ง...`);
+    setAiStreamStatus(`🪄 กำลังให้ AI แก้ไขตอนที่ ${chNum} ตามคำสั่ง...`);
 
     try {
       const revised = await streamNovelLlm(
@@ -1404,7 +1404,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
           const tokNow = estimateTextTokens(visibleText);
           setAiStreamStatus(
             isThinking
-              ? `🧠 Qwen4 กำลังวางแผนแก้ไขตอนที่ ${chNum}...`
+              ? `🧠 AI กำลังวางแผนแก้ไขตอนที่ ${chNum}...`
               : `🪄 กำลังปรับปรุงตอนที่ ${chNum}... ${visibleText.length.toLocaleString()} ตัวอักษร (~${tokNow.toLocaleString()} / ${plan.maxOutputTokens.toLocaleString()} tok)`
           );
           setDraft((prev) => {
@@ -1476,7 +1476,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
     if (
       wasApproved &&
       !window.confirm(
-        `ตอนที่ ${activeChapter.chapter_number} ถูกอนุมัติล็อกไว้แล้ว ต้องการปลดล็อกและให้ Qwen4 ล้างคำต่างภาษาเป็นไทยล้วน 100% ใช่ไหม?`
+        `ตอนที่ ${activeChapter.chapter_number} ถูกอนุมัติล็อกไว้แล้ว ต้องการปลดล็อกและให้ AI ล้างคำต่างภาษาเป็นไทยล้วน 100% ใช่ไหม?`
       )
     ) {
       return;
@@ -1814,7 +1814,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
               const tokNow = estimateTextTokens(visibleText);
               setAiStreamStatus(
                 isThinking
-                  ? `🧠 (${idx + 1}/${queue.length}) Qwen4 กำลังวางจังหวะตอนที่ ${chNum}...`
+                  ? `🧠 (${idx + 1}/${queue.length}) AI กำลังวางจังหวะตอนที่ ${chNum}...`
                   : `⚡ (${idx + 1}/${queue.length}) กำลังเขียนตอนที่ ${chNum}... ${visibleText.length.toLocaleString()} ตัวอักษร (~${tokNow.toLocaleString()} / ${plan.maxOutputTokens.toLocaleString()} tok)`
               );
               setDraft((prev) => {
@@ -2022,7 +2022,16 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
   const handleAddManualChapter = () => {
     if (!draft) return;
     const maxNum = draft.chapters.reduce((m, c) => Math.max(m, c.chapter_number), 0);
-    const nextCh = createEmptyChapter(maxNum + 1);
+    const nextNum = maxNum + 1;
+    const customTitle = window.prompt(
+      `เพิ่มตอนใหม่ท้ายเรื่อง (ตอนที่ ${nextNum})\nตั้งชื่อตอนใหม่ (เว้นว่างเพื่อใช้ "ตอนที่ ${nextNum}"):`,
+      ''
+    );
+    if (customTitle === null) return;
+    const nextCh = createEmptyChapter(nextNum);
+    if (customTitle.trim()) {
+      nextCh.title = customTitle.trim();
+    }
     updateDraft((prev) => ({
       ...prev,
       target_chapters: Math.max(prev.target_chapters, nextCh.chapter_number),
@@ -2152,7 +2161,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
         <div>
           <h2 className="text-base font-bold text-white flex items-center space-x-2">
             <Feather className="w-5 h-5 text-emerald-400" />
-            <span>AI Novel Writer Studio — Qwen4 แต่งนิยายหลายตอน (คุมลิมิต Context ต่อตอน)</span>
+            <span>AI Novel Writer Studio — แต่งนิยายหลายตอนด้วย AI (คุมลิมิต Context ต่อตอน)</span>
           </h2>
           <p className="text-xs text-gray-400 mt-0.5">
             Step 1 เรื่องย่อ → Step 2 ออกแบบตัวละคร &amp; นิสัยใจคอ → Step 3 เขียนไกด์รายตอน → Step 4 เขียนทีละตอน + ตรวจแก้จนพอใจแล้วค่อยไปตอนต่อไป
@@ -2272,10 +2281,13 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                   ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
                   : 'bg-amber-500/10 border-amber-500/30 text-amber-300'
               }`}
+              title={connection.llmModel || undefined}
             >
-              🧠 Qwen4 / LLM:{' '}
+              🧠 AI / LLM:{' '}
               {connection.isLlmConnected
-                ? `${connection.llmModel || 'Online'}`
+                ? connection.llmProviderMode === 'ollama_local'
+                  ? formatOllamaModelLabel(connection.llmModel)
+                  : `${connection.llmModel || 'Online'}`
                 : 'Offline (เช็ก Settings หรือเปิด Colab)'}
             </span>
 
@@ -2312,7 +2324,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
               onClick={() => detectContextLimit(true, false)}
               disabled={detectingCtx}
               className="px-2 py-1 rounded-lg bg-studio-900 hover:bg-studio-800 border border-studio-700 text-[11px] text-cyan-300 flex items-center space-x-1"
-              title="อ่านค่า n_ctx จริงจาก Qwen4 llama-server /props หรือโมเดลที่เชื่อมต่ออยู่"
+              title="อ่านค่า n_ctx จริงจาก LLM server /props หรือโมเดลที่เชื่อมต่ออยู่"
             >
               <RefreshCw className={`w-3 h-3 ${detectingCtx ? 'animate-spin' : ''}`} />
               <span>ตรวจจับ Context</span>
@@ -2368,14 +2380,15 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
               <select
                 value={connection.llmModel || DEFAULT_OLLAMA_MODEL}
                 onChange={(e) => onChangeLlmModel(e.target.value)}
-                className="bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-mono max-w-[200px]"
+                title={connection.llmModel || DEFAULT_OLLAMA_MODEL}
+                className="bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-medium max-w-[210px]"
               >
                 {(connection.ollamaModels && connection.ollamaModels.length > 0
                   ? connection.ollamaModels
                   : [connection.llmModel || DEFAULT_OLLAMA_MODEL]
                 ).map((m) => (
-                  <option key={m} value={m}>
-                    {m}
+                  <option key={m} value={m} title={m}>
+                    {formatOllamaModelLabel(m)}
                   </option>
                 ))}
               </select>
@@ -2517,7 +2530,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
             </div>
 
             <div className="space-y-1">
-              <label className="text-gray-400 block font-medium">โหมดคิด Qwen4 (Reasoning)</label>
+              <label className="text-gray-400 block font-medium">โหมดคิด AI (Reasoning)</label>
               <select
                 value={draft.reasoning_effort}
                 onChange={(e) =>
@@ -2549,7 +2562,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                       ? connection.llmProviderMode === 'openrouter' || connection.llmProviderMode === 'ollama_local'
                         ? 'เปิดอยู่ — บังคับ Prompt ไทยล้วน + ปิด frequency_penalty (GBNF Token Lock ทำงานเต็ม 100% บน Qwen4 Colab)'
                         : draft.reasoning_effort !== 'off'
-                        ? 'เปิดอยู่ — แนะนำตั้ง "โหมดคิด Qwen4" เป็น ปิด Think เพื่อให้ GBNF Grammar ล็อกระดับ Token ทำงานเต็ม 100%'
+                        ? 'เปิดอยู่ — แนะนำตั้ง "โหมดคิด AI" เป็น ปิด Think เพื่อให้ GBNF Grammar ล็อกระดับ Token ทำงานเต็ม 100%'
                         : 'เปิดอยู่ — บังคับระดับ Token (GBNF Grammar) บน Qwen4 ห้ามจีน อังกฤษ เวียดนาม รัสเซีย หลุดออกมาแม้แต่ตัวเดียว + ปิด frequency_penalty'
                       : 'ปิดอยู่ — อนุญาตให้โมเดลใช้คำภาษาอังกฤษหรือชื่อเฉพาะทับศัพท์ได้ (ยังคงใช้ min_p/top_k และปิด frequency_penalty เพื่อลดการหลุดภาษาจีน/เวียดนาม)'}
                   </p>
@@ -2590,7 +2603,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
             <Loader2 className="w-4 h-4 animate-spin text-emerald-400 shrink-0" />
             <div>
               <div className="font-semibold flex items-center space-x-2">
-                <span>{aiStreamStatus || 'Qwen4 กำลังทำงาน...'}</span>
+                <span>{aiStreamStatus || 'AI กำลังทำงาน...'}</span>
                 {aiIsThinking && (
                   <span className="px-1.5 py-0.5 rounded bg-violet-500/20 text-violet-200 text-[10px]">
                     Thinking
@@ -2633,7 +2646,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-emerald-300 flex items-center space-x-2">
               <Feather className="w-4 h-4" />
-              <span>เริ่มแต่งนิยายเรื่องใหม่ด้วย Qwen4 (แยกโปรเจกต์ใหม่ 0 ตอน)</span>
+              <span>เริ่มแต่งนิยายเรื่องใหม่ด้วย AI (แยกโปรเจกต์ใหม่ 0 ตอน)</span>
             </h3>
             {projects.length > 0 && (
               <button
@@ -3045,7 +3058,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                   <div>
                     <h3 className="text-sm font-bold text-indigo-300 flex items-center space-x-2">
                       <Sparkles className="w-4 h-4" />
-                      <span>ให้ Qwen4 ออกแบบตัวละคร &amp; นิสัยใจคอจากเรื่องย่อ</span>
+                      <span>ให้ AI ออกแบบตัวละคร &amp; นิสัยใจคอจากเรื่องย่อ</span>
                     </h3>
                     <p className="text-[11px] text-gray-400 mt-0.5">
                       พิมพ์ไอเดียตัวละครหรือนิสัยคร่าวๆ ที่อยากให้มี (หรือปล่อยว่างให้ AI คิดให้ทั้งหมดจากเรื่องย่อก็ได้)
@@ -3130,7 +3143,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                       ) : (
                         <Sparkles className="w-3.5 h-3.5" />
                       )}
-                      <span>ให้ Qwen4 ออกแบบตัวละครให้</span>
+                      <span>ให้ AI ออกแบบตัวละครให้</span>
                     </button>
                   </div>
                 </div>
@@ -3140,7 +3153,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
               {draft.characters.length === 0 ? (
                 <div className="bg-studio-950/60 border border-dashed border-studio-700 rounded-xl p-8 text-center text-xs text-gray-400">
                   ยังไม่มีตัวละคร — กดปุ่ม{' '}
-                  <strong className="text-indigo-300">“ให้ Qwen4 ออกแบบตัวละครให้”</strong>{' '}
+                  <strong className="text-indigo-300">“ให้ AI ออกแบบตัวละครให้”</strong>{' '}
                   ด้านบน หรือกด <strong>“เพิ่มตัวละครเอง”</strong> ได้เลยครับ
                 </div>
               ) : (
@@ -3215,7 +3228,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                             onClick={() => handleAiExpandSingleCharacter(ch)}
                             disabled={Boolean(aiBusyTask)}
                             className="px-2.5 py-1 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-indigo-200 text-[11px] font-semibold flex items-center space-x-1"
-                            title="ให้ Qwen4 ช่วยขยายนิสัย รูปลักษณ์ สไตล์คำพูด และปมของตัวละครนี้ให้ละเอียดขึ้น"
+                            title="ให้ AI ช่วยขยายนิสัย รูปลักษณ์ สไตล์คำพูด และปมของตัวละครนี้ให้ละเอียดขึ้น"
                           >
                             {expandingCharId === ch.id ? (
                               <Loader2 className="w-3 h-3 animate-spin" />
@@ -3445,7 +3458,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                   <div>
                     <h3 className="text-sm font-bold text-amber-300 flex items-center space-x-2">
                       <MapIcon className="w-4 h-4" />
-                      <span>ให้ Qwen4 เขียนไกด์นิยายรายตอน (แบ่งขนาดตอนพอดี Context Limit)</span>
+                      <span>ให้ AI เขียนไกด์นิยายรายตอน (แบ่งขนาดตอนพอดี Context Limit)</span>
                     </h3>
                     <p className="text-[11px] text-gray-400 mt-0.5">
                       AI จะวางโครงเรื่องย่อย ฉากสำคัญ ตัวละครที่ออกฉาก และปมทิ้งท้ายของแต่ละตอนให้พอดีกับการเขียน 1 ตอนภายในลิมิต{' '}
@@ -3494,7 +3507,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                       ) : (
                         <Sparkles className="w-3.5 h-3.5" />
                       )}
-                      <span>ให้ Qwen4 เขียนไกด์ทั้งเรื่อง ({draft.target_chapters} ตอน)</span>
+                      <span>ให้ AI เขียนไกด์ทั้งเรื่อง ({draft.target_chapters} ตอน)</span>
                     </button>
                   </div>
 
@@ -3554,7 +3567,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
               {sortedChapters.length === 0 ? (
                 <div className="bg-studio-950/60 border border-dashed border-studio-700 rounded-xl p-8 text-center text-xs text-gray-400">
                   ยังไม่มีไกด์รายตอน — กดปุ่ม{' '}
-                  <strong className="text-amber-300">“ให้ Qwen4 เขียนไกด์ทั้งเรื่อง”</strong>{' '}
+                  <strong className="text-amber-300">“ให้ AI เขียนไกด์ทั้งเรื่อง”</strong>{' '}
                   ด้านบนเพื่อวางโครงเรื่องทุกตอนก่อนเริ่มเขียนจริงครับ
                 </div>
               ) : (
@@ -3787,7 +3800,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                 <div className="bg-studio-950/70 border border-dashed border-studio-700 rounded-xl p-8 text-center space-y-3">
                   <p className="text-xs text-gray-300">
                     ยังไม่มีตอนในไกด์นิยาย — กรุณาไปที่ <strong>Step 3: ไกด์นิยายรายตอน</strong>{' '}
-                    เพื่อให้ Qwen4 วางไกด์หรือเพิ่มตอนแรกก่อนครับ
+                    เพื่อให้ AI วางไกด์หรือเพิ่มตอนแรกก่อนครับ
                   </p>
                   <button
                     type="button"
@@ -4149,6 +4162,22 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
 
                         {showGuideInWrite && (
                           <div className="space-y-2.5 pt-1 text-xs">
+                            <div>
+                              <label className="text-[11px] text-gray-400 block mb-1">
+                                ชื่อตอน
+                              </label>
+                              <input
+                                type="text"
+                                value={activeChapter.title}
+                                onChange={(e) =>
+                                  updateChapterField(activeChapter.chapter_number, {
+                                    title: e.target.value,
+                                  })
+                                }
+                                placeholder={`ตั้งชื่อตอนที่ ${activeChapter.chapter_number}...`}
+                                className="w-full bg-studio-900 border border-studio-700 focus:border-emerald-500/60 rounded-lg px-2.5 py-1.5 text-xs font-bold text-white outline-none"
+                              />
+                            </div>
                             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                               <div className="space-y-2.5">
                                 <div>
@@ -4201,7 +4230,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
 
                             <div>
                               <label className="text-[11px] text-gray-400 block mb-1">
-                                คำสั่งเสริมให้ Qwen4 ก่อนกดเขียนตอนนี้ (ไม่บังคับ)
+                                คำสั่งเสริมให้ AI ก่อนกดเขียนตอนนี้ (ไม่บังคับ)
                               </label>
                               <input
                                 type="text"
@@ -4230,8 +4259,8 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                               )}
                               <span>
                                 {activeChapter.content.trim()
-                                  ? `🔄 ให้ Qwen4 เขียนตอนที่ ${activeChapter.chapter_number} ใหม่`
-                                  : `✨ สั่ง Qwen4 เขียนตอนที่ ${activeChapter.chapter_number}`}
+                                  ? `🔄 ให้ AI เขียนตอนที่ ${activeChapter.chapter_number} ใหม่`
+                                  : `✨ สั่ง AI เขียนตอนที่ ${activeChapter.chapter_number}`}
                               </span>
                             </button>
 
@@ -4420,12 +4449,24 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                       {/* Novel Editor / Reader Canvas */}
                       <div className="bg-studio-950 border border-studio-800 rounded-xl overflow-hidden">
                         <div className="px-4 py-2.5 bg-studio-900/70 border-b border-studio-800 flex flex-wrap items-center justify-between gap-2 text-xs">
-                          <div className="font-bold text-white flex items-center space-x-2">
-                            <span>
-                              ตอนที่ {activeChapter.chapter_number}: {activeChapter.title}
+                          <div className="font-bold text-white flex items-center space-x-2 flex-1 min-w-[220px]">
+                            <span className="shrink-0 text-amber-300">
+                              ตอนที่ {activeChapter.chapter_number}:
                             </span>
+                            <input
+                              type="text"
+                              value={activeChapter.title}
+                              onChange={(e) =>
+                                updateChapterField(activeChapter.chapter_number, {
+                                  title: e.target.value,
+                                })
+                              }
+                              placeholder={`ชื่อตอนที่ ${activeChapter.chapter_number}...`}
+                              title="คลิกเพื่อแก้ไขชื่อตอน"
+                              className="bg-studio-950/70 hover:bg-studio-950 focus:bg-studio-950 border border-transparent hover:border-studio-700 focus:border-emerald-500/60 rounded-lg px-2 py-0.5 text-xs font-bold text-white outline-none flex-1 min-w-[140px] transition"
+                            />
                             {activeChapter.status === 'approved' && (
-                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold shrink-0">
                                 ✅ อนุมัติแล้ว
                               </span>
                             )}
@@ -4461,7 +4502,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                                 estimated_tokens: estimateTextTokens(e.target.value),
                               })
                             }
-                            placeholder={`กดปุ่ม "✨ สั่ง Qwen4 เขียนตอนที่ ${activeChapter.chapter_number}" ด้านบน หรือพิมพ์เนื้อหานิยายเองตรงนี้ได้เลย...\n\nคุณสามารถแก้ไขเนื้อหาได้ทุกบรรทัด หรือสั่งให้ AI ช่วยแก้ไขด้านล่างจนกว่าจะพอใจ แล้วค่อยกดอนุมัติเพื่อไปเขียนตอนต่อไป`}
+                            placeholder={`กดปุ่ม "✨ สั่ง AI เขียนตอนที่ ${activeChapter.chapter_number}" ด้านบน หรือพิมพ์เนื้อหานิยายเองตรงนี้ได้เลย...\n\nคุณสามารถแก้ไขเนื้อหาได้ทุกบรรทัด หรือสั่งให้ AI ช่วยแก้ไขด้านล่างจนกว่าจะพอใจ แล้วค่อยกดอนุมัติเพื่อไปเขียนตอนต่อไป`}
                             className="w-full bg-studio-950 px-5 py-4 text-sm text-gray-100 leading-8 outline-none resize-y font-sans"
                           />
                         ) : (
@@ -4496,7 +4537,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <h4 className="text-xs font-bold text-indigo-300 flex items-center space-x-1.5">
                               <Wand2 className="w-4 h-4" />
-                              <span>สั่งให้ Qwen4 ช่วยแก้ไข / ปรับปรุงตอนนี้ตามใจคุณ</span>
+                              <span>สั่งให้ AI ช่วยแก้ไข / ปรับปรุงตอนนี้ตามใจคุณ</span>
                             </h4>
                             {revisePlan && (
                               <span className="text-[11px] text-gray-400">
@@ -4593,7 +4634,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                               continuity_summary: e.target.value,
                             })
                           }
-                          placeholder="เมื่อคุณกดปุ่ม 'อนุมัติตอนนี้' ด้านล่าง ระบบจะให้ Qwen4 สรุปเหตุการณ์สำคัญ ความสัมพันธ์ และปมค้างของตอนนี้ให้อัตโนมัติ (หรือพิมพ์แก้เองก็ได้)"
+                          placeholder="เมื่อคุณกดปุ่ม 'อนุมัติตอนนี้' ด้านล่าง ระบบจะให้ AI สรุปเหตุการณ์สำคัญ ความสัมพันธ์ และปมค้างของตอนนี้ให้อัตโนมัติ (หรือพิมพ์แก้เองก็ได้)"
                           className="w-full bg-studio-900 border border-studio-700 rounded-lg px-3 py-2 text-xs text-gray-200 leading-relaxed"
                         />
 

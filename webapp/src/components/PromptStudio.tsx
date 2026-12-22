@@ -21,7 +21,6 @@ import {
   CheckCircle2,
   ChevronRight,
   ChevronDown,
-  ChevronUp,
   Layers,
   Cpu,
   Columns,
@@ -48,6 +47,13 @@ import {
   LlmProviderMode,
 } from '../types';
 import { PromptPlusPanel } from './PromptPlusPanel';
+import {
+  AspectRatioChoice,
+  cropImageToAspectRatio,
+  detectTargetAspectRatio,
+  getImageDimensions,
+  getOrientationLabel,
+} from '../lib/imageRatio';
 
 interface PromptStudioProps {
   onAddToQueue: (config: PromptConfig | PromptConfig[], autoStart: boolean) => void;
@@ -289,7 +295,6 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [imagePrecision, setImagePrecision] = useState<ImagePrecisionMode>('int8_fast');
   const [normalImageEngine, setNormalImageEngine] = useState<NormalImageEngine>('minimax_4k');
   const [nsfwImageEngine, setNsfwImageEngine] = useState<NsfwImageEngine>('qwen21_uncensored');
-  const [isNsfwImageTabOpen, setIsNsfwImageTabOpen] = useState(false);
   const [qwenRefMode, setQwenRefMode] = useState<QwenReferenceMode>('vision_ref');
   const [videoQualityProfile, setVideoQualityProfile] =
     useState<VideoQualityProfile>('natural_master');
@@ -331,8 +336,13 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
 
   // File uploads & URL states
   const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [rawImagePreview, setRawImagePreview] = useState<string | null>(null);
+  const [rawImageSize, setRawImageSize] = useState<{ width: number; height: number } | null>(null);
   const [inputImageFilename, setInputImageFilename] = useState<string>('');
   const [inputImageSize, setInputImageSize] = useState<{ width: number; height: number } | null>(null);
+  const [autoRatioEnabled, setAutoRatioEnabled] = useState<boolean>(true);
+  const [autoCropEnabled, setAutoCropEnabled] = useState<boolean>(true);
+  const [croppedToRatio, setCroppedToRatio] = useState<AspectRatioChoice | null>(null);
   const [lastFramePreview, setLastFramePreview] = useState<string | null>(null);
   const [lastFrameFilename, setLastFrameFilename] = useState<string>('');
   const [imageSourceMode, setImageSourceMode] = useState<'file' | 'url'>('file');
@@ -359,17 +369,15 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       const isNsfwImg =
         incomingImageForVideo.filename.toLowerCase().includes('nsfw') ||
         taskMode === 'nsfw_image';
-      setTaskMode(isNsfwImg ? 'nsfw_motion' : 'tiktok');
+      const targetTask: TaskMode = isNsfwImg ? 'nsfw_motion' : 'tiktok';
+      setTaskMode(targetTask);
       setMode('i2v');
       const useNatural = videoQualityProfile === 'natural_master';
-      setWidth(useNatural ? 704 : 576);
-      setHeight(useNatural ? 1248 : 1024);
-      setAspectRatio('9:16');
       setSteps(useNatural ? 24 : 8);
       setCfg(1.0);
       setTurboLoraStrength(useNatural ? 0 : 1.0);
-      setImagePreview(incomingImageForVideo.url);
       setInputImageFilename(incomingImageForVideo.filename);
+      void processIncomingReferenceImage(incomingImageForVideo.url, targetTask, videoQualityProfile);
       if (incomingImageForVideo.promptText) {
         setPositivePrompt(incomingImageForVideo.promptText);
       }
@@ -382,7 +390,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     if (incomingVaultPrompt?.entry) {
       const entry = incomingVaultPrompt.entry;
       if (entry.targetTaskMode && entry.targetTaskMode !== taskMode) {
-        handleSelectTaskMode(entry.targetTaskMode);
+        handleSelectTaskMode(entry.targetTaskMode, { preservePrompt: true });
       }
       setPositivePrompt(entry.expandedPrompt || '');
       if (entry.audioPrompt) setAudioPrompt(entry.audioPrompt);
@@ -432,10 +440,31 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     }
   };
 
-  // Switch task mode cleanly with optimal defaults
-  const handleSelectTaskMode = (newTask: TaskMode) => {
+  // Switch task mode cleanly with optimal defaults (without wiping custom/vault prompts)
+  const handleSelectTaskMode = (
+    newTask: TaskMode,
+    options?: { preservePrompt?: boolean }
+  ) => {
+    const defaultPrompts = new Set([
+      IMAGE_4K_PRESETS[0].prompt,
+      NSFW_IMAGE_PRESETS[0].prompt,
+      TIKTOK_PRESETS[0].prompt,
+      NSFW_MOTION_PRESETS[0].prompt,
+      MUSIC_VIDEO_PRESETS[0].prompt,
+    ]);
+    const defaultAudios = new Set([
+      TIKTOK_PRESETS[0].audio,
+      NSFW_MOTION_PRESETS[0].audio,
+      MUSIC_VIDEO_PRESETS[0].audio,
+    ]);
+    const shouldReplacePrompt =
+      !options?.preservePrompt &&
+      (!positivePrompt.trim() || defaultPrompts.has(positivePrompt));
+    const shouldReplaceAudio =
+      !options?.preservePrompt &&
+      (!audioPrompt.trim() || defaultAudios.has(audioPrompt));
+
     setTaskMode(newTask);
-    setIsNsfwImageTabOpen(newTask === 'nsfw_image');
     if (newTask === 'image_gen') {
       setMode(imagePreview ? 'i2i' : 't2i');
       if (normalImageEngine === 'qwen21') {
@@ -452,7 +481,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
         setSteps(6);
         setCfg(1.0);
       }
-      setPositivePrompt(IMAGE_4K_PRESETS[0].prompt);
+      if (shouldReplacePrompt) setPositivePrompt(IMAGE_4K_PRESETS[0].prompt);
     } else if (newTask === 'nsfw_image') {
       setMode(imagePreview ? 'i2i' : 't2i');
       if (nsfwImageEngine === 'minimax_4k_nsfw') {
@@ -469,41 +498,50 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
         setCfg(1.0);
         setTurboLoraStrength(1.0);
       }
-      setPositivePrompt(NSFW_IMAGE_PRESETS[0].prompt);
+      if (shouldReplacePrompt) setPositivePrompt(NSFW_IMAGE_PRESETS[0].prompt);
     } else if (newTask === 'tiktok') {
       const useNatural = videoQualityProfile === 'natural_master';
       setMode(imagePreview ? 'i2v' : 't2v');
-      setWidth(useNatural ? 704 : 576);
-      setHeight(useNatural ? 1248 : 1024);
-      setAspectRatio('9:16');
+      const targetRatio =
+        autoRatioEnabled && rawImageSize
+          ? detectTargetAspectRatio(rawImageSize.width, rawImageSize.height)
+          : '9:16';
+      setAspectRatio(targetRatio);
+      applyVideoResolution(targetRatio, videoQualityProfile);
       setSteps(useNatural ? 24 : 8);
       setCfg(1.0);
       setTurboLoraStrength(useNatural ? 0 : 1.0);
-      setPositivePrompt(TIKTOK_PRESETS[0].prompt);
-      setAudioPrompt(TIKTOK_PRESETS[0].audio);
+      if (shouldReplacePrompt) setPositivePrompt(TIKTOK_PRESETS[0].prompt);
+      if (shouldReplaceAudio) setAudioPrompt(TIKTOK_PRESETS[0].audio);
     } else if (newTask === 'nsfw_motion') {
       const useNatural = videoQualityProfile === 'natural_master';
       setMode(imagePreview ? 'i2v' : 't2v');
-      setWidth(useNatural ? 704 : 576);
-      setHeight(useNatural ? 1248 : 1024);
-      setAspectRatio('9:16');
+      const targetRatio =
+        autoRatioEnabled && rawImageSize
+          ? detectTargetAspectRatio(rawImageSize.width, rawImageSize.height)
+          : '9:16';
+      setAspectRatio(targetRatio);
+      applyVideoResolution(targetRatio, videoQualityProfile);
       setSteps(useNatural ? 24 : 8);
       setCfg(1.0);
       setTurboLoraStrength(useNatural ? 0 : 0.9);
       setUncensoredLoraStrength(0.5);
-      setPositivePrompt(NSFW_MOTION_PRESETS[0].prompt);
-      setAudioPrompt(NSFW_MOTION_PRESETS[0].audio);
+      if (shouldReplacePrompt) setPositivePrompt(NSFW_MOTION_PRESETS[0].prompt);
+      if (shouldReplaceAudio) setAudioPrompt(NSFW_MOTION_PRESETS[0].audio);
     } else if (newTask === 'music_video') {
       const useNatural = videoQualityProfile === 'natural_master';
       setMode(imagePreview ? 'i2v' : 't2v');
-      setWidth(useNatural ? 1248 : 1024);
-      setHeight(useNatural ? 704 : 576);
-      setAspectRatio('16:9');
+      const targetRatio =
+        autoRatioEnabled && rawImageSize
+          ? detectTargetAspectRatio(rawImageSize.width, rawImageSize.height)
+          : '16:9';
+      setAspectRatio(targetRatio);
+      applyVideoResolution(targetRatio, videoQualityProfile);
       setSteps(useNatural ? 24 : 8);
       setCfg(1.0);
       setTurboLoraStrength(useNatural ? 0 : 1.0);
-      setPositivePrompt(MUSIC_VIDEO_PRESETS[0].prompt);
-      setAudioPrompt(MUSIC_VIDEO_PRESETS[0].audio);
+      if (shouldReplacePrompt) setPositivePrompt(MUSIC_VIDEO_PRESETS[0].prompt);
+      if (shouldReplaceAudio) setAudioPrompt(MUSIC_VIDEO_PRESETS[0].audio);
     }
   };
 
@@ -538,19 +576,79 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     }
   };
 
+  const applyResolutionForRatio = (
+    ratio: AspectRatioChoice,
+    targetTask: TaskMode,
+    profile: VideoQualityProfile
+  ) => {
+    setAspectRatio(ratio);
+    if (targetTask === 'image_gen' || targetTask === 'nsfw_image') {
+      const useQwenList =
+        (targetTask === 'image_gen' && normalImageEngine === 'qwen21') ||
+        (targetTask === 'nsfw_image' && nsfwImageEngine !== 'minimax_4k_nsfw');
+      const list = useQwenList ? NSFW_QWEN21_RESOLUTIONS : IMAGE_RESOLUTIONS;
+      const matched = list.find((item) => item.ratio === ratio) || list[0];
+      if (matched) {
+        setWidth(matched.w);
+        setHeight(matched.h);
+      }
+      return;
+    }
+    applyVideoResolution(ratio, profile);
+  };
+
+  const recropAttachedImage = async (
+    targetRatio: AspectRatioChoice,
+    sourceOverride?: string,
+    dimsOverride?: { width: number; height: number } | null
+  ) => {
+    const src = sourceOverride || rawImagePreview || imagePreview;
+    if (!src) return;
+    const cropped = await cropImageToAspectRatio(src, targetRatio);
+    setImagePreview(cropped.dataUrl);
+    if (cropped.width > 0 && cropped.height > 0) {
+      setInputImageSize({ width: cropped.width, height: cropped.height });
+    } else if (dimsOverride) {
+      setInputImageSize(dimsOverride);
+    }
+    setCroppedToRatio(cropped.wasCropped ? targetRatio : null);
+  };
+
+  const processIncomingReferenceImage = async (
+    src: string,
+    targetTask: TaskMode = taskMode,
+    profile: VideoQualityProfile = videoQualityProfile
+  ) => {
+    setRawImagePreview(src);
+    setCroppedToRatio(null);
+    const dims = await getImageDimensions(src);
+    if (!dims) {
+      setImagePreview(src);
+      setRawImageSize(null);
+      setInputImageSize(null);
+      return;
+    }
+    setRawImageSize(dims);
+    const targetRatio = autoRatioEnabled
+      ? detectTargetAspectRatio(dims.width, dims.height)
+      : aspectRatio;
+    if (autoRatioEnabled) {
+      applyResolutionForRatio(targetRatio, targetTask, profile);
+    }
+    if (autoCropEnabled) {
+      await recropAttachedImage(targetRatio, src, dims);
+    } else {
+      setImagePreview(src);
+      setInputImageSize(dims);
+    }
+  };
+
   const handleVideoAspectRatio = (ratio: '9:16' | '16:9' | '1:1') => {
     setAspectRatio(ratio);
     applyVideoResolution(ratio, videoQualityProfile);
-  };
-
-  const detectImageSize = (src: string) => {
-    const img = new window.Image();
-    img.onload = () => {
-      if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-        setInputImageSize({ width: img.naturalWidth, height: img.naturalHeight });
-      }
-    };
-    img.src = src;
+    if (autoCropEnabled && (rawImagePreview || imagePreview)) {
+      void recropAttachedImage(ratio);
+    }
   };
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -560,8 +658,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     const reader = new FileReader();
     reader.onload = (ev) => {
       const dataUrl = ev.target?.result as string;
-      setImagePreview(dataUrl);
-      detectImageSize(dataUrl);
+      void processIncomingReferenceImage(dataUrl, taskMode, videoQualityProfile);
       if (taskMode === 'image_gen' || taskMode === 'nsfw_image') {
         setMode('i2i');
       } else {
@@ -585,9 +682,8 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       if (!res.ok || !fetchedDataUrl) {
         throw new Error(data.error || 'ไม่สามารถดึงรูปภาพจากลิงก์นี้ได้');
       }
-      setImagePreview(fetchedDataUrl);
-      detectImageSize(fetchedDataUrl);
       setInputImageFilename(data.filename || 'remote_image.png');
+      await processIncomingReferenceImage(fetchedDataUrl, taskMode, videoQualityProfile);
       setMode(taskMode === 'image_gen' || taskMode === 'nsfw_image' ? 'i2i' : 'i2v');
     } catch (err: any) {
       alert(err.message);
@@ -1024,106 +1120,59 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
             </div>
 
             <div className="space-y-2.5">
-              {/* Card 1: 4K Image Studio + Hidden NSFW Card 1B tucked behind */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => handleSelectTaskMode('image_gen')}
-                  className={`relative z-10 w-full p-3.5 rounded-xl border text-left transition ${
-                    taskMode === 'image_gen'
-                      ? 'bg-studio-950 bg-gradient-to-r from-amber-500/15 via-indigo-500/15 to-purple-500/15 border-amber-400/70 shadow-md'
-                      : 'bg-studio-900 border-studio-800 hover:border-studio-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <ImageIcon className="w-4 h-4 text-amber-400" />
-                      <span className="text-sm font-bold text-white">
-                        🖼️ สร้างภาพนิ่ง 4K / แก้ไขภาพ
-                      </span>
-                    </div>
-                    <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-black">
-                      H3-4K + Qwen 2.1
+              {/* Card 1: 4K Image Studio */}
+              <button
+                type="button"
+                onClick={() => handleSelectTaskMode('image_gen')}
+                className={`w-full p-3.5 rounded-xl border text-left transition ${
+                  taskMode === 'image_gen'
+                    ? 'bg-studio-950 bg-gradient-to-r from-amber-500/15 via-indigo-500/15 to-purple-500/15 border-amber-400/70 shadow-md'
+                    : 'bg-studio-900 border-studio-800 hover:border-studio-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center space-x-2">
+                    <ImageIcon className="w-4 h-4 text-amber-400" />
+                    <span className="text-sm font-bold text-white">
+                      🖼️ สร้างภาพนิ่ง 4K / แก้ไขภาพ
                     </span>
                   </div>
-                  <p className="text-xs text-gray-300 mt-1.5 leading-relaxed">
-                    รองรับ <strong>MiniMax-H3 4K แท้ (4096×4096)</strong> และ{' '}
-                    <strong>Qwen-Image 2.1 (Omni Turbo 8-Step)</strong> สร้างใหม่หรือแก้ไขภาพได้ทันที
-                  </p>
-                </button>
+                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-500 text-black">
+                    H3-4K + Qwen 2.1
+                  </span>
+                </div>
+                <p className="text-xs text-gray-300 mt-1.5 leading-relaxed">
+                  รองรับ <strong>MiniMax-H3 4K แท้ (4096×4096)</strong> และ{' '}
+                  <strong>Qwen-Image 2.1 (Omni Turbo 8-Step)</strong> สร้างใหม่หรือแก้ไขภาพได้ทันที
+                </p>
+              </button>
 
-                {/* Card 1B: Hidden behind Card 1 — only a discreet peeking edge until clicked */}
-                {!isNsfwImageTabOpen ? (
-                  <div className="-mt-2.5 px-3 relative z-0">
-                    <button
-                      type="button"
-                      aria-label="เปิดแท็บเพิ่มเติม"
-                      onClick={() => setIsNsfwImageTabOpen(true)}
-                      className={`group w-full h-6 pt-2.5 rounded-b-xl border border-t-0 flex items-center justify-center transition-all duration-200 cursor-pointer ${
-                        taskMode === 'nsfw_image'
-                          ? 'bg-rose-950/70 border-rose-400/60 hover:h-7'
-                          : 'bg-studio-900/90 border-studio-700/80 hover:border-rose-500/50 hover:bg-rose-950/30 hover:h-7'
-                      }`}
-                    >
-                      <span
-                        className={`w-10 h-1 rounded-full transition-all duration-200 ${
-                          taskMode === 'nsfw_image'
-                            ? 'bg-rose-400/80 group-hover:w-14'
-                            : 'bg-studio-700 group-hover:bg-rose-400/70 group-hover:w-14'
-                        }`}
-                      />
-                    </button>
+              {/* Card 1B: NSFW Image Studio (Always visible) */}
+              <button
+                type="button"
+                onClick={() => handleSelectTaskMode('nsfw_image')}
+                className={`w-full p-3.5 rounded-xl border text-left transition ${
+                  taskMode === 'nsfw_image'
+                    ? 'bg-gradient-to-r from-rose-600/25 via-pink-600/20 to-purple-600/20 border-rose-400 shadow-md'
+                    : 'bg-studio-900 border-rose-500/35 hover:border-rose-400/70'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center space-x-2 min-w-0">
+                    <Flame className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span className="text-sm font-bold text-white truncate">
+                      🔞 สร้างภาพนิ่ง NSFW (Photoreal & 4K)
+                    </span>
                   </div>
-                ) : (
-                  <div className="mt-2 relative">
-                    <div
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => handleSelectTaskMode('nsfw_image')}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          handleSelectTaskMode('nsfw_image');
-                        }
-                      }}
-                      className={`w-full p-3.5 rounded-xl border text-left transition cursor-pointer ${
-                        taskMode === 'nsfw_image'
-                          ? 'bg-gradient-to-r from-rose-600/25 via-pink-600/20 to-purple-600/20 border-rose-400 shadow-md'
-                          : 'bg-studio-900 border-rose-500/35 hover:border-rose-400/70'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center space-x-2 min-w-0">
-                          <Flame className="w-4 h-4 text-rose-400 shrink-0" />
-                          <span className="text-sm font-bold text-white truncate">
-                            🔞 สร้างภาพนิ่ง NSFW (Photoreal & 4K)
-                          </span>
-                        </div>
-                        <div className="flex items-center space-x-1.5 shrink-0">
-                          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white">
-                            ใหม่! Qwen 2.1 + 4K
-                          </span>
-                          <button
-                            type="button"
-                            aria-label="ซ่อนแท็บนี้"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setIsNsfwImageTabOpen(false);
-                            }}
-                            className="p-1 rounded-lg bg-studio-950/70 hover:bg-studio-800 border border-studio-700/80 text-gray-400 hover:text-white transition"
-                          >
-                            <ChevronUp className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      <p className="text-xs text-rose-100/80 mt-1.5 leading-relaxed">
-                        รองรับ <strong>Qwen-Image 2.1 Uncensored (Omni Turbo 8-Step)</strong> และ{' '}
-                        <strong>MiniMax-H3 4K + MysticXXX</strong> ส่งต่อทำคลิปขยับได้ทันที
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
+                  <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white shrink-0">
+                    ใหม่! Qwen 2.1 + 4K
+                  </span>
+                </div>
+                <p className="text-xs text-rose-100/80 mt-1.5 leading-relaxed">
+                  รองรับ <strong>Qwen-Image 2.1 Uncensored (Omni Turbo 8-Step)</strong> และ{' '}
+                  <strong>MiniMax-H3 4K + MysticXXX</strong> ส่งต่อทำคลิปขยับได้ทันที
+                </p>
+              </button>
 
               {/* Card 2: TikTok Commercial Video */}
               <button
@@ -1482,12 +1531,28 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                             ? 'พร้อมใช้เป็น Character Ref (R2V — ไม่ตรึงเฟรมแรก ตัวละครขยับอิสระ)'
                             : 'พร้อมใช้เป็นเฟรมแรกของวิดีโอ (I2V First-Frame)'}
                         </div>
+                        {inputImageSize && (
+                          <div className="text-[10px] text-amber-300/90 mt-0.5 flex flex-wrap items-center gap-1.5">
+                            <span>
+                              📐 {inputImageSize.width}×{inputImageSize.height} ·{' '}
+                              {getOrientationLabel(inputImageSize.width, inputImageSize.height)}
+                            </span>
+                            {croppedToRatio && (
+                              <span className="px-1.5 py-0.2 rounded bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-semibold">
+                                ✂️ ตัดขอบ {croppedToRatio} แล้ว
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => {
                         setImagePreview(null);
+                        setRawImagePreview(null);
+                        setRawImageSize(null);
+                        setCroppedToRatio(null);
                         setInputImageFilename('');
                         setInputImageSize(null);
                         setLastFramePreview(null);
@@ -1498,6 +1563,88 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                     >
                       <X className="w-4 h-4" />
                     </button>
+                  </div>
+
+                  {/* Auto Ratio & Crop-to-Ratio Bar */}
+                  <div className="bg-studio-950/90 border border-studio-800 rounded-xl p-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <label className="flex items-center space-x-1.5 text-emerald-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoRatioEnabled}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setAutoRatioEnabled(next);
+                            if (next && rawImageSize) {
+                              const detected = detectTargetAspectRatio(
+                                rawImageSize.width,
+                                rawImageSize.height
+                              );
+                              applyResolutionForRatio(detected, taskMode, videoQualityProfile);
+                              if (autoCropEnabled) {
+                                void recropAttachedImage(detected);
+                              }
+                            }
+                          }}
+                          className="rounded accent-emerald-500"
+                        />
+                        <span>📐 Auto Ratio ตามรูป</span>
+                      </label>
+                      <label className="flex items-center space-x-1.5 text-amber-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={autoCropEnabled}
+                          onChange={(e) => {
+                            const next = e.target.checked;
+                            setAutoCropEnabled(next);
+                            if (next) {
+                              void recropAttachedImage(aspectRatio);
+                            } else if (rawImagePreview) {
+                              setImagePreview(rawImagePreview);
+                              setInputImageSize(rawImageSize);
+                              setCroppedToRatio(null);
+                            }
+                          }}
+                          className="rounded accent-amber-500"
+                        />
+                        <span>✂️ ตัดขอบตรงสัดส่วนอัตโนมัติ</span>
+                      </label>
+                    </div>
+
+                    <div className="flex items-center gap-1">
+                      {(['9:16', '16:9', '1:1'] as const).map((r) => (
+                        <button
+                          key={r}
+                          type="button"
+                          onClick={() => {
+                            applyResolutionForRatio(r, taskMode, videoQualityProfile);
+                            void recropAttachedImage(r);
+                          }}
+                          className={`px-2 py-0.5 rounded border text-[10px] font-semibold transition ${
+                            croppedToRatio === r || (!croppedToRatio && aspectRatio === r)
+                              ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                              : 'bg-studio-900 border-studio-700 text-gray-400 hover:text-white'
+                          }`}
+                          title={`ตัดขอบรูปให้ตรงสัดส่วน ${r} และตั้งค่าคลิป/ภาพเป็น ${r}`}
+                        >
+                          ✂️ {r}
+                        </button>
+                      ))}
+                      {croppedToRatio && rawImagePreview && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setImagePreview(rawImagePreview);
+                            setInputImageSize(rawImageSize);
+                            setCroppedToRatio(null);
+                          }}
+                          className="px-2 py-0.5 rounded border border-studio-700 bg-studio-900 text-gray-300 hover:text-white text-[10px]"
+                          title="คืนค่ารูปต้นฉบับก่อนตัดขอบ"
+                        >
+                          ↩️ ต้นฉบับ
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   {!isImageTask && (

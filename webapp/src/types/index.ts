@@ -209,6 +209,18 @@ export type NovelImageEngine = 'auto' | 'minimax_h3' | 'qwen21' | 'local_flux';
 export type NovelAspectRatio = '16:9' | '9:16' | '1:1';
 export type NovelFramingFocus = 'full_scene' | 'face_ecu' | 'body_detail' | 'object_atmosphere';
 
+export interface LocalHubModelInfo {
+  name: string;
+  display_name: string;
+  category: string;
+  family_label: string;
+  companion_summary: string;
+  size_gb?: number;
+  supports_multi_ref: boolean;
+  default_steps: number;
+  default_cfg: number;
+}
+
 export interface NovelCinemaStyle {
   id: string;
   name: string;
@@ -266,12 +278,19 @@ export interface NovelShot {
   title: string;
   thai_story_beat: string;
   character_ids: string[];
+  character_states?: Record<string, { consciousness?: string; eyes?: string; posture?: string }>;
   location_id: string;
   shot_type: string;
   camera_angle: string;
   camera_movement: string;
   mood: string;
   framing_focus?: NovelFramingFocus;
+  pose_id?: string | null;
+  pose_ref_mode?: 'image' | 'depth' | null;
+  pose_title_th?: string | null;
+  pose_thumb_url?: string | null;
+  pose_image_rel?: string | null;
+  pose_depth_rel?: string | null;
   continuity_mode: 'new_cut' | 'continue_prev';
   estimated_duration_sec: number;
   lighting_lock_en: string;
@@ -338,6 +357,7 @@ export interface NovelProjectConfig {
   intensity: PromptIntensity;
   aspect_ratio: NovelAspectRatio;
   image_engine: NovelImageEngine;
+  local_model?: string;
   director_persona_id?: string;
   llm_temperature?: number;
   cinema_style_id?: string;

@@ -1,11 +1,12 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Activity, ShieldCheck, Power, RefreshCw, Cpu, CheckCircle2, AlertCircle, ExternalLink, Lock, Eye, EyeOff, Bell, BellOff, Volume2, VolumeX } from 'lucide-react';
+import { Sparkles, Activity, ShieldCheck, Power, RefreshCw, Cpu, CheckCircle2, AlertCircle, ExternalLink, Lock, Eye, EyeOff, Bell, BellOff, Volume2, VolumeX, Eraser, Loader2 } from 'lucide-react';
 import { ConnectionConfig, GpuStats, LlmProviderMode } from '../types';
 import {
   DEFAULT_OLLAMA_MODEL,
   DEFAULT_OLLAMA_URL,
+  formatOllamaModelLabel,
   OPENROUTER_PRESET_MODELS,
   pickPreferredOllamaModel,
 } from '../lib/promptPlus';
@@ -30,6 +31,7 @@ interface HeaderProps {
   soundAlertEnabled: boolean;
   onToggleAutoWatch: () => void;
   onToggleSoundAlert: () => void;
+  onNotify?: (message: string, type?: 'info' | 'success' | 'warn') => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -42,6 +44,7 @@ export const Header: React.FC<HeaderProps> = ({
   soundAlertEnabled,
   onToggleAutoWatch,
   onToggleSoundAlert,
+  onNotify,
 }) => {
   const isLocal = connection.comfyUrl?.includes('127.0.0.1') || connection.comfyUrl?.includes('localhost');
   const [showSettings, setShowSettings] = useState(false);
@@ -58,6 +61,36 @@ export const Header: React.FC<HeaderProps> = ({
   const [showApiKey, setShowApiKey] = useState(false);
   const [detectedOllamaModels, setDetectedOllamaModels] = useState<string[]>(connection.ollamaModels || []);
   const [isLoadingOllamaModels, setIsLoadingOllamaModels] = useState(false);
+  const [isClearingVram, setIsClearingVram] = useState(false);
+
+  const handleClearLocalVram = async () => {
+    setIsClearingVram(true);
+    try {
+      const res = await fetch('/api/local-comfy-free', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          comfyUrl: isLocal ? connection.comfyUrl : 'http://127.0.0.1:8188',
+          ollamaUrl:
+            connection.llmProviderMode === 'ollama_local' && connection.llmUrl
+              ? connection.llmUrl
+              : 'http://127.0.0.1:11434',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      onNotify?.(
+        data.message || (data.ok ? 'ล้าง VRAM/RAM สำเร็จ' : 'ล้าง VRAM ไม่สำเร็จ'),
+        data.ok ? 'success' : 'warn'
+      );
+      if (data.ok) {
+        onRefreshStats();
+      }
+    } catch {
+      onNotify?.('เกิดข้อผิดพลาดขณะส่งคำสั่งล้าง VRAM ไปยัง Local ComfyUI', 'warn');
+    } finally {
+      setIsClearingVram(false);
+    }
+  };
 
   const refreshOllamaModels = async (targetUrl?: string) => {
     const urlToCheck = (targetUrl || llmInput || DEFAULT_OLLAMA_URL).trim();
@@ -169,7 +202,7 @@ export const Header: React.FC<HeaderProps> = ({
             <span className="font-medium">
               {connection.llmProviderMode === 'ollama_local'
                 ? connection.isLlmConnected
-                  ? `🦙 Ollama: ${shortModelName}`
+                  ? `🦙 Ollama: ${formatOllamaModelLabel(connection.llmModel)}`
                   : '🦙 Ollama Offline'
                 : connection.llmProviderMode === 'openrouter'
                 ? connection.isLlmConnected
@@ -222,6 +255,22 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isConnecting ? 'animate-spin text-indigo-400' : ''}`} />
             <span>{isConnecting ? 'Checking...' : 'Reconnect'}</span>
+          </button>
+
+          {/* Clear Local ComfyUI VRAM / Cache Button */}
+          <button
+            type="button"
+            onClick={handleClearLocalVram}
+            disabled={isClearingVram}
+            className="flex items-center space-x-1 px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 hover:text-amber-200 transition border border-amber-500/30 text-xs font-medium disabled:opacity-60"
+            title="สั่งล้าง VRAM/RAM ทั้ง Local ComfyUI (FLUX / Qwen-Image 2.1 พอร์ต 8188) และโมเดล Ollama (พอร์ต 11434) ในคลิกเดียว"
+          >
+            {isClearingVram ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-300" />
+            ) : (
+              <Eraser className="w-3.5 h-3.5 text-amber-300" />
+            )}
+            <span>{isClearingVram ? 'กำลังล้าง...' : 'ล้าง VRAM'}</span>
           </button>
 
           {/* Auto-Watch & Sound Alert Controls */}
@@ -561,10 +610,9 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full px-2.5 py-2 bg-studio-900 border border-studio-700 rounded-lg text-white font-mono text-xs focus:outline-none focus:border-emerald-500"
                       >
                         {detectedOllamaModels.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
+                          <option key={m} value={m} title={m}>
+                            {formatOllamaModelLabel(m)}
                             {m.toLowerCase().includes('gemma4') ? ' (👁️ Vision)' : ''}
-                            {m.toLowerCase().includes('uncensored') ? ' (🔓 Uncensored)' : ''}
                           </option>
                         ))}
                       </select>

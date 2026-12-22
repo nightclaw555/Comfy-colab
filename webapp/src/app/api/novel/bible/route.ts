@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
       locations: [],
     };
 
-    const metaFields = ['title', 'genre', 'logline_th', 'visual_style_prompt', 'global_color_palette'];
+    const metaFields = ['title', 'genre', 'logline_th', 'default_ethnicity_en', 'visual_style_prompt', 'global_color_palette'];
     for (const f of metaFields) {
       if (body[f] !== undefined) {
         bible[f] = body[f];

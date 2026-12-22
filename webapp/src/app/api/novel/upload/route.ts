@@ -31,6 +31,7 @@ export async function POST(req: NextRequest) {
     const intensity = String(form.get('intensity') || 'sfw');
     const aspectRatio = String(form.get('aspectRatio') || '16:9');
     const imageEngine = String(form.get('imageEngine') || 'auto');
+    const localModel = String(form.get('localModel') || '').trim();
     const hasWriterCharacters = form.has('writerCharacters');
     const writerCharactersRaw = hasWriterCharacters ? String(form.get('writerCharacters') || '') : '';
     const genreInput = String(form.get('genre') || '').trim();
@@ -129,6 +130,7 @@ export async function POST(req: NextRequest) {
       intensity,
       aspect_ratio: aspectRatio,
       image_engine: imageEngine,
+      ...(localModel ? { local_model: localModel } : {}),
       source_filename: originalName,
       writer_characters_count: writerCharactersCount,
       created_at: now,

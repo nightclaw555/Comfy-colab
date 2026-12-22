@@ -83,6 +83,17 @@ export function pickPreferredOllamaModel(models?: string[], currentModel?: strin
   return currentModel && !currentModel.includes('qwen4-35b') ? currentModel : DEFAULT_OLLAMA_MODEL;
 }
 
+export function formatOllamaModelLabel(modelId?: string): string {
+  const raw = (modelId || '').trim();
+  if (!raw) return DEFAULT_OLLAMA_MODEL;
+  const lower = raw.toLowerCase();
+  if (lower.includes('gemma4')) {
+    if (lower.includes('uncensored')) return 'Gemma4 Uncensored';
+    return 'Gemma4 Official';
+  }
+  return raw;
+}
+
 export function modelSupportsVision(
   providerMode: LlmProviderMode,
   modelId?: string,
@@ -278,6 +289,16 @@ function getReferenceTagInstruction(params: {
   return 'A first-frame reference image is attached for Image-to-Video. Describe continuous whole-body motion, subtle weight transfer, breathing, expression evolution, secondary cloth/hair inertia, and organic handheld camera drift starting seamlessly from the reference image.';
 }
 
+export function isVideoPromptMode(style: PromptPlusStyle, taskMode?: TaskMode): boolean {
+  if (taskMode === 'tiktok' || taskMode === 'nsfw_motion' || taskMode === 'music_video') {
+    return true;
+  }
+  if (taskMode === 'image_gen' || taskMode === 'nsfw_image') {
+    return false;
+  }
+  return style === 'cinematic_video' || style === 'candid_natural_video';
+}
+
 function getDetailWordRange(detail: PromptDetailLevel): string {
   if (detail === 'concise') return '85-125 words';
   if (detail === 'ultra') return '195-285 words';
@@ -285,13 +306,42 @@ function getDetailWordRange(detail: PromptDetailLevel): string {
 }
 
 export function buildExpandMessages(params: ExpandPromptParams): LlmMessage[] {
+  const isVideo = isVideoPromptMode(params.style, params.taskMode);
+  const isVideoLockedRef =
+    isVideo && Boolean(params.hasReferenceImage) && params.videoRefMode !== 'r2v_character_ref';
+  const isVideoR2vRef =
+    isVideo && Boolean(params.hasReferenceImage) && params.videoRefMode === 'r2v_character_ref';
+
   const detailRange = getDetailWordRange(params.detailLevel);
   const lightingRule = getLightingDirective(params.lighting);
   const intensityRule = getIntensityDirective(params.intensity, params.style);
   const refTagRule = getReferenceTagInstruction(params);
 
+  const mediaDirective = !isVideo
+    ? 'TARGET OUTPUT MEDIA: STILL IMAGE (single frozen frame, NOT a video). Describe composition, static pose/stance, facial expression, outfit, environment, lighting, and camera framing. Do NOT describe temporal motion sequences; set "audioPrompt" to "".'
+    : isVideoLockedRef
+    ? [
+        'TARGET OUTPUT MEDIA: VIDEO CLIP WITH EXISTING REFERENCE IMAGE (Image-to-Video / First-Frame Reference).',
+        'CRITICAL SCENE & LIGHTING PRESERVATION RULE: The scene, background environment, props, subject appearance, outfit, and lighting are ALREADY defined and locked by the reference image. DO NOT redefine, re-describe, or invent a new scene, background, outfit, or lighting setup.',
+        'PHYSICS & NATURAL MOTION FOCUS: Focus exclusively on bringing the existing image to life with realistic physical dynamics and natural movement starting seamlessly from frame 1:',
+        '1) Natural human/character kinematics: coupled whole-body micro-motion across every frame (natural chest/ribcage breathing, subtle weight shift through hips/knees/feet, relaxed shoulder and neck counter-balance, organic eye blinking and gaze shifts, natural facial micro-expressions, realistic limb/hand movement with natural momentum and ease-in/ease-out — never stiff or robotic).',
+        '2) Object & secondary physics: natural gravity, inertia, momentum, and air resistance on hair strands, fabric folds/drape, straps, liquids/water, curtains, foliage, dust/steam, plus realistic physical contact and interaction with objects/surfaces in the scene (e.g. weight depression on cushions, props shifting naturally when touched).',
+        '3) Organic camera: keep camera movement subtle and natural (gentle handheld breathing or smooth subtle drift) without altering the existing scene or lighting.',
+      ].join('\n')
+    : isVideoR2vRef
+    ? 'TARGET OUTPUT MEDIA: VIDEO CLIP WITH CHARACTER REFERENCE (Reference-to-Video / R2V). Preserve the character identity (`<Picture 1>`) and focus strongly on realistic whole-body kinematics, natural physics (gravity, momentum, weight transfer, hair/cloth inertia), natural interaction with scene objects, and matching `audioPrompt`. Only describe setting/lighting if the user idea asks for a specific new environment — do not override with unnecessary artificial lighting.'
+    : 'TARGET OUTPUT MEDIA: VIDEO CLIP (Text-to-Video, no reference image). Establish the scene, subject, lighting, camera choreography, continuous whole-body motion, realistic physics (gravity, momentum, cloth/hair/object inertia), and matching `audioPrompt`.';
+
   let styleSpec = '';
-  if (params.style === 'nsfw_photo') {
+  if (isVideoLockedRef) {
+    if (params.style === 'candid_natural_video') {
+      styleSpec =
+        'Target engine: MiniMax-H3 Natural Everyday Realism Video + Audio (from existing first frame). Focus on ONE grounded, physically coherent action over 3-5 seconds with coupled whole-body micro-motion, natural cloth/hair/object inertia, subtle handheld camera breathing, and authentic everyday `audioPrompt` (room tone, breathing, soft footsteps, cloth rustle, object foley — no cinematic score). Do NOT re-specify lens, color grading, lighting, or background details already in the reference image.';
+    } else {
+      styleSpec =
+        'Target engine: MiniMax-H3 Audio-Video Generator (from existing first frame). Write vivid continuous motion prose focusing on natural character movement, limb/expression dynamics, realistic cloth/hair/water/object physics, subtle organic camera movement, AND a matching rich `audioPrompt` (ambient room tone, foley sounds, breathing/footsteps). Do NOT redefine the scene, background, outfit, or lighting already present in the reference image.';
+    }
+  } else if (params.style === 'nsfw_photo') {
     styleSpec =
       'Target engine: Photorealistic Diffusion / Qwen-Image 2.1 / MiniMax. Write rich photographic English prose covering: (1) exact subject spatial blocking (left/right/foreground/midground), grounded standing/sitting/lying stance, torso orientation, clear arm/hand/leg placement, natural anatomy, relative height & scale when multiple people appear, facial expression & gaze; (2) specific clothing/lingerie/nudity textures & fit; (3) skin pores, subsurface sheen, hair strands; (4) detailed environment/background props; (5) lighting direction/color, camera lens (e.g., 85mm f/1.4, medium format), shallow depth of field.';
   } else if (params.style === 'manga_comic') {
@@ -310,23 +360,41 @@ export function buildExpandMessages(params: ExpandPromptParams): LlmMessage[] {
       'Target engine: 4K Commercial / Editorial Photography. Write ultra-sharp commercial prompt prose covering subject styling, exact standing/sitting stance, spatial placement, limb/hand posture, accurate body proportions & relative heights when multiple subjects appear, surface materials, studio/environmental lighting, reflections, depth of field, and medium-format 100MP clarity.';
   }
 
+  const lightingInstruction = isVideoLockedRef
+    ? 'Lighting rule: DO NOT specify, alter, or add lighting descriptions — preserve the exact lighting already present in the reference image.'
+    : isVideoR2vRef && params.lighting === 'auto'
+    ? ''
+    : `Lighting direction: ${lightingRule}.`;
+
+  const visionInstruction =
+    params.useVision && params.referenceImageBase64
+      ? isVideoLockedRef
+        ? 'A first-frame reference image is attached. Inspect the people, clothing, and objects in the frame ONLY to animate them accurately (which hair, fabric, objects, or limbs should move and interact with realistic physics). Do NOT waste words re-describing static background, outfit, or lighting already visible in the image.'
+        : 'An image is provided. Inspect the subject (face, hair, skin tone, physique, outfit, setting) carefully and weave matching visual continuity details into the prompt.'
+      : '';
+
+  const thaiSummaryInstruction = isVideoLockedRef
+    ? '  "thaiSummary": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าเพิ่มการขยับตัว ความสมจริงทางฟิสิกส์ และปฏิสัมพันธ์กับวัตถุในฉากอะไรบ้าง (โดยคงฉากและแสงเดิมตามภาพอ้างอิง)"'
+    : isVideo
+    ? '  "thaiSummary": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าขยายการเคลื่อนไหว ฟิสิกส์ มุมกล้อง แสง และฉากอะไรเพิ่มเข้าไปบ้าง"'
+    : '  "thaiSummary": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าขยายแสง อารมณ์ ชุด และฉากอะไรเพิ่มเข้าไปบ้าง"';
+
   const systemPrompt = [
     'You are an elite AI Art Director, Cinematographer, and Prompt Engineer.',
     'The user will provide a brief idea (often in Thai or mixed Thai/English). Understand every nuance, cultural context, and intent accurately.',
+    mediaDirective,
     styleSpec,
     `Detail length for expandedPrompt: ${detailRange} of vivid descriptive English (no filler labels like "Subject:" inside the prompt itself). Whenever 2+ people appear, clearly specify each person's frame placement (left/right/foreground/midground), grounded stance/posture, arm/hand/leg positions, and consistent relative height/scale so proportions never distort.`,
-    `Lighting direction: ${lightingRule}.`,
+    lightingInstruction,
     intensityRule,
     refTagRule,
-    params.useVision && params.referenceImageBase64
-      ? 'An image is provided. Inspect the subject (face, hair, skin tone, physique, outfit, setting) carefully and weave matching visual continuity details into the prompt.'
-      : '',
+    visionInstruction,
     'Return ONLY valid JSON with these exact keys (no markdown fences, no commentary):',
     '{',
     '  "expandedPrompt": "Rich English prompt ready for generation",',
-    '  "audioPrompt": "English sound/foley/ambience prompt if video mode, otherwise empty string",',
+    `  "audioPrompt": "${isVideo ? 'English sound/foley/ambience prompt matching the video physics and motion' : 'Empty string "" because this is a still image'}",`,
     '  "negativePrompt": "Concise tailored English negative prompt avoiding artifacts, bad anatomy, plastic skin, unwanted styles",',
-    '  "thaiSummary": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าขยายแสง อารมณ์ ชุด และฉากอะไรเพิ่มเข้าไปบ้าง"',
+    thaiSummaryInstruction,
     '}',
   ]
     .filter(Boolean)
@@ -353,19 +421,38 @@ export function buildRefineMessages(params: {
   action: 'more_detail' | 'shorter' | 'reroll';
   style: PromptPlusStyle;
   intensity: PromptIntensity;
+  taskMode?: TaskMode;
+  hasReferenceImage?: boolean;
+  videoRefMode?: VideoReferenceMode;
 }): LlmMessage[] {
-  const instruction =
-    params.action === 'more_detail'
-      ? 'Enrich and expand the prompt by ~30% with finer spatial blocking, exact standing/sitting posture, arm/hand/leg placement, accurate relative character heights/proportions, fabric weave, skin texture/lighting interplay, atmospheric particles, subtle emotion, and foreground/background depth.'
+  const isVideo = isVideoPromptMode(params.style, params.taskMode);
+  const isVideoLockedRef =
+    isVideo && Boolean(params.hasReferenceImage) && params.videoRefMode !== 'r2v_character_ref';
+
+  const mediaNote = !isVideo
+    ? 'TARGET OUTPUT MEDIA: STILL IMAGE (single frozen frame). Set "audioPrompt" to "".'
+    : isVideoLockedRef
+    ? 'TARGET OUTPUT MEDIA: VIDEO CLIP WITH LOCKED REFERENCE IMAGE (Image-to-Video). Preserve the exact scene, background, outfit, and lighting from the reference image — DO NOT redefine or invent a new scene or lighting. Focus only on realistic physics, gravity, inertia, and natural movement of people and objects in the scene.'
+    : 'TARGET OUTPUT MEDIA: VIDEO CLIP. Focus on continuous natural motion, physical realism, and matching "audioPrompt".';
+
+  const instruction = isVideoLockedRef
+    ? params.action === 'more_detail'
+      ? 'Enrich the motion and physical realism by ~30% with finer coupled whole-body kinematics (breathing, weight shift, shoulder/neck balance, blinking), natural hair/fabric/object inertia, gravity, and realistic physical contact with props — WITHOUT adding or changing scene, background, outfit, or lighting.'
       : params.action === 'shorter'
-      ? 'Tighten and condense the prompt to ~80-110 high-impact words while preserving character stance/pose, lighting, mood, wardrobe, and composition.'
-      : 'Reimagine the same core concept from a fresh cinematic angle, lighting setup, and framing while keeping character blocking, posture, proportions, and user intent intact.';
+      ? 'Tighten and condense the prompt to ~80-110 high-impact words focusing on core natural movement, physical realism, and object/subject dynamics without redefining scene or lighting.'
+      : 'Reimagine the motion choreography and physical interaction with fresh natural timing and subtle organic camera drift while keeping the exact same scene, lighting, and starting state.'
+    : params.action === 'more_detail'
+    ? 'Enrich and expand the prompt by ~30% with finer spatial blocking, exact standing/sitting posture, arm/hand/leg placement, accurate relative character heights/proportions, fabric weave, skin texture/lighting interplay, atmospheric particles, subtle emotion, and foreground/background depth.'
+    : params.action === 'shorter'
+    ? 'Tighten and condense the prompt to ~80-110 high-impact words while preserving character stance/pose, lighting, mood, wardrobe, and composition.'
+    : 'Reimagine the same core concept from a fresh cinematic angle, lighting setup, and framing while keeping character blocking, posture, proportions, and user intent intact.';
 
   return [
     {
       role: 'system',
       content: [
         'You are an expert Prompt Editor.',
+        mediaNote,
         getIntensityDirective(params.intensity, params.style),
         instruction,
         'Return ONLY valid JSON: { "expandedPrompt": "...", "audioPrompt": "...", "negativePrompt": "...", "thaiSummary": "สรุปสิ่งที่ปรับปรุงเป็นภาษาไทย" }',

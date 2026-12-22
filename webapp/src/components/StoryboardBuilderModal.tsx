@@ -34,6 +34,7 @@ import {
   buildStoryboardMessages,
   callPromptPlusLlm,
   DEFAULT_OLLAMA_MODEL,
+  formatOllamaModelLabel,
   modelSupportsVision,
   OPENROUTER_PRESET_MODELS,
   parseStoryboardResponse,
@@ -581,7 +582,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                 >
                   {llmProviderMode === 'ollama_local'
                     ? isLlmConnected
-                      ? `🦙 Ollama: ${llmModel || DEFAULT_OLLAMA_MODEL}`
+                      ? `🦙 Ollama: ${formatOllamaModelLabel(llmModel)}`
                       : '🦙 Ollama Offline'
                     : llmProviderMode === 'openrouter'
                     ? isLlmConnected
@@ -633,14 +634,15 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
               <select
                 value={llmModel || DEFAULT_OLLAMA_MODEL}
                 onChange={(e) => onChangeLlmModel(e.target.value)}
-                className="bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-mono max-w-[200px]"
+                title={llmModel || DEFAULT_OLLAMA_MODEL}
+                className="bg-studio-900 border border-emerald-700/60 rounded-lg px-2 py-1 text-[11px] text-emerald-100 font-medium max-w-[210px]"
               >
                 {(ollamaModels && ollamaModels.length > 0
                   ? ollamaModels
                   : [llmModel || DEFAULT_OLLAMA_MODEL]
                 ).map((m) => (
-                  <option key={m} value={m}>
-                    {m}
+                  <option key={m} value={m} title={m}>
+                    {formatOllamaModelLabel(m)}
                   </option>
                 ))}
               </select>
@@ -900,12 +902,12 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                 {isGenerating ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Qwen4 กำลังออกแบบ {panelCount} ช่อง...</span>
+                    <span>AI กำลังออกแบบ {panelCount} ช่อง...</span>
                   </>
                 ) : (
                   <>
                     <Sparkles className="w-4 h-4" />
-                    <span>✨ ให้ Qwen4 ออกแบบ Storyboard ({panelCount} ช่อง)</span>
+                    <span>✨ ให้ AI ออกแบบ Storyboard ({panelCount} ช่อง)</span>
                   </>
                 )}
               </button>
@@ -958,7 +960,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                 <div className="text-[11px] text-gray-300 flex flex-wrap items-center gap-2">
                   <span className="font-bold text-white">📋 รายการช่องทั้งหมด ({panels.length} ช่อง)</span>
                   <span className="text-gray-400">
-                    กดแปลเป็นไทยเพื่อตรวจแก้ข้อความที่ Qwen4 เขียนผิด แล้วค่อยแปลกลับเป็นอังกฤษ (ใช้ตัวแปลเบา ไม่ใช้ LLM ใหญ่)
+                    กดแปลเป็นไทยเพื่อตรวจแก้ข้อความที่ AI เขียนผิด แล้วค่อยแปลกลับเป็นอังกฤษ (ใช้ตัวแปลเบา ไม่ใช้ LLM ใหญ่)
                   </span>
                   {activeThaiDraftCount > 0 && (
                     <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold">

@@ -481,7 +481,7 @@ export const WritingStylePanel: React.FC<WritingStylePanelProps> = ({
           </div>
 
           <p className="text-[10px] text-gray-500">
-            💡 ทุกช่องด้านบนจะถูกส่งเข้าไปใน System Prompt ของ Qwen4 โดยตรงทั้งตอน <strong>สั่งเขียนตอนใหม่</strong> และ <strong>สั่งแก้ไขตอน</strong> พร้อมคำนวณงบ Context ให้โดยอัตโนมัติ
+            💡 ทุกช่องด้านบนจะถูกส่งเข้าไปใน System Prompt ของ AI โดยตรงทั้งตอน <strong>สั่งเขียนตอนใหม่</strong> และ <strong>สั่งแก้ไขตอน</strong> พร้อมคำนวณงบ Context ให้โดยอัตโนมัติ
           </p>
         </div>
       )}

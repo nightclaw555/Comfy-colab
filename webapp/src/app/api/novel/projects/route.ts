@@ -89,6 +89,7 @@ export async function PATCH(req: NextRequest) {
       'intensity',
       'aspect_ratio',
       'image_engine',
+      'local_model',
       'director_persona_id',
       'llm_temperature',
       'cinema_style_id',
