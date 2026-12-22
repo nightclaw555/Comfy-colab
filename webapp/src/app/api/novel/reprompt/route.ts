@@ -8,7 +8,7 @@ import {
   safeReadJson,
   writeJsonAtomic,
 } from '../../../../lib/novelServer';
-import { DEFAULT_CINEMA_STYLES, DEFAULT_CINEMA_STYLE_ID } from '../cinema-styles/route';
+import { DEFAULT_CINEMA_STYLES, DEFAULT_CINEMA_STYLE_ID } from '../../../../lib/cinemaStyles';
 import { NovelFramingFocus } from '../../../../types';
 import { stripThinkingAndExtractJson } from '../../../../lib/promptPlus';
 

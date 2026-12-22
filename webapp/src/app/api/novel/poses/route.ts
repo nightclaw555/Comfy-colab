@@ -29,7 +29,7 @@ const ANGLE_MAP: Record<string, string> = {
   '仰视': 'low',
 };
 
-export interface NormalizedPoseItem {
+interface NormalizedPoseItem {
   id: string;
   pose_code: string;
   system_code: string;
