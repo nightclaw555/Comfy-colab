@@ -1087,6 +1087,8 @@ def call_llm_chat(
                     parts = []
                     last_beat = time.time()
                     total_chars = 0
+                    saw_done = False
+                    done_reason = ""
                     for raw_line in res.iter_lines(decode_unicode=True):
                         if not raw_line:
                             continue
@@ -1095,6 +1097,8 @@ def call_llm_chat(
                             continue
                         try:
                             chunk_obj = json.loads(line)
+                            if chunk_obj.get("error"):
+                                raise RuntimeError(f"Ollama stream error: {chunk_obj.get('error')}")
                             delta = (chunk_obj.get("message") or {}).get("content")
                             if isinstance(delta, str) and delta:
                                 parts.append(delta)
@@ -1104,18 +1108,28 @@ def call_llm_chat(
                                     last_beat = now
                                     print(f"    ...streaming Ollama output ({total_chars} chars received)", flush=True)
                             if chunk_obj.get("done"):
+                                saw_done = True
+                                done_reason = str(chunk_obj.get("done_reason") or "")
                                 break
+                        except RuntimeError:
+                            raise
                         except Exception:
                             continue
                     content = "".join(parts)
                     if not content.strip():
                         raise RuntimeError("Ollama /api/chat stream ended with empty content.")
+                    if done_reason == "length":
+                        print(f"    [Warn] Ollama output hit num_predict limit ({total_chars} chars); response may be truncated.", flush=True)
+                    elif not saw_done:
+                        print(f"    [Warn] Ollama stream ended without done=true ({total_chars} chars received); connection may have dropped.", flush=True)
                     return content
 
                 if "text/event-stream" in ct:
                     parts: List[str] = []
                     last_beat = time.time()
                     total_chars = 0
+                    saw_done = False
+                    finish_reason = ""
                     for raw_line in res.iter_lines(decode_unicode=True):
                         if not raw_line:
                             continue
@@ -1123,11 +1137,19 @@ def call_llm_chat(
                         if not line.startswith("data:"):
                             continue
                         data_str = line[5:].strip()
-                        if not data_str or data_str == "[DONE]":
+                        if not data_str:
                             continue
+                        if data_str == "[DONE]":
+                            saw_done = True
+                            break
                         try:
                             chunk_obj = json.loads(data_str)
-                            delta = chunk_obj.get("choices", [{}])[0].get("delta", {}).get("content")
+                            if chunk_obj.get("error"):
+                                err_val = chunk_obj.get("error")
+                                err_msg = err_val.get("message") if isinstance(err_val, dict) else err_val
+                                raise RuntimeError(f"LLM SSE stream error: {err_msg}")
+                            choice0 = (chunk_obj.get("choices") or [{}])[0]
+                            delta = choice0.get("delta", {}).get("content")
                             if isinstance(delta, str) and delta:
                                 parts.append(delta)
                                 total_chars += len(delta)
@@ -1135,11 +1157,20 @@ def call_llm_chat(
                                 if now - last_beat >= 12.0:
                                     last_beat = now
                                     print(f"    ...streaming LLM output ({total_chars} chars received)", flush=True)
+                            fr = choice0.get("finish_reason")
+                            if fr:
+                                finish_reason = str(fr)
+                        except RuntimeError:
+                            raise
                         except Exception:
                             continue
                     content = "".join(parts)
                     if not content.strip():
                         raise RuntimeError("LLM SSE stream ended with empty content.")
+                    if finish_reason == "length":
+                        print(f"    [Warn] LLM SSE output hit max_tokens limit ({total_chars} chars); response may be truncated.", flush=True)
+                    elif not saw_done and not finish_reason:
+                        print(f"    [Warn] LLM SSE stream ended without [DONE] or finish_reason ({total_chars} chars received); connection may have dropped.", flush=True)
                     return content
 
                 data = res.json()
@@ -1171,6 +1202,7 @@ def call_llm_json(
     api_key: Optional[str] = None,
     temperature: float = 0.55,
     max_tokens: int = 2400,
+    required_keys: Optional[Tuple[str, ...]] = None,
 ) -> Dict[str, Any]:
     raw = call_llm_chat(
         llm_url=llm_url,
@@ -1182,14 +1214,31 @@ def call_llm_json(
         json_mode=True,
     )
     parsed = extract_json_payload(raw)
-    if parsed is not None:
+    missing_keys = (
+        [k for k in required_keys if not parsed or k not in parsed or not parsed.get(k)]
+        if required_keys
+        else []
+    )
+    if parsed is not None and not missing_keys:
         return parsed
 
-    print("[LLM] JSON parse failed on first pass; retrying with low temperature (0.3)...")
+    if parsed is None:
+        print(f"[LLM] JSON parse failed on first pass ({len(raw)} chars); retrying with low temperature (0.3)...")
+        retry_hint = "Your previous reply was not valid JSON or got truncated. Return ONLY concise, valid raw JSON matching the exact schema with no markdown fences and no explanation."
+    else:
+        print(
+            f"[LLM] Parsed JSON missing required key(s) {missing_keys} (got keys={list(parsed.keys())}, {len(raw)} raw chars); "
+            f"retrying with low temperature (0.3)..."
+        )
+        retry_hint = (
+            f"Your previous JSON reply was incomplete/truncated and missing required non-empty key(s): {missing_keys}. "
+            "Return ONLY concise, complete valid raw JSON matching the exact schema (include the full required arrays first) "
+            "with no markdown fences and no explanation."
+        )
     retry_messages = list(messages) + [
         {
             "role": "user",
-            "content": "Your previous reply was not valid JSON or got truncated. Return ONLY concise, valid raw JSON matching the exact schema with no markdown fences and no explanation.",
+            "content": retry_hint,
         }
     ]
     raw2 = call_llm_chat(
@@ -2964,7 +3013,7 @@ def _estimate_text_tokens(text: str) -> int:
         return 0
     thai_chars = sum(1 for ch in text if "\u0e00" <= ch <= "\u0e7f")
     other_chars = len(text) - thai_chars
-    return int(thai_chars / 1.85 + other_chars / 3.5) + 8
+    return int(thai_chars / 1.45 + other_chars / 3.4) + 12
 
 
 def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]:
@@ -3113,11 +3162,11 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
             + _estimate_text_tokens(str(cinema_style.get("shot_grammar_prompt") or ""))
             + 3650
         )
-        single_pass_char_cap = 11000 if is_large_ctx_llm else 4500
-        single_pass_token_cap = 13500 if is_large_ctx_llm else 7300
-        seg_max_char_cap = 4200 if is_large_ctx_llm else 2000
-        seg_ctx_budget = 12000 if is_large_ctx_llm else 6200
-        seg_overlap_chars = 280 if is_large_ctx_llm else 140
+        single_pass_char_cap = 11000 if is_large_ctx_llm else 3600
+        single_pass_token_cap = 13500 if is_large_ctx_llm else 6200
+        seg_max_char_cap = 4200 if is_large_ctx_llm else 1500
+        seg_ctx_budget = 12000 if is_large_ctx_llm else 4800
+        seg_overlap_chars = 280 if is_large_ctx_llm else 100
 
         single_pass_est = base_prompt_tokens + _estimate_text_tokens(ch_text) + shots_per_chapter * 380
         if len(ch_text) <= single_pass_char_cap and single_pass_est <= single_pass_token_cap:
@@ -3161,30 +3210,32 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     _sum = str(_ck_v.get("summary_th") or "").strip()
                     if _sum:
                         by_prev_ch.setdefault(_ci, []).append(_sum)
-            for _ci in sorted(by_prev_ch.keys())[-4:]:
-                joined = " ".join(by_prev_ch[_ci])[:320]
+            max_recap_ch = 4 if is_large_ctx_llm else 2
+            max_recap_chars = 320 if is_large_ctx_llm else 160
+            for _ci in sorted(by_prev_ch.keys())[-max_recap_ch:]:
+                joined = " ".join(by_prev_ch[_ci])[:max_recap_chars]
                 prior_chapter_recap_lines.append(f"- Chapter {_ci}: {joined}")
 
-        def _format_recent_continuity(shots_so_far: List[Dict[str, Any]]) -> str:
+        def _format_recent_continuity(shots_so_far: List[Dict[str, Any]], include_recap: bool = True) -> str:
             parts_c: List[str] = []
-            if prior_chapter_recap_lines:
+            if include_recap and prior_chapter_recap_lines:
                 parts_c.append("Story So Far (Previous Chapters Recap):\n" + "\n".join(prior_chapter_recap_lines))
             if not shots_so_far:
                 parts_c.append("Recent Shots: Opening of the story.")
                 return "\n\n".join(parts_c)
-            recent = shots_so_far[-3:]
+            recent = shots_so_far[-(3 if is_large_ctx_llm else 2):]
             recent_lines: List[str] = []
             for rs_i in recent:
                 recent_lines.append(
                     f"- [Ch{rs_i.get('chapter_index', ch_idx)} Shot #{rs_i.get('shot_id')}] "
-                    f"Beat: {rs_i.get('thai_story_beat', '')} | "
+                    f"Beat: {str(rs_i.get('thai_story_beat', ''))[:160 if not is_large_ctx_llm else 400]} | "
                     f"Loc: {rs_i.get('location_id', '')} | "
                     f"Chars: {rs_i.get('character_ids', [])} | "
                     f"Shot: {rs_i.get('shot_type', '')} | "
                     f"Mood: {rs_i.get('mood', '')}"
                 )
             last_s = recent[-1]
-            last_kp = str(last_s.get("keyframe_prompt_en") or "").strip()[:300]
+            last_kp = str(last_s.get("keyframe_prompt_en") or "").strip()[:300 if is_large_ctx_llm else 180]
             last_light = str(last_s.get("lighting_lock_en") or "").strip()
             parts_c.append("Recent Shots Timeline (Maintain seamless narrative, wardrobe, pose & lighting continuity):\n" + "\n".join(recent_lines))
 
@@ -3275,7 +3326,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 "2. SINGLE FROZEN MOMENT + STRICT 3D CAMERA LINE-OF-SIGHT & OCCLUSION PHYSICS (CRITICAL — PREVENTS CLONED HEADS & IMPOSSIBLE GEOMETRY):\n"
                 "   - SINGLE FROZEN MOMENT: Each shot captures ONE single physical instant — NEVER pack 3-4 sequential actions into one still frame and NEVER write time-jump endings like 'the scene ends with him collapsing...', 'moments later', or 'then walks away'.\n"
                 "   - ONE `[char_id]` PER CHARACTER & NO ANONYMOUS DUPLICATES: Tag each visible character with their exact `[char_id]` ONCE at introduction (`[char_id]` + gender/age + frame position + outfit + pose). NEVER refer to the same character using a separate generic noun (`her son`, `the boy`, `the woman`) BEFORE introducing their `[char_id]`, or the image model will spawn a duplicate person! Do NOT write `<Picture 1>` or `<image1>` yourself.\n"
-                "   - OCCLUDED / REAR-VIEW / BURIED FACES: Whenever a character is seen from behind, in Over-the-Shoulder foreground, or has their face buried against someone's chest/shoulder, NEVER describe their eyes, facial expression, mouth, or gaze! Describe ONLY the back of their head, hair, neck, shoulders, and clothing — describing an occluded face causes image models to clone a second head or twist their neck backwards.\n"
+                "   - OCCLUDED / REAR-VIEW / BURIED FACES: Whenever a character is seen from behind, peeking from behind, watching a computer monitor / TV / window away from the camera, in Over-the-Shoulder foreground, or has their face buried against someone's chest/shoulder, write 'strictly seen from behind, back of head and shoulders only, face completely hidden away from camera' and NEVER describe their eyes, facial expression, mouth, or gaze! Describe ONLY the back of their head, hair, neck, shoulders, and clothing — describing an occluded face causes image models to clone a second head or twist their neck backwards.\n"
                 "   - PHONES, SCREENS, BOOKS & PHOTO FRAMES (ONE SIDE ONLY): A single camera CANNOT see both the holder's face from the front AND the contents of a screen/page/photo they are looking at! Choose ONE:\n"
                 "     (a) Front reaction shot: show the character's face and ONLY the plain solid matte dark back casing/backing of the phone/laptop/photo frame facing the camera (explicitly zero image/text on the back) — NEVER describe what video/photo/text is displayed on the front screen/photo!\n"
                 "     (b) Screen/photo-content shot: use Over-the-Shoulder (OTS) from behind the character (only back of head/shoulder/hands visible) OR a tight POV insert of hands holding the object so its front faces the camera naturally.\n"
@@ -3315,16 +3366,8 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 "     (b) `framing_focus: \"face_ecu\"` (`Extreme Close-up (ECU)`): razor-thin shallow-DOF crop on glistening eyes, eyelashes, parted lips, or cheek tear.\n"
                 "     (c) `framing_focus: \"object_atmosphere\"` (`Symbolic Insert`, `character_ids: []`): meaningful prop, light beam, shadow, rain, tea steam, or creased fabric already present in the novel excerpt.\n"
                 "     (d) Unconventional full-scene angles (`Frame-within-Frame` through doorway/curtain, `Reflection Shot` in mirror/window, `Silhouette / Shadow`, `Top-Down Overhead`, `Low-Floor / Worm's-Eye`, `POV Subjective`) while strictly obeying 3D Line-of-Sight Physics above.\n\n"
-                "Return ONLY valid JSON matching:\n"
+                "Return ONLY valid JSON matching (output \"shots\" FIRST, then \"scene_outfits\"):\n"
                 "{\n"
-                '  "scene_outfits": [\n'
-                "    {\n"
-                '      "outfit_id": "char_id_1__outfit_01",\n'
-                '      "char_id": "char_id_1",\n'
-                '      "label_th": "ชื่อชุดภาษาไทยสั้นๆ เช่น ชุดเดรสสีขาวไปคาเฟ่",\n'
-                '      "outfit_prompt_en": "exact detailed English outfit description (garment type, color, fabric, cut, sleeves, footwear) reused verbatim in every shot wearing this outfit"\n'
-                "    }\n"
-                "  ],\n"
                 '  "shots": [\n'
                 "    {\n"
                 '      "scene_index": 1,\n'
@@ -3348,12 +3391,25 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 '      "audio_prompt_en": "English ambient sound, foley, and subtle score",\n'
                 '      "dialogue_or_narration_th": "บทพูดหรือเสียงบรรยายภาษาไทยสั้นๆ ประจำช็อต (ถ้ามี)"\n'
                 "    }\n"
+                "  ],\n"
+                '  "scene_outfits": [\n'
+                "    {\n"
+                '      "outfit_id": "char_id_1__outfit_01",\n'
+                '      "char_id": "char_id_1",\n'
+                '      "label_th": "ชื่อชุดภาษาไทยสั้นๆ เช่น ชุดเดรสสีขาวไปคาเฟ่",\n'
+                '      "outfit_prompt_en": "exact detailed English outfit description (garment type, color, fabric, cut, sleeves, footwear) reused verbatim in every shot wearing this outfit"\n'
+                "    }\n"
                 "  ]\n"
                 "}"
             )
             loc_memory_block = ""
             if location_stage_memory:
-                mem_lines = [f"- {lid_k}: {desc_v}" for lid_k, desc_v in list(location_stage_memory.items())[:10]]
+                max_mem_items = 10 if is_large_ctx_llm else 4
+                max_mem_chars = 500 if is_large_ctx_llm else 180
+                mem_lines = [
+                    f"- {lid_k}: {str(desc_v)[:max_mem_chars]}"
+                    for lid_k, desc_v in list(location_stage_memory.items())[-max_mem_items:]
+                ]
                 loc_memory_block = (
                     "Established Location Stage Continuity (MUST obey 180-degree axis, window side, furniture size & seating):\n"
                     + "\n".join(mem_lines)
@@ -3369,15 +3425,96 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 f"Master Locations:\n{compact_locs}\n\n"
                 f"Novel Excerpt:\n{seg_text}"
             )
-            seg_max_tokens = min(12000, 1600 + seg_shot_count * 950)
-            res_json = call_llm_json(
-                llm_url=llm_url,
-                model=llm_model,
-                messages=[{"role": "system", "content": sys_prompt}, {"role": "user", "content": user_prompt}],
-                api_key=llm_api_key,
-                temperature=persona_temp,
-                max_tokens=seg_max_tokens,
-            )
+            est_prompt_tok = _estimate_text_tokens(sys_prompt) + _estimate_text_tokens(user_prompt)
+            if not is_large_ctx_llm and est_prompt_tok > 4900:
+                # Progressive context trimming to preserve output budget on 8192-ctx servers
+                loc_memory_block = ""
+                tight_cont = _format_recent_continuity(running_shots_for_continuity[-1:], include_recap=False)
+                user_prompt = (
+                    f"Novel Title: {bible.get('title')}\n"
+                    f"Chapter {ch_idx}: {ch_title} (Part {seg_idx}/{len(segments)})\n"
+                    f"Continuity from before: {tight_cont}\n\n"
+                    f"{canonical_hair_block}"
+                    f"Master Characters:\n{compact_chars}\n\n"
+                    f"Master Locations:\n{compact_locs}\n\n"
+                    f"Novel Excerpt:\n{seg_text}"
+                )
+                est_prompt_tok = _estimate_text_tokens(sys_prompt) + _estimate_text_tokens(user_prompt)
+                print(f"  [CtxGuard] Ch{ch_idx} part {seg_idx}: trimmed continuity/location memory to fit 8192-ctx (est prompt ~{est_prompt_tok} tok)")
+            if is_large_ctx_llm:
+                seg_max_tokens = min(12000, 1600 + seg_shot_count * 950)
+            else:
+                avail_out = max(1200, 7900 - est_prompt_tok)
+                seg_max_tokens = min(avail_out, 1600 + seg_shot_count * 950)
+            seg_messages: List[Dict[str, Any]] = [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+            ]
+            res_json: Dict[str, Any] = {}
+            raw_shots: List[Dict[str, Any]] = []
+            max_shot_attempts = 3
+            for shot_attempt in range(1, max_shot_attempts + 1):
+                attempt_temp = max(0.15, persona_temp - 0.15 * (shot_attempt - 1))
+                attempt_max_tokens = min(12000, seg_max_tokens + 600 * (shot_attempt - 1))
+                res_json = call_llm_json(
+                    llm_url=llm_url,
+                    model=llm_model,
+                    messages=seg_messages,
+                    api_key=llm_api_key,
+                    temperature=attempt_temp,
+                    max_tokens=attempt_max_tokens,
+                    required_keys=("shots",),
+                )
+                raw_shots_unfiltered = res_json.get("shots") or []
+                if isinstance(raw_shots_unfiltered, dict):
+                    raw_shots_unfiltered = [raw_shots_unfiltered]
+                raw_shots = []
+                if isinstance(raw_shots_unfiltered, list):
+                    for _el in raw_shots_unfiltered:
+                        if isinstance(_el, dict):
+                            raw_shots.append(_el)
+                        elif isinstance(_el, str) and _el.strip().startswith("{"):
+                            try:
+                                _parsed = json.loads(_el)
+                                if isinstance(_parsed, dict):
+                                    raw_shots.append(_parsed)
+                            except Exception:
+                                pass
+                if len(raw_shots) < (len(raw_shots_unfiltered) if isinstance(raw_shots_unfiltered, list) else 0):
+                    print(
+                        f"  [Warn] Chapter {ch_idx} part {seg_idx}: filtered out non-object shot entries "
+                        f"({len(raw_shots)}/{len(raw_shots_unfiltered)} valid dict shots)"
+                    )
+                if raw_shots:
+                    break
+                got_keys = list(res_json.keys()) if isinstance(res_json, dict) else type(res_json).__name__
+                print(
+                    f"  [Warn] Chapter {ch_idx} part {seg_idx}: LLM returned empty or invalid 'shots' list "
+                    f"(keys={got_keys}, attempt {shot_attempt}/{max_shot_attempts})"
+                    + ("; retrying..." if shot_attempt < max_shot_attempts else "")
+                )
+                if shot_attempt < max_shot_attempts:
+                    seg_messages = [
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": user_prompt},
+                        {
+                            "role": "user",
+                            "content": (
+                                f"Your previous JSON response was missing a valid non-empty \"shots\" list "
+                                f"(received keys: {got_keys}). "
+                                f"Return ONLY valid raw JSON starting with the \"shots\" array FIRST containing "
+                                f"EXACTLY {seg_shot_count} complete shot objects matching the required schema, "
+                                f"followed by \"scene_outfits\"."
+                            ),
+                        },
+                    ]
+            if not raw_shots:
+                sample = json.dumps(res_json, ensure_ascii=False)[:300]
+                raise RuntimeError(
+                    f"LLM returned empty or invalid shots list for Chapter {ch_idx} part {seg_idx} "
+                    f"after {max_shot_attempts} attempts. Last response sample: {sample}"
+                )
+
             # Merge LLM-declared scene_outfits into persistent scene_outfits_map
             raw_scene_outfits = res_json.get("scene_outfits") or []
             if isinstance(raw_scene_outfits, list):
@@ -3402,29 +3539,6 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     else:
                         if not scene_outfits_map[oid_norm].get("outfit_prompt_en"):
                             scene_outfits_map[oid_norm]["outfit_prompt_en"] = raw_desc
-
-            raw_shots_unfiltered = res_json.get("shots") or []
-            if isinstance(raw_shots_unfiltered, dict):
-                raw_shots_unfiltered = [raw_shots_unfiltered]
-            raw_shots: List[Dict[str, Any]] = []
-            if isinstance(raw_shots_unfiltered, list):
-                for _el in raw_shots_unfiltered:
-                    if isinstance(_el, dict):
-                        raw_shots.append(_el)
-                    elif isinstance(_el, str) and _el.strip().startswith("{"):
-                        try:
-                            _parsed = json.loads(_el)
-                            if isinstance(_parsed, dict):
-                                raw_shots.append(_parsed)
-                        except Exception:
-                            pass
-            if len(raw_shots) < (len(raw_shots_unfiltered) if isinstance(raw_shots_unfiltered, list) else 0):
-                print(
-                    f"  [Warn] Chapter {ch_idx} part {seg_idx}: filtered out non-object shot entries "
-                    f"({len(raw_shots)}/{len(raw_shots_unfiltered)} valid dict shots)"
-                )
-            if not raw_shots:
-                raise RuntimeError(f"LLM returned empty or invalid shots list for Chapter {ch_idx} part {seg_idx}")
 
             # Run Deterministic 3D Physics, Line-of-Sight & Cinema Rhythm Linter
             def _collect_shot_issues_map(shots_list: List[Dict[str, Any]]) -> Dict[int, List[Tuple[str, str]]]:
@@ -3714,6 +3828,40 @@ def is_local_flux_online(flux_url: str) -> bool:
         return False
 
 
+def _unload_local_ollama_models(ollama_url: str = "http://127.0.0.1:11434") -> bool:
+    """Unload any loaded local Ollama model from GPU VRAM before running diffusion."""
+    base = ollama_url.rstrip("/")
+    unloaded: List[str] = []
+    try:
+        ps_r = requests.get(f"{base}/api/ps", timeout=2.5)
+        if not ps_r.ok:
+            return False
+        models = (ps_r.json() or {}).get("models") or []
+        for m in models:
+            if not isinstance(m, dict):
+                continue
+            name = str(m.get("name") or m.get("model") or "").strip()
+            if not name:
+                continue
+            try:
+                u_r = requests.post(
+                    f"{base}/api/generate",
+                    json={"model": name, "prompt": "", "keep_alive": 0},
+                    timeout=5,
+                )
+                if u_r.ok:
+                    unloaded.append(name)
+            except Exception:
+                pass
+    except Exception:
+        return False
+    if unloaded:
+        print(f"[LocalPC] Unloaded Ollama model(s) from VRAM: {', '.join(unloaded)}")
+        time.sleep(0.6)
+        return True
+    return False
+
+
 def _ensure_local_comfyui_running(flux_url: str, session: requests.Session) -> None:
     base = flux_url.rstrip("/")
     try:
@@ -3915,10 +4063,15 @@ def _resolve_local_pc_backend(
     requested_local_model: Optional[str],
 ) -> Tuple[requests.Session, str, bool, str, bool, int, bool]:
     """Open Local Hub session, resolve local model, and probe Local ComfyUI for Qwen 2.1 multi-ref."""
+    _unload_local_ollama_models()
     flux_session = _open_local_flux_session(flux_url, flux_password, start_comfyui=False)
     local_model = resolve_local_model_selection(flux_url, requested_local_model, flux_session)
     use_local_tela_minimax = is_minimax_h3_image_model_name(local_model)
     if not use_local_tela_minimax:
+        try:
+            flux_session.post(f"{flux_url.rstrip('/')}/api/tela/free-memory", timeout=5)
+        except Exception:
+            pass
         _ensure_local_comfyui_running(flux_url, flux_session)
     local_steps, _ = fetch_local_flux_model_config(flux_url, local_model, flux_session)
     use_local_qwen = False
@@ -6527,7 +6680,7 @@ def build_panel_prompt_with_refs(
                 # Occlusion-aware ref lock: do NOT ask for face/eyes so model won't twist heads or spawn a clone
                 outfit_clause = " and exact outfit" if lock_outfit else ""
                 ref_parts.append(
-                    f"{g_noun} (single individual seen from behind / face occluded; match hair, back silhouette, natural body proportions{outfit_clause} of {tag})"
+                    f"{g_noun} (single individual STRICTLY seen from behind with face completely hidden away from camera; match ONLY hair from behind, back silhouette, natural body proportions{outfit_clause} of {tag}; DO NOT turn head toward camera or render visible face)"
                 )
             elif lock_outfit:
                 if is_sleeping_char:
@@ -7950,7 +8103,7 @@ def run_self_test() -> None:
             intensity="sfw",
         )
         assert "exactly 2 people (1 woman and 1 boy)" in p_occ.lower()
-        assert "single individual seen from behind / face occluded; match hair, back silhouette, natural body proportions" in p_occ
+        assert "single individual strictly seen from behind with face completely hidden away from camera; match only hair from behind, back silhouette, natural body proportions" in p_occ.lower()
         assert p_occ.count("the boy from <image2>") == 1, "Duplicate [char_id] should never inject <image2> twice in body"
         print("[PASS] Occlusion-aware ref lock, boy/girl noun accuracy, headcount lock & tag deduplication")
         # Partial undressing prompt -> preserved verbatim without forcing full nudity
