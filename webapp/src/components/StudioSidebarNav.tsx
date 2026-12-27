@@ -10,6 +10,7 @@ import {
   Layers,
   Sparkles,
   Loader2,
+  Cpu,
 } from 'lucide-react';
 
 export type StudioTabId = 'main_studio' | 'mv_director' | 'novel_studio' | 'novel_writer';
@@ -366,6 +367,33 @@ export const StudioSidebarNav: React.FC<StudioSidebarNavProps> = ({
                 <p className="text-[11px] text-gray-400 mt-1">
                   เปิดหน้าต่างสร้างชุดฉาก / Manga Panels แบบเร็วได้ทันที
                 </p>
+              </div>
+            </div>
+          </div>
+
+          {/* FLUX Hub Local Engine Link */}
+          <div className="group relative w-full">
+            <a
+              href="http://127.0.0.1:8210"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full py-2 px-1 rounded-xl bg-studio-850 hover:bg-studio-800 border border-studio-800 hover:border-cyan-500/40 text-gray-300 hover:text-white transition flex flex-col items-center justify-center"
+            >
+              <Cpu className="w-4 h-4 text-cyan-400" />
+              <span className="text-[10px] mt-1 leading-none text-gray-400 group-hover:text-gray-200">
+                FLUX
+              </span>
+            </a>
+
+            <div className="absolute left-full bottom-0 pl-2.5 z-50 opacity-0 -translate-x-1.5 pointer-events-none group-hover:opacity-100 group-hover:translate-x-0 group-hover:pointer-events-auto transition-all duration-150">
+              <div className="w-56 rounded-xl bg-studio-850/95 backdrop-blur-xl border border-studio-600 p-2.5 shadow-2xl shadow-black/70">
+                <div className="text-xs font-bold text-white">FLUX Hub Engine (:8210)</div>
+                <p className="text-[11px] text-gray-400 mt-1 leading-relaxed">
+                  เปิดแดชบอร์ดจัดการ Local ComfyUI, โมเดล, LoRA, Pose Studio และ Face Swap
+                </p>
+                <div className="text-[11px] text-cyan-300 mt-1.5 font-medium">
+                  เปิดในแท็บใหม่ ↗
+                </div>
               </div>
             </div>
           </div>

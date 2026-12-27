@@ -1,7 +1,7 @@
-export type AspectRatioChoice = '9:16' | '16:9' | '1:1';
+export type AspectRatioChoice = '9:16' | '16:9' | '1:1' | '3:4' | '4:3';
 
 /**
- * Detect the closest standard aspect ratio (16:9 landscape, 9:16 portrait, or 1:1 square)
+ * Detect the closest standard image aspect ratio (16:9 landscape, 9:16 portrait, or 1:1 square)
  * from raw image dimensions.
  */
 export function detectTargetAspectRatio(width: number, height: number): AspectRatioChoice {
@@ -12,16 +12,33 @@ export function detectTargetAspectRatio(width: number, height: number): AspectRa
   return '1:1';
 }
 
+/**
+ * Detect the closest video aspect ratio (9:16, 3:4, 1:1, 4:3, 16:9) from raw video dimensions.
+ */
+export function detectVideoAspectRatio(width: number, height: number): AspectRatioChoice {
+  if (!width || !height || width <= 0 || height <= 0) return '9:16';
+  const ratio = width / height;
+  if (ratio <= 0.65) return '9:16';
+  if (ratio <= 0.88) return '3:4';
+  if (ratio <= 1.15) return '1:1';
+  if (ratio <= 1.55) return '4:3';
+  return '16:9';
+}
+
 export function getOrientationLabel(width: number, height: number): string {
-  const target = detectTargetAspectRatio(width, height);
+  const target = detectVideoAspectRatio(width, height);
   if (target === '16:9') return 'แนวนอน (16:9)';
+  if (target === '4:3') return 'แนวนอน (4:3)';
   if (target === '9:16') return 'แนวตั้ง (9:16)';
+  if (target === '3:4') return 'แนวตั้ง (3:4)';
   return 'จัตุรัส (1:1)';
 }
 
 export function getNumericAspectRatio(ratio: AspectRatioChoice): number {
   if (ratio === '16:9') return 16 / 9;
+  if (ratio === '4:3') return 4 / 3;
   if (ratio === '9:16') return 9 / 16;
+  if (ratio === '3:4') return 3 / 4;
   return 1;
 }
 

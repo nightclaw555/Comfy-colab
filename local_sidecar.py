@@ -609,6 +609,237 @@ class StageVideoRequest(BaseModel):
     target_filename: Optional[str] = None
 
 
+def _resolve_ffmpeg_path() -> Optional[str]:
+    """Find system ffmpeg binary or fall back to imageio-ffmpeg bundled binary."""
+    which_ffmpeg = shutil.which("ffmpeg")
+    if which_ffmpeg:
+        return which_ffmpeg
+    try:
+        import imageio_ffmpeg
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe and os.path.isfile(exe):
+            return exe
+    except Exception:
+        pass
+    return None
+
+
+@app.get("/inputs/{filename}")
+def get_input_file(filename: str):
+    """Serve staged reference files from ComfyUI input/ directory for UI preview."""
+    safe_name = os.path.basename(filename)
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="Filename is required")
+    file_path = os.path.join(INPUT_DIR, safe_name)
+    if not os.path.isfile(file_path):
+        raise HTTPException(status_code=404, detail="Input file not found")
+    return FileResponse(file_path)
+
+
+class DownloadVideoUrlRequest(BaseModel):
+    url: str
+    start_seconds: Optional[float] = 0.0
+    duration_seconds: Optional[float] = None
+    cookies_from_browser: Optional[str] = None
+
+
+@app.post("/videos/download_url")
+def download_video_url(req: DownloadVideoUrlRequest):
+    """
+    Download a public video URL (Facebook Reels, TikTok, Instagram, YouTube, etc.)
+    via yt-dlp directly into ComfyUI's input/ directory as a clean ASCII-named .mp4.
+    Optional start_seconds / duration_seconds trim via FFmpeg.
+    Optional cookies_from_browser (chrome/edge/firefox/brave/cookies_file) when user explicitly selects one.
+    """
+    url = (req.url or "").strip()
+    if not url or not (url.startswith("http://") or url.startswith("https://")):
+        raise HTTPException(status_code=400, detail="กรุณาวางลิงก์ http:// หรือ https:// ที่ถูกต้อง")
+
+    try:
+        import yt_dlp
+    except ImportError:
+        raise HTTPException(
+            status_code=500,
+            detail="ยังไม่ได้ติดตั้ง yt-dlp ใน Python environment ของ Sidecar (รัน: pip install -U yt-dlp)",
+        )
+
+    cookie_source = (req.cookies_from_browser or "").strip().lower()
+    allowed_cookie_sources = {"chrome", "edge", "firefox", "brave", "cookies_file"}
+    if cookie_source and cookie_source not in allowed_cookie_sources:
+        raise HTTPException(
+            status_code=400,
+            detail=f"แหล่ง Cookie ไม่ถูกต้อง: {cookie_source}",
+        )
+
+    os.makedirs(INPUT_DIR, exist_ok=True)
+    ffmpeg_exe = _resolve_ffmpeg_path()
+    ts = int(time.time() * 1000)
+    temp_prefix = f"ref_tmp_{ts}_"
+    temp_outtmpl = os.path.join(INPUT_DIR, f"{temp_prefix}%(id).24s.%(ext)s")
+    final_name = f"ref_url_{ts}.mp4"
+    final_path = os.path.join(INPUT_DIR, final_name)
+
+    ydl_opts = {
+        "format": "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b",
+        "merge_output_format": "mp4",
+        "outtmpl": temp_outtmpl,
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "socket_timeout": 30,
+        "retries": 2,
+    }
+    if ffmpeg_exe:
+        ydl_opts["ffmpeg_location"] = ffmpeg_exe
+
+    if cookie_source == "cookies_file":
+        cookies_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cookies.txt")
+        if not os.path.isfile(cookies_path):
+            raise HTTPException(
+                status_code=400,
+                detail="ไม่พบไฟล์ cookies.txt กรุณาวางไฟล์ cookies.txt ไว้ที่โฟลเดอร์ Comfy-colab\\cookies.txt ครับ",
+            )
+        ydl_opts["cookiefile"] = cookies_path
+    elif cookie_source in {"chrome", "edge", "firefox", "brave"}:
+        ydl_opts["cookiesfrombrowser"] = (cookie_source,)
+
+    def _cookie_tip(raw_msg: str) -> str:
+        lower = raw_msg.lower()
+        triggers = (
+            "cookies",
+            "logged-in",
+            "no video found",
+            "login",
+            "dpapi",
+            "could not copy chrome cookie",
+        )
+        if any(t in lower for t in triggers):
+            return (
+                "\nคำแนะนำ: ลิงก์นี้ต้องใช้ Cookie เข้าสู่ระบบ — ลองเลือก Cookie: Firefox / Edge "
+                "หรือส่งออกไฟล์ cookies.txt มาวางไว้ที่ Comfy-colab\\cookies.txt "
+                "(หมายเหตุ: บน Windows บางครั้ง Chrome จะล็อกฐานข้อมูล Cookie ขณะเปิดอยู่)"
+            )
+        return ""
+
+    downloaded_path = None
+    info = {}
+    try:
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            info = ydl.extract_info(url, download=True) or {}
+            if info.get("requested_downloads"):
+                cand = info["requested_downloads"][0].get("filepath")
+                if cand and os.path.isfile(cand):
+                    downloaded_path = cand
+            if not downloaded_path:
+                prepared = ydl.prepare_filename(info)
+                base_no_ext = os.path.splitext(prepared)[0]
+                for ext in (".mp4", ".mkv", ".webm", ".mov"):
+                    if os.path.isfile(base_no_ext + ext):
+                        downloaded_path = base_no_ext + ext
+                        break
+                if not downloaded_path and os.path.isfile(prepared):
+                    downloaded_path = prepared
+    except yt_dlp.utils.DownloadError as exc:
+        msg = str(exc).strip()
+        tip = _cookie_tip(msg)
+        if len(msg) > 400:
+            msg = msg[:400] + "..."
+        raise HTTPException(status_code=400, detail=f"ดาวน์โหลดคลิปไม่สำเร็จ: {msg}{tip}")
+    except Exception as exc:
+        msg = str(exc).strip()
+        tip = _cookie_tip(msg)
+        raise HTTPException(status_code=500, detail=f"เกิดข้อผิดพลาดระหว่างดึงคลิป: {msg}{tip}")
+
+    # Fallback scan for temp file created in INPUT_DIR
+    if not downloaded_path or not os.path.isfile(downloaded_path):
+        for fname in os.listdir(INPUT_DIR):
+            if fname.startswith(temp_prefix):
+                cand = os.path.join(INPUT_DIR, fname)
+                if os.path.isfile(cand):
+                    downloaded_path = cand
+                    break
+
+    if not downloaded_path or not os.path.isfile(downloaded_path):
+        raise HTTPException(status_code=500, detail="ไม่พบไฟล์วิดีโอหลังจากดาวน์โหลดเสร็จ")
+
+    start_sec = float(req.start_seconds or 0.0)
+    if start_sec < 0:
+        start_sec = 0.0
+    duration_sec = float(req.duration_seconds) if req.duration_seconds and req.duration_seconds > 0 else None
+    is_mp4 = downloaded_path.lower().endswith(".mp4")
+    needs_ffmpeg = (start_sec > 0.0) or (duration_sec is not None) or (not is_mp4)
+
+    try:
+        if needs_ffmpeg:
+            if not ffmpeg_exe:
+                raise HTTPException(
+                    status_code=500,
+                    detail="ไม่พบ FFmpeg สำหรับตัดต่อหรือแปลงไฟล์เป็น .mp4",
+                )
+            cmd = [ffmpeg_exe, "-y"]
+            if start_sec > 0.0:
+                cmd.extend(["-ss", f"{start_sec:.3f}"])
+            cmd.extend(["-i", downloaded_path])
+            if duration_sec is not None:
+                cmd.extend(["-t", f"{duration_sec:.3f}"])
+            cmd.extend([
+                "-c:v", "libx264",
+                "-preset", "fast",
+                "-crf", "20",
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac",
+                "-movflags", "+faststart",
+                final_path,
+            ])
+            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            if proc.returncode != 0 or not os.path.isfile(final_path) or os.path.getsize(final_path) == 0:
+                err_tail = (proc.stderr or "").strip()[-300:]
+                raise HTTPException(status_code=500, detail=f"FFmpeg แปลง/ตัดคลิปไม่สำเร็จ: {err_tail}")
+            try:
+                if os.path.abspath(downloaded_path) != os.path.abspath(final_path):
+                    os.remove(downloaded_path)
+            except Exception:
+                pass
+        else:
+            shutil.move(downloaded_path, final_path)
+    except HTTPException:
+        # Clean up temp files on error
+        if downloaded_path and os.path.isfile(downloaded_path) and os.path.abspath(downloaded_path) != os.path.abspath(final_path):
+            try:
+                os.remove(downloaded_path)
+            except Exception:
+                pass
+        raise
+
+    # Clean up any leftover temp files matching our prefix
+    for fname in os.listdir(INPUT_DIR):
+        if fname.startswith(temp_prefix):
+            try:
+                os.remove(os.path.join(INPUT_DIR, fname))
+            except Exception:
+                pass
+
+    raw_dur = info.get("duration")
+    out_dur = None
+    if isinstance(raw_dur, (int, float)) and raw_dur > 0:
+        remaining = max(0.0, float(raw_dur) - start_sec)
+        out_dur = round(min(remaining, duration_sec) if duration_sec else remaining, 2)
+    elif duration_sec:
+        out_dur = round(duration_sec, 2)
+
+    size_mb = round(os.path.getsize(final_path) / (1024 * 1024), 2)
+    return {
+        "success": True,
+        "input_filename": final_name,
+        "preview_path": f"/inputs/{final_name}",
+        "title": str(info.get("title") or "").strip()[:120],
+        "duration_seconds": out_dur,
+        "width": info.get("width"),
+        "height": info.get("height"),
+        "size_mb": size_mb,
+    }
+
+
 @app.post("/videos/stage_to_input")
 def stage_video_to_input(req: StageVideoRequest):
     """
@@ -662,6 +893,7 @@ def stage_video_to_input(req: StageVideoRequest):
 def get_comfyui_logs(lines: int = 150):
     """Return the last N lines of ComfyUI console logs with error detection."""
     candidate_logs = [
+        r"C:\Users\Administrator\comfyui-flux2-dashboard\outputs\comfyui.log",
         os.path.join(COMFY_DIR, "comfyui.log"),
         os.path.join(os.getcwd(), "comfyui.log"),
         os.path.join(COMFY_DIR, "comfy.log"),

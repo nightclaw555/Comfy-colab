@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ConnectionUpdatePayload, Header } from '../components/Header';
 import { CreditMonitor } from '../components/CreditMonitor';
 import { PromptStudio } from '../components/PromptStudio';
@@ -41,6 +41,7 @@ import {
 import {
   ConnectionConfig,
   LlmProviderMode,
+  LocalLiveStatus,
   NovelWriterProject,
   PromptConfig,
   QueueItem,
@@ -102,6 +103,8 @@ export default function StudioDashboard() {
   });
 
   const [isConnecting, setIsConnecting] = useState(false);
+  const [localLiveStatus, setLocalLiveStatus] = useState<LocalLiveStatus | null>(null);
+  const [isDrawerPollingLocal, setIsDrawerPollingLocal] = useState(false);
   const [studioTab, setStudioTab] = useState<StudioTabId>('main_studio');
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [savedPrompts, setSavedPrompts] = useState<SavedPromptEntry[]>([]);
@@ -144,6 +147,21 @@ export default function StudioDashboard() {
 
   useEffect(() => {
     armAudioUnlock();
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    if (
+      tabParam === 'main_studio' ||
+      tabParam === 'mv_director' ||
+      tabParam === 'novel_studio' ||
+      tabParam === 'novel_writer'
+    ) {
+      setStudioTab(tabParam);
+    }
+    const projectParam = params.get('project');
+    if (projectParam && projectParam.trim()) {
+      setPreferredNovelSlug(projectParam.trim());
+    }
+
     const savedWatch = localStorage.getItem('studio_auto_watch_v1');
     const savedSound = localStorage.getItem('studio_sound_alert_v1');
     if (savedWatch === 'false') setAutoWatchEnabled(false);
@@ -198,6 +216,45 @@ export default function StudioDashboard() {
     saveVaultToLocal(savedPrompts);
   }, [savedPrompts]);
 
+  const refreshLocalLiveStatus = useCallback(async () => {
+    if (typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app')) {
+      return;
+    }
+    try {
+      const params = new URLSearchParams({ includeLogs: '0' });
+      if (
+        connection.comfyUrl &&
+        (connection.comfyUrl.includes('127.0.0.1') || connection.comfyUrl.includes('localhost'))
+      ) {
+        params.set('comfyUrl', connection.comfyUrl);
+      }
+      if (
+        connection.llmProviderMode === 'ollama_local' &&
+        connection.llmUrl &&
+        (connection.llmUrl.includes('127.0.0.1') || connection.llmUrl.includes('localhost'))
+      ) {
+        params.set('ollamaUrl', connection.llmUrl);
+      }
+      const res = await fetch(`/api/local-live-status?${params.toString()}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) return;
+      const data: LocalLiveStatus = await res.json();
+      setLocalLiveStatus(data);
+    } catch {
+      // Ignore transient local polling errors
+    }
+  }, [connection.comfyUrl, connection.llmProviderMode, connection.llmUrl]);
+
+  // Lightweight local PC telemetry poll (pauses while ConsoleDrawer is actively polling full logs)
+  useEffect(() => {
+    if (isDrawerPollingLocal) return;
+    refreshLocalLiveStatus();
+    const intervalMs = localLiveStatus?.isBusy ? 2500 : 5000;
+    const timer = setInterval(refreshLocalLiveStatus, intervalMs);
+    return () => clearInterval(timer);
+  }, [isDrawerPollingLocal, localLiveStatus?.isBusy, refreshLocalLiveStatus]);
+
   const showNotification = (message: string, type: 'info' | 'success' | 'warn' = 'info') => {
     setNotification({ message, type });
     // Only auto-dismiss info and success; keep error (warn) visible so user can read/copy
@@ -229,12 +286,12 @@ export default function StudioDashboard() {
       showNotification('🎉 ComfyUI Colab พร้อมใช้งานแล้ว! กดเริ่มรันคิวได้เลยครับ', 'success');
     } else if (nextColabLlm && !prevOnlineRef.current.colabLlm) {
       triggerStudioAlert({
-        title: '🧠 Qwen4 AI Prompt Plus พร้อมใช้งานแล้ว!',
-        body: `${llmProfile || 'Colab Qwen4'} ออนไลน์แล้ว กดเพื่อเริ่มขยายพรอมต์ได้เลย`,
+        title: '🧠 AI Prompt Plus (Colab) พร้อมใช้งานแล้ว!',
+        body: `${llmProfile || 'Colab LLM'} ออนไลน์แล้ว กดเพื่อเริ่มขยายพรอมต์ได้เลย`,
         soundKind: 'colab_ready',
         playSound: soundAlertRef.current,
       });
-      showNotification('🎉 Qwen4 AI Prompt Plus บน Colab พร้อมใช้งานแล้วครับ!', 'success');
+      showNotification('🎉 AI Prompt Plus บน Colab พร้อมใช้งานแล้วครับ!', 'success');
     }
 
     prevOnlineRef.current = { initialized: true, comfy: nextComfy, colabLlm: nextColabLlm };
@@ -254,6 +311,9 @@ export default function StudioDashboard() {
     let isSidecarOk = false;
     let isLlmOk = false;
     let isTelaOk = false;
+    let colabTelaJob = undefined;
+    let colabComfyQueueRunning = 0;
+    let colabComfyQueuePending = 0;
     let gpuStats = undefined;
     let availableTextEncoders: string[] = [];
     let llmModel: string | undefined = llmModelOverride || undefined;
@@ -284,6 +344,9 @@ export default function StudioDashboard() {
       if (sidecarData) {
         isSidecarOk = true;
         isTelaOk = Boolean(sidecarData.tela_running);
+        colabTelaJob = sidecarData.tela_active_job ?? null;
+        colabComfyQueueRunning = Number(sidecarData.comfy_queue_running || 0);
+        colabComfyQueuePending = Number(sidecarData.comfy_queue_pending || 0);
         gpuStats = sidecarData.gpu;
         serverMode = sidecarData.server_mode;
         if (llmProviderMode === 'colab_local' && sidecarData.llm_running) {
@@ -322,6 +385,9 @@ export default function StudioDashboard() {
       isSidecarConnected: isSidecarOk,
       isLlmConnected: isLlmOk,
       isTelaConnected: isTelaOk,
+      colabTelaJob,
+      colabComfyQueueRunning,
+      colabComfyQueuePending,
       gpuStats,
       availableTextEncoders,
       llmModel,
@@ -486,6 +552,48 @@ export default function StudioDashboard() {
     connection.isLlmConnected,
     connection.llmProviderMode,
   ]);
+
+  // Live Colab telemetry poll (GPU, ComfyUI queue, and Tela /v1/videos progress)
+  const isColabBusy =
+    isProcessing ||
+    Boolean(connection.colabTelaJob) ||
+    (connection.colabComfyQueueRunning || 0) > 0;
+
+  useEffect(() => {
+    const cleanSidecar = (connection.sidecarUrl || '').trim();
+    const isLocalSidecar =
+      cleanSidecar.includes('127.0.0.1') || cleanSidecar.includes('localhost');
+    if (!connection.isSidecarConnected || !cleanSidecar || isLocalSidecar) {
+      return;
+    }
+
+    let cancelled = false;
+    const pollColabTelemetry = async () => {
+      if (cancelled) return;
+      try {
+        const sd = await ComfyApiClient.testSidecar(cleanSidecar);
+        if (cancelled || !sd) return;
+        setConnection((prev) => ({
+          ...prev,
+          gpuStats: sd.gpu || prev.gpuStats,
+          isTelaConnected: Boolean(sd.tela_running),
+          colabTelaJob: sd.tela_active_job ?? null,
+          colabComfyQueueRunning: Number(sd.comfy_queue_running || 0),
+          colabComfyQueuePending: Number(sd.comfy_queue_pending || 0),
+          lastChecked: Date.now(),
+        }));
+      } catch {
+        // Ignore transient tunnel errors
+      }
+    };
+
+    const intervalMs = isColabBusy ? 3000 : 8000;
+    const timer = setInterval(pollColabTelemetry, intervalMs);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [connection.isSidecarConnected, connection.sidecarUrl, isColabBusy]);
 
   const handleToggleAutoWatch = async () => {
     const next = !autoWatchEnabled;
@@ -767,6 +875,8 @@ export default function StudioDashboard() {
           nsfwImageEngine: targetMode === 'nsfw_image' ? 'qwen21_uncensored' : undefined,
           videoQualityProfile: !isImage ? 'natural_master' : undefined,
           videoRefMode: !isImage ? 'i2v_first_frame' : undefined,
+          videoRenderEngine: !isImage ? 'tela_engine' : undefined,
+          enableSparkAttention: !isImage ? true : undefined,
           positivePrompt: entry.expandedPrompt,
           audioPrompt: entry.audioPrompt || '',
           negativePrompt: entry.negativePrompt || 'blur, low quality, bad anatomy, watermark',
@@ -839,6 +949,11 @@ export default function StudioDashboard() {
             );
 
             const res = await fetch(item.config.inputImageBase64);
+            if (!res.ok) {
+              throw new Error(
+                'ไม่สามารถอ่านไฟล์รูปอ้างอิงได้ (อาจเกิดจาก Colab รีสตาร์ท) กรุณาอัปโหลดไฟล์ใหม่อีกครั้งครับ'
+              );
+            }
             const blob = await res.blob();
             const origName = item.config.inputImageFilename || 'input.png';
             const ext = origName.split('.').pop()?.toLowerCase() || 'png';
@@ -860,6 +975,11 @@ export default function StudioDashboard() {
             );
 
             const res = await fetch(item.config.lastFrameImageBase64);
+            if (!res.ok) {
+              throw new Error(
+                'ไม่สามารถอ่านไฟล์รูป Last Frame ได้ (อาจเกิดจาก Colab รีสตาร์ท) กรุณาอัปโหลดไฟล์ใหม่อีกครั้งครับ'
+              );
+            }
             const blob = await res.blob();
             const origName = item.config.lastFrameImageFilename || 'last_frame.png';
             const ext = origName.split('.').pop()?.toLowerCase() || 'png';
@@ -881,12 +1001,46 @@ export default function StudioDashboard() {
             );
 
             const res = await fetch(item.config.referenceVideoBase64);
+            if (!res.ok) {
+              throw new Error(
+                'ไม่สามารถอ่านไฟล์วิดีโออ้างอิงได้ (อาจเกิดจาก Colab รีสตาร์ท) กรุณาอัปโหลดไฟล์ใหม่อีกครั้งครับ'
+              );
+            }
             const blob = await res.blob();
             const origName = item.config.referenceVideoFilename || 'ref_motion.mp4';
             const ext = origName.split('.').pop()?.toLowerCase() || 'mp4';
             const file = new File([blob], `ref_motion_${item.id}.${ext}`, { type: blob.type || 'video/mp4' });
             uploadedVideoFilename = await ComfyApiClient.uploadMedia(connection.comfyUrl, file);
             uploadedVideoCache.set(vidKey, uploadedVideoFilename);
+          }
+        }
+
+        // Guard against stale filenames left over after Colab restart (prevents Node 140 LoadImage validation error)
+        const needsInputCheck =
+          Boolean(uploadedImageFilename && uploadedImageFilename !== 'input.png' && !item.config.inputImageBase64);
+        const needsLastFrameCheck =
+          Boolean(
+            uploadedLastFrameFilename &&
+              uploadedLastFrameFilename !== 'input.png' &&
+              !item.config.lastFrameImageBase64
+          );
+        if (needsInputCheck || needsLastFrameCheck) {
+          const availableInputs = await ComfyApiClient.getAvailableInputImages(connection.comfyUrl);
+          if (availableInputs.length > 0) {
+            if (needsInputCheck && uploadedImageFilename && !availableInputs.includes(uploadedImageFilename)) {
+              throw new Error(
+                `ไม่พบไฟล์รูปอ้างอิง "${uploadedImageFilename}" บน ComfyUI (อาจเพิ่งเปิด/รีสตาร์ท Colab ใหม่) กรุณาอัปโหลดหรือเลือกรูปอ้างอิงใหม่ก่อนกด Generate ครับ`
+              );
+            }
+            if (
+              needsLastFrameCheck &&
+              uploadedLastFrameFilename &&
+              !availableInputs.includes(uploadedLastFrameFilename)
+            ) {
+              throw new Error(
+                `ไม่พบไฟล์รูป Last Frame "${uploadedLastFrameFilename}" บน ComfyUI (อาจเพิ่งเปิด/รีสตาร์ท Colab ใหม่) กรุณาอัปโหลดหรือเลือกรูปอ้างอิงใหม่ก่อนกด Generate ครับ`
+              );
+            }
           }
         }
 
@@ -1079,45 +1233,64 @@ export default function StudioDashboard() {
         const durationSeconds = Math.round((Date.now() - startTime) / 1000);
 
         if (isDone && outputVideoUrl) {
-          const batchSuffix =
-            item.config.variationIndex && item.config.variationTotal && item.config.variationTotal > 1
-              ? ` (ภาพ ${item.config.variationIndex}/${item.config.variationTotal})`
-              : '';
-          showNotification(
-            isImageJob
-              ? `กำลังบันทึกรูปภาพ ${outputFilename}${batchSuffix}...`
-              : `กำลังดาวน์โหลดวิดีโอ ${outputFilename} เก็บลงเครื่องอัตโนมัติ...`,
-            'info'
-          );
-          const savedResult = await ComfyApiClient.saveVideoToLocalAndBrowser(
-            connection.comfyUrl,
-            outputFilename,
-            outputSubfolder,
-            outputType,
-            {
-              prompt: item.config.positivePrompt,
-              originalThaiPrompt: item.config.originalThaiPrompt,
-              width: item.config.width,
-              height: item.config.height,
-              steps: item.config.steps,
-              mode: item.config.mode,
-              taskMode: item.config.taskMode,
-              seed: resolvedSeed,
-              batchGroupId: item.config.batchGroupId,
-              variationIndex: item.config.variationIndex,
-              variationTotal: item.config.variationTotal,
-            }
+          const isMultiShotStory = Boolean(
+            !isImageJob &&
+              item.config.storyGroupId &&
+              (item.config.segmentCount || 1) > 1 &&
+              connection.sidecarUrl
           );
 
+          let completedUrl = outputVideoUrl;
+          let finalOutputFilename = outputFilename;
+
+          if (isMultiShotStory) {
+            showNotification(
+              `✅ ช็อต ${item.config.currentSegmentIndex}/${item.config.segmentCount} เสร็จแล้ว — กำลังเตรียมต่อช็อตถัดไป (จะส่งออกเป็นคลิปเดียวเมื่อรวมครบ)...`,
+              'info'
+            );
+          } else {
+            const batchSuffix =
+              item.config.variationIndex && item.config.variationTotal && item.config.variationTotal > 1
+                ? ` (ภาพ ${item.config.variationIndex}/${item.config.variationTotal})`
+                : '';
+            showNotification(
+              isImageJob
+                ? `กำลังบันทึกรูปภาพ ${outputFilename}${batchSuffix}...`
+                : `กำลังดาวน์โหลดวิดีโอ ${outputFilename} เก็บลงเครื่องอัตโนมัติ...`,
+              'info'
+            );
+            const savedResult = await ComfyApiClient.saveVideoToLocalAndBrowser(
+              connection.comfyUrl,
+              outputFilename,
+              outputSubfolder,
+              outputType,
+              {
+                prompt: item.config.positivePrompt,
+                originalThaiPrompt: item.config.originalThaiPrompt,
+                width: item.config.width,
+                height: item.config.height,
+                steps: item.config.steps,
+                mode: item.config.mode,
+                taskMode: item.config.taskMode,
+                seed: resolvedSeed,
+                batchGroupId: item.config.batchGroupId,
+                variationIndex: item.config.variationIndex,
+                variationTotal: item.config.variationTotal,
+              }
+            );
+            completedUrl = savedResult.finalVideoUrl || outputVideoUrl;
+            finalOutputFilename = savedResult.savedFilename || outputFilename;
+          }
+
           anySuccess = true;
-          const completedUrl = savedResult.finalVideoUrl || outputVideoUrl;
           workingQueue[i] = {
             ...workingQueue[i],
             status: 'completed',
             outputVideoUrl: completedUrl,
-            outputFilename,
+            outputFilename: finalOutputFilename,
             durationSeconds,
             usedSeed: resolvedSeed,
+            isIntermediateStoryShot: isMultiShotStory,
           };
 
           setQueue((prev) =>
@@ -1127,9 +1300,10 @@ export default function StudioDashboard() {
                     ...q,
                     status: 'completed',
                     outputVideoUrl: completedUrl,
-                    outputFilename,
+                    outputFilename: finalOutputFilename,
                     durationSeconds,
                     usedSeed: resolvedSeed,
+                    isIntermediateStoryShot: isMultiShotStory,
                   }
                 : q
             )
@@ -1239,16 +1413,19 @@ export default function StudioDashboard() {
                         steps: item.config.steps,
                         mode: item.config.mode,
                         taskMode: item.config.taskMode,
+                        seed: resolvedSeed,
                       }
                     );
+                    const finalMergedName = mergedSaved.savedFilename || mergeRes.filename;
                     const mergedMasterItem: QueueItem = {
                       id: `merged_${item.config.storyGroupId}_${Date.now()}`,
                       createdAt: Date.now(),
                       status: 'completed',
-                      outputFilename: mergeRes.filename,
+                      outputFilename: finalMergedName,
                       outputVideoUrl:
                         mergedSaved.finalVideoUrl ||
                         ComfyApiClient.getMediaUrl(connection.comfyUrl, mergeRes.filename, '', 'output'),
+                      isIntermediateStoryShot: false,
                       config: {
                         ...item.config,
                         storyGroupId: undefined,
@@ -1265,10 +1442,25 @@ export default function StudioDashboard() {
                       `🎉 รวมคลิปต่อเนื่อง ${item.config.totalDurationSeconds} วินาทีเรียบร้อย! พร้อมดูในแกลเลอรีแล้วครับ`,
                       'success'
                     );
+                  } else {
+                    setQueue((prev) =>
+                      prev.map((q) =>
+                        q.config.storyGroupId === item.config.storyGroupId && q.status === 'completed'
+                          ? { ...q, isIntermediateStoryShot: false }
+                          : q
+                      )
+                    );
                   }
                 }
               } catch (mergeErr: any) {
                 console.warn('Auto merge story failed:', mergeErr);
+                setQueue((prev) =>
+                  prev.map((q) =>
+                    q.config.storyGroupId === item.config.storyGroupId && q.status === 'completed'
+                      ? { ...q, isIntermediateStoryShot: false }
+                      : q
+                  )
+                );
                 showNotification(
                   `⚠️ รวมคลิปอัตโนมัติไม่สำเร็จ (คุณสามารถกดปุ่ม "รวมคลิปวิดีโอ" ในแกลเลอรีแทนได้): ${mergeErr?.message || ''}`,
                   'warn'
@@ -1313,10 +1505,43 @@ export default function StudioDashboard() {
           }).catch((logErr) => console.error('Failed to post error log:', logErr));
         } catch (_) {}
 
+        const shouldAbortRemainingStory = Boolean(
+          item.config.storyGroupId && item.config.extensionStrategy === 'last_frame'
+        );
+        const abortedIds = new Set<string>();
+        if (shouldAbortRemainingStory) {
+          for (let j = i + 1; j < workingQueue.length; j++) {
+            if (
+              workingQueue[j].config.storyGroupId === item.config.storyGroupId &&
+              workingQueue[j].status === 'pending'
+            ) {
+              workingQueue[j] = {
+                ...workingQueue[j],
+                status: 'failed',
+                error: 'หยุดอัตโนมัติเนื่องจากช็อตก่อนหน้าผิดพลาด',
+              };
+              abortedIds.add(workingQueue[j].id);
+            }
+          }
+        }
+
         setQueue((prev) =>
-          prev.map((q) =>
-            q.id === item.id ? { ...q, status: 'failed', error: errMsg } : q
-          )
+          prev.map((q) => {
+            if (q.id === item.id) {
+              return { ...q, status: 'failed', error: errMsg };
+            }
+            if (abortedIds.has(q.id)) {
+              return { ...q, status: 'failed', error: 'หยุดอัตโนมัติเนื่องจากช็อตก่อนหน้าผิดพลาด' };
+            }
+            if (
+              shouldAbortRemainingStory &&
+              q.config.storyGroupId === item.config.storyGroupId &&
+              q.status === 'completed'
+            ) {
+              return { ...q, isIntermediateStoryShot: false };
+            }
+            return q;
+          })
         );
       }
     }
@@ -1354,7 +1579,9 @@ export default function StudioDashboard() {
     }
   };
 
-  const completedVideos = queue.filter((i) => i.status === 'completed');
+  const completedVideos = queue.filter(
+    (i) => i.status === 'completed' && !i.isIntermediateStoryShot
+  );
   const pendingQueueCount = queue.filter((i) => i.status === 'pending').length;
 
   const handleSelectStudioTab = (nextTab: StudioTabId) => {
@@ -1377,8 +1604,10 @@ export default function StudioDashboard() {
     <div className="min-h-screen bg-studio-950 text-gray-100 flex flex-col">
       <Header
         connection={connection}
+        localStatus={localLiveStatus}
         onUpdateConnection={handleUpdateConnection}
-        onRefreshStats={() =>
+        onRefreshStats={() => {
+          refreshLocalLiveStatus();
           checkConnections(
             connection.comfyUrl,
             connection.sidecarUrl,
@@ -1386,8 +1615,8 @@ export default function StudioDashboard() {
             connection.llmProviderMode,
             connection.llmApiKey || '',
             connection.llmModel || ''
-          )
-        }
+          );
+        }}
         onTriggerKillSwitch={handleTriggerKillSwitch}
         isConnecting={isConnecting}
         autoWatchEnabled={autoWatchEnabled}
@@ -1465,12 +1694,14 @@ export default function StudioDashboard() {
               isTelaConnected={connection.isTelaConnected}
               llmProviderMode={connection.llmProviderMode}
               llmProfile={connection.llmProfile}
+              llmModel={connection.llmModel}
               onEmergencyShutdown={handleTriggerKillSwitch}
               onFreeVram={handleFreeAllVram}
               activeJobCount={isProcessing ? 1 : 0}
               isLocal={connection.comfyUrl.includes('127.0.0.1') || connection.comfyUrl.includes('localhost')}
               gpuName={connection.gpuStats?.name || ''}
               vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
+              localStatus={localLiveStatus}
             />
 
         {studioTab === 'mv_director' ? (
@@ -1562,6 +1793,8 @@ export default function StudioDashboard() {
               onAddToQueue={handleAddToQueue}
               isConnected={connection.isConnected}
               isTelaConnected={connection.isTelaConnected}
+              sidecarUrl={connection.sidecarUrl}
+              isSidecarConnected={connection.isSidecarConnected}
               gpuName={connection.gpuStats?.name || ''}
               vramTotalMb={connection.gpuStats?.memory_total_mb || 0}
               availableTextEncoders={connection.availableTextEncoders}
@@ -1684,12 +1917,20 @@ export default function StudioDashboard() {
         MiniMax-H3 Turbo Studio • High-Performance Colab GPU SSD Pipeline • Zero-Drive Direct Local Save
       </footer>
 
-      {/* Real-time Colab Console Drawer */}
+      {/* Real-time Local & Colab Live View Console Drawer */}
       <ConsoleDrawer
         sidecarUrl={connection.sidecarUrl}
         isSidecarConnected={connection.isSidecarConnected}
         isRendering={isProcessing}
         gpuName={connection.gpuStats?.name}
+        colabGpuStats={connection.gpuStats}
+        colabTelaJob={connection.colabTelaJob}
+        colabComfyQueueRunning={connection.colabComfyQueueRunning}
+        comfyUrl={connection.comfyUrl}
+        ollamaUrl={connection.llmProviderMode === 'ollama_local' ? connection.llmUrl : ''}
+        localStatus={localLiveStatus}
+        onLocalStatusUpdate={setLocalLiveStatus}
+        onLocalPollingActiveChange={setIsDrawerPollingLocal}
       />
 
       {/* AI Storyboard & Manga Director Modal */}

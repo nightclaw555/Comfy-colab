@@ -17,6 +17,8 @@ export class ComfyApiClient {
           return `Node ${nid} (${info.class_type}): ${errList}`;
         }).join('; ');
         msg = `Validation failed: ${details}`;
+      } else if (err.detail) {
+        msg = typeof err.detail === 'string' ? err.detail : JSON.stringify(err.detail);
       } else if (err.error) {
         if (typeof err.error === 'string') {
           msg = err.error;
@@ -47,6 +49,17 @@ export class ComfyApiClient {
       const cleanUrl = baseUrl.replace(/\/+$/, '');
       const data = await this.proxyRequest(`${cleanUrl}/object_info/CLIPLoader`, 'GET');
       const list = data?.CLIPLoader?.input?.required?.clip_name?.[0];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  static async getAvailableInputImages(baseUrl: string): Promise<string[]> {
+    try {
+      const cleanUrl = baseUrl.replace(/\/+$/, '');
+      const data = await this.proxyRequest(`${cleanUrl}/object_info/LoadImage`, 'GET');
+      const list = data?.LoadImage?.input?.required?.image?.[0];
       return Array.isArray(list) ? list : [];
     } catch {
       return [];
@@ -305,12 +318,13 @@ export class ComfyApiClient {
     subfolder: string = '',
     type: string = 'output',
     metadata?: any
-  ): Promise<{ finalVideoUrl: string; savedToDisk: boolean; localPath?: string }> {
+  ): Promise<{ finalVideoUrl: string; savedToDisk: boolean; localPath?: string; savedFilename?: string }> {
     const remoteUrl = this.getDirectRemoteMediaUrl(baseUrl, filename, subfolder, type);
     const proxyMediaUrl = this.getMediaUrl(baseUrl, filename, subfolder, type);
     let finalVideoUrl = proxyMediaUrl;
     let savedToDisk = false;
     let localPath: string | undefined = undefined;
+    let savedFilename: string | undefined = undefined;
 
     // 1. Try saving directly to local project `outputs/` folder via Next.js server API
     try {
@@ -325,6 +339,7 @@ export class ComfyApiClient {
           finalVideoUrl = saveData.localUrl;
           savedToDisk = true;
           localPath = saveData.localPath;
+          savedFilename = typeof saveData.filename === 'string' ? saveData.filename : undefined;
         }
       }
     } catch (e) {
@@ -345,7 +360,7 @@ export class ComfyApiClient {
       }
     }
 
-    return { finalVideoUrl, savedToDisk, localPath };
+    return { finalVideoUrl, savedToDisk, localPath, savedFilename };
   }
 
   /**
@@ -471,5 +486,35 @@ export class ComfyApiClient {
     } catch {
       return false;
     }
+  }
+
+  static async downloadReferenceVideoFromUrl(
+    sidecarUrl: string,
+    url: string,
+    startSeconds?: number,
+    durationSeconds?: number,
+    cookiesFromBrowser?: string
+  ): Promise<{
+    success: boolean;
+    input_filename: string;
+    preview_path: string;
+    title?: string;
+    duration_seconds?: number | null;
+    width?: number | null;
+    height?: number | null;
+    size_mb?: number;
+  }> {
+    const cleanUrl = sidecarUrl.replace(/\/+$/, '');
+    const payload: Record<string, any> = {
+      url,
+      start_seconds: startSeconds ?? 0,
+    };
+    if (durationSeconds && durationSeconds > 0) {
+      payload.duration_seconds = durationSeconds;
+    }
+    if (cookiesFromBrowser && cookiesFromBrowser.trim()) {
+      payload.cookies_from_browser = cookiesFromBrowser.trim();
+    }
+    return this.proxyRequest(`${cleanUrl}/videos/download_url`, 'POST', payload);
   }
 }

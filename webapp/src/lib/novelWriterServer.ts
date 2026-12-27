@@ -1,7 +1,48 @@
 import fs from 'fs';
 import path from 'path';
-import { NovelWriterProject } from '../types';
+import {
+  NovelWriterBeatType,
+  NovelWriterEndingStyle,
+  NovelWriterNarrativeStructure,
+  NovelWriterProject,
+  NovelWriterStoryBeat,
+} from '../types';
 import { getRepoRoot, safeReadJson, sanitizeSlug, writeJsonAtomic } from './novelServer';
+
+const VALID_NARRATIVE_STRUCTURES = new Set<NovelWriterNarrativeStructure>([
+  'linear',
+  'in_medias_res',
+  'mystery_hook_first',
+  'flashback_woven',
+  'rashomon_multi_pov',
+  'countdown_escalation',
+  'reverse_chronology',
+  'custom',
+]);
+
+const VALID_ENDING_STYLES = new Set<NovelWriterEndingStyle>([
+  'happy',
+  'bittersweet',
+  'bad_ending',
+  'bleak_tragic',
+  'twist_ending',
+  'open_ending',
+  'pyrrhic',
+  'custom',
+]);
+
+const VALID_BEAT_TYPES = new Set<NovelWriterBeatType>([
+  'hook',
+  'foreshadow',
+  'escalation',
+  'flashback',
+  'midpoint_shift',
+  'betrayal',
+  'twist_reveal',
+  'climax',
+  'ending',
+  'custom',
+]);
 
 export function getNovelWriterProjectsRoot(): string {
   return path.join(getRepoRoot(), 'outputs', 'novel_writer_projects');
@@ -28,6 +69,30 @@ export function normalizeWriterProject(raw: any, fallbackSlug: string): NovelWri
     genre: String(raw?.genre || 'ดราม่า / โรแมนติก'),
     synopsis: String(raw?.synopsis || ''),
     world_setting: String(raw?.world_setting || ''),
+    narrative_structure: VALID_NARRATIVE_STRUCTURES.has(raw?.narrative_structure)
+      ? (raw.narrative_structure as NovelWriterNarrativeStructure)
+      : undefined,
+    ending_style: VALID_ENDING_STYLES.has(raw?.ending_style)
+      ? (raw.ending_style as NovelWriterEndingStyle)
+      : undefined,
+    plot_twists: Array.isArray(raw?.plot_twists)
+      ? raw.plot_twists.map((x: any) => String(x || '').trim()).filter(Boolean)
+      : [],
+    twist_blueprint: String(raw?.twist_blueprint || ''),
+    story_beats: Array.isArray(raw?.story_beats)
+      ? raw.story_beats
+          .filter((b: any) => b && typeof b === 'object')
+          .map((b: any, idx: number): NovelWriterStoryBeat => ({
+            id: String(b.id || `beat_${idx + 1}`).trim(),
+            chapter_hint: String(b.chapter_hint || '').trim(),
+            beat_type: VALID_BEAT_TYPES.has(b.beat_type)
+              ? (b.beat_type as NovelWriterBeatType)
+              : 'escalation',
+            title: String(b.title || '').trim(),
+            detail: String(b.detail || '').trim(),
+            secret_until: Boolean(b.secret_until),
+          }))
+      : [],
     writing_style_preset_id: String(raw?.writing_style_preset_id || '').trim() || undefined,
     writing_style: String(
       raw?.writing_style ||

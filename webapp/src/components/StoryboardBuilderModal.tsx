@@ -27,6 +27,7 @@ import {
   QueueItem,
   SavedPromptEntry,
   StoryboardPanel,
+  StoryboardPromptFormat,
   TaskMode,
 } from '../types';
 import {
@@ -34,6 +35,8 @@ import {
   buildStoryboardMessages,
   callPromptPlusLlm,
   DEFAULT_OLLAMA_MODEL,
+  extractMotionOnlyFromSixSection,
+  formatColabModelLabel,
   formatOllamaModelLabel,
   modelSupportsVision,
   OPENROUTER_PRESET_MODELS,
@@ -44,7 +47,7 @@ import {
 import { containsThai, translateBatchLightweight } from '../lib/lightTranslate';
 import { BilingualPromptField } from './BilingualPromptField';
 
-type PanelThaiField = 'visualPrompt' | 'audioPrompt';
+type PanelThaiField = 'visualPrompt' | 'motionPrompt' | 'audioPrompt';
 
 interface StoryboardBuilderModalProps {
   isOpen: boolean;
@@ -94,6 +97,10 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
   const [mangaSubStyle, setMangaSubStyle] = useState<MangaSubStyle>('webtoon_color');
   const [intensity, setIntensity] = useState<PromptIntensity>('sensual');
   const [lighting, setLighting] = useState<PromptLighting>('auto');
+  const [promptFormat, setPromptFormat] = useState<StoryboardPromptFormat>('six_section');
+  const [videoDispatchMode, setVideoDispatchMode] = useState<'i2v_motion_only' | 'r2v_six_section'>(
+    'i2v_motion_only'
+  );
   const [targetTaskMode, setTargetTaskMode] = useState<TaskMode>('nsfw_image');
   const [nsfwEngine, setNsfwEngine] = useState<NsfwImageEngine>('qwen21_uncensored');
   const [resIdx, setResIdx] = useState(0);
@@ -124,6 +131,11 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
       setCharacterBible(initialEntry.characterBible || '');
       setPanels(initialEntry.panels || []);
       setPanelThaiDrafts({});
+      if (initialEntry.promptFormat) {
+        setPromptFormat(initialEntry.promptFormat);
+      } else if (initialEntry.panels?.some((p) => p.motionPrompt?.trim())) {
+        setPromptFormat('six_section');
+      }
       if (initialEntry.targetTaskMode) setTargetTaskMode(initialEntry.targetTaskMode);
     }
   }, [initialEntry]);
@@ -191,6 +203,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
         mangaSubStyle: style === 'manga_comic' ? mangaSubStyle : undefined,
         taskMode: targetTaskMode,
         nsfwImageEngine: nsfwEngine,
+        promptFormat,
         hasReferenceImage: Boolean(refImagePreview),
         referenceImageBase64: visionImg,
         useVision: Boolean(visionImg),
@@ -205,7 +218,10 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
           apiKey: llmApiKey,
           temperature: 0.72,
           top_p: 0.9,
-          max_tokens: Math.min(8000, 950 + panelCount * 460),
+          max_tokens: Math.min(
+            8000,
+            950 + panelCount * (promptFormat === 'six_section' ? 580 : 460)
+          ),
           reasoning_effort: 'low',
         },
         (partial) => setStreamPreview(partial)
@@ -242,6 +258,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
         style,
         intensity,
         mangaSubStyle: style === 'manga_comic' ? mangaSubStyle : undefined,
+        promptFormat,
         hasReferenceImage: Boolean(refImagePreview),
         taskMode: targetTaskMode,
         nsfwImageEngine: nsfwEngine,
@@ -271,6 +288,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                 shotType: parsed.shotType || p.shotType,
                 mood: parsed.mood || p.mood,
                 visualPrompt: parsed.visualPrompt || p.visualPrompt,
+                motionPrompt: parsed.motionPrompt ?? p.motionPrompt,
                 audioPrompt: parsed.audioPrompt ?? p.audioPrompt,
                 negativePrompt: parsed.negativePrompt || p.negativePrompt,
               }
@@ -332,7 +350,10 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
   const anyPanelNeedsEnTranslation =
     activeThaiDraftCount > 0 ||
     panels.some(
-      (p) => containsThai(p.visualPrompt) || (isVideoTarget && containsThai(p.audioPrompt))
+      (p) =>
+        containsThai(p.visualPrompt) ||
+        containsThai(p.motionPrompt) ||
+        (isVideoTarget && containsThai(p.audioPrompt))
     );
 
   const handleTranslateAllPanelsToThai = async () => {
@@ -351,6 +372,10 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
         if (p.visualPrompt?.trim() && nextDrafts[i]?.visualPrompt === undefined) {
           fields.push('visualPrompt');
           texts.push(p.visualPrompt);
+        }
+        if (p.motionPrompt?.trim() && nextDrafts[i]?.motionPrompt === undefined) {
+          fields.push('motionPrompt');
+          texts.push(p.motionPrompt);
         }
         if (isVideoTarget && p.audioPrompt?.trim() && nextDrafts[i]?.audioPrompt === undefined) {
           fields.push('audioPrompt');
@@ -388,6 +413,14 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
       } else if (containsThai(resolved[i].visualPrompt)) {
         fields.push('visualPrompt');
         texts.push(resolved[i].visualPrompt);
+      }
+
+      if (drafts.motionPrompt !== undefined) {
+        fields.push('motionPrompt');
+        texts.push(drafts.motionPrompt);
+      } else if (containsThai(resolved[i].motionPrompt)) {
+        fields.push('motionPrompt');
+        texts.push(resolved[i].motionPrompt || '');
       }
 
       if (isVideoTarget) {
@@ -458,6 +491,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
       expandedPrompt: finalPanels.map((p) => `[Panel ${p.panelNumber}] ${p.visualPrompt}`).join('\n\n'),
       characterBible,
       panels: finalPanels,
+      promptFormat,
       targetTaskMode,
       referenceImageFilename: refImageFilename || undefined,
     };
@@ -491,12 +525,25 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
       const hasRef = Boolean(refImagePreview);
       const isQwenNsfw = targetTaskMode === 'nsfw_image' && nsfwEngine === 'qwen21_uncensored';
       const isImage = targetTaskMode === 'image_gen' || targetTaskMode === 'nsfw_image';
+      const useMotionOnlyI2v =
+        isVideoTarget && videoDispatchMode === 'i2v_motion_only';
+      const extractedMotion =
+        panel.motionPrompt?.trim() || extractMotionOnlyFromSixSection(panel.visualPrompt);
 
-      let promptText = panel.visualPrompt;
+      let promptText =
+        useMotionOnlyI2v && extractedMotion ? extractedMotion : panel.visualPrompt;
+
       if (hasRef && isQwenNsfw && !promptText.includes('<image1>')) {
         promptText = `Using <image1> as the character reference, ${promptText}`;
       } else if (hasRef && !isQwenNsfw && isImage && !promptText.includes('<Picture 1>')) {
         promptText = `Edit <Picture 1> ${promptText}`;
+      } else if (
+        hasRef &&
+        isVideoTarget &&
+        videoDispatchMode === 'r2v_six_section' &&
+        !promptText.includes('<Picture 1>')
+      ) {
+        promptText = `Use <Picture 1> as the character reference.\n\n${promptText}`;
       }
 
       const videoDims =
@@ -514,7 +561,11 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
         nsfwImageEngine: targetTaskMode === 'nsfw_image' ? nsfwEngine : undefined,
         qwenRefMode: isQwenNsfw && hasRef ? 'vision_ref' : undefined,
         videoQualityProfile: isVideoTarget ? 'natural_master' : undefined,
-        videoRefMode: isVideoTarget ? 'i2v_first_frame' : undefined,
+        videoRefMode: isVideoTarget
+          ? videoDispatchMode === 'r2v_six_section' && hasRef
+            ? 'r2v_character_ref'
+            : 'i2v_first_frame'
+          : undefined,
         positivePrompt: promptText,
         audioPrompt: isVideoTarget ? panel.audioPrompt || '' : '',
         negativePrompt:
@@ -608,7 +659,7 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                   llmProviderMode === 'colab_local' ? 'bg-fuchsia-600 text-white' : 'text-gray-400 hover:text-white'
                 }`}
               >
-                🖥️ Qwen4
+                🖥️ {llmProviderMode === 'colab_local' && llmModel ? formatColabModelLabel(llmModel) : 'Colab LLM'}
               </button>
               <button
                 type="button"
@@ -756,6 +807,39 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-studio-950/60 border border-studio-800 rounded-xl px-3 py-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-gray-400 font-semibold">โครงสร้าง Prompt:</span>
+                  <button
+                    type="button"
+                    onClick={() => setPromptFormat('six_section')}
+                    className={`px-2.5 py-1 rounded-lg border font-semibold transition ${
+                      promptFormat === 'six_section'
+                        ? 'bg-fuchsia-600/30 border-fuchsia-400 text-fuchsia-100'
+                        : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    🧩 6-Section (Hybrid + I2V Motion)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPromptFormat('prose')}
+                    className={`px-2.5 py-1 rounded-lg border font-semibold transition ${
+                      promptFormat === 'prose'
+                        ? 'bg-indigo-600/30 border-indigo-400 text-indigo-100'
+                        : 'bg-studio-900 border-studio-800 text-gray-400 hover:text-gray-200'
+                    }`}
+                  >
+                    📝 Prose ปกติ
+                  </button>
+                </div>
+                <span className="text-[10px] text-gray-400">
+                  {promptFormat === 'six_section'
+                    ? 'คุม Subject/Outfit/Setting/Lighting/Camera คงที่ + แยก motionPrompt สำหรับ I2V'
+                    : 'บรรยายย่อหน้าต่อเนื่องแบบเดิม'}
+                </span>
+              </div>
+
               {style === 'manga_comic' && (
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   <span className="text-gray-400">ลายเส้นการ์ตูน:</span>
@@ -829,6 +913,35 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                     <option value="qwen21_uncensored">Qwen-Image 2.1 Uncensored (แนะนำ)</option>
                     <option value="minimax_4k_nsfw">MiniMax 4K + MysticXXX</option>
                   </select>
+                </div>
+              )}
+
+              {isVideoTarget && (
+                <div className="space-y-1 text-[11px] bg-studio-900/70 border border-studio-800 rounded-lg p-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-gray-300 font-semibold">ส่งเข้าคิววิดีโอแบบ:</span>
+                    <select
+                      value={videoDispatchMode}
+                      onChange={(e) =>
+                        setVideoDispatchMode(
+                          e.target.value as 'i2v_motion_only' | 'r2v_six_section'
+                        )
+                      }
+                      className="bg-studio-950 border border-studio-700 rounded-lg px-2 py-1 text-emerald-200 max-w-[230px]"
+                    >
+                      <option value="i2v_motion_only">
+                        🔒 I2V (เฉพาะ Motion ไม่ซ้ำฉากเดิม)
+                      </option>
+                      <option value="r2v_six_section">
+                        🧩 R2V / T2V (ส่ง 6-Section เต็ม)
+                      </option>
+                    </select>
+                  </div>
+                  <p className="text-[10px] text-gray-400">
+                    {videoDispatchMode === 'i2v_motion_only'
+                      ? 'เหมาะกับภาพ Keyframe ที่ล็อกเฟรมแรกแล้ว: ส่งเฉพาะ Motion & Physics เพื่อไม่ให้ฉาก/แสงดริฟต์'
+                      : 'เหมาะกับงาน R2V / Tela Motion Ref หรือ T2V: ส่งครบทั้ง 6 ส่วนเพื่อคุมตัวละคร/ชุด/ฉาก/มุมกล้อง'}
+                  </p>
                 </div>
               )}
 
@@ -1059,8 +1172,12 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                     )}
 
                     <BilingualPromptField
-                      label="Visual Prompt (EN)"
-                      rows={4}
+                      label={
+                        promptFormat === 'six_section'
+                          ? 'Visual Prompt — 6-Section (EN)'
+                          : 'Visual Prompt (EN)'
+                      }
+                      rows={promptFormat === 'six_section' ? 6 : 4}
                       value={panel.visualPrompt}
                       onChange={(val) => updatePanelField(idx, 'visualPrompt', val)}
                       thaiDraft={panelThaiDrafts[idx]?.visualPrompt}
@@ -1068,6 +1185,21 @@ export const StoryboardBuilderModal: React.FC<StoryboardBuilderModalProps> = ({
                       isTranslatingExternal={isBatchTranslating || isEnqueuing}
                       onError={(msg) => setErrorMsg(msg)}
                     />
+
+                    {(promptFormat === 'six_section' || Boolean(panel.motionPrompt?.trim())) && (
+                      <BilingualPromptField
+                        label="Motion Prompt สำหรับ I2V (ไม่ซ้ำฉาก/ชุด/แสงเดิม)"
+                        labelClassName="text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5"
+                        rows={3}
+                        compact
+                        value={panel.motionPrompt || ''}
+                        onChange={(val) => updatePanelField(idx, 'motionPrompt', val)}
+                        thaiDraft={panelThaiDrafts[idx]?.motionPrompt}
+                        onThaiDraftChange={(d) => setPanelFieldThaiDraft(idx, 'motionPrompt', d)}
+                        isTranslatingExternal={isBatchTranslating || isEnqueuing}
+                        onError={(msg) => setErrorMsg(msg)}
+                      />
+                    )}
 
                     {isVideoTarget && (
                       <BilingualPromptField

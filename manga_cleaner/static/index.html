@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manga Dataset Cleaner — 1,300+ Pages → Illustrious-XL</title>
+  <style>
+    :root {
+      --bg: #0e1015;
+      --panel: #161922;
+      --panel-2: #1e2230;
+      --border: #2a2f42;
+      --text: #e8ecf5;
+      --muted: #9aa3b8;
+      --accent: #7c5cff;
+      --accent-hover: #6a48f5;
+      --gold: #f5b942;
+      --green: #2ecc71;
+      --red: #ff5d5d;
+      --amber: #f39c12;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Noto Sans Thai", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(14, 16, 21, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: 18px; margin: 0; font-weight: 700; }
+    .brand span {
+      font-size: 11px;
+      background: rgba(124, 92, 255, 0.2);
+      color: #c5b6ff;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(124, 92, 255, 0.4);
+    }
+    .project-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    select, input, textarea {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    select:focus, input:focus, textarea:focus { border-color: var(--accent); }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 13px;
+      font-size: 13px;
+      cursor: pointer;
+      transition: 0.15s ease;
+      font-weight: 600;
+    }
+    button:hover { border-color: #4b5472; background: #262c3d; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-green { background: rgba(46, 204, 113, 0.16); border-color: rgba(46, 204, 113, 0.5); color: #7af0aa; }
+    .btn-red { background: rgba(255, 93, 93, 0.16); border-color: rgba(255, 93, 93, 0.5); color: #ff9c9c; }
+    .btn-amber { background: rgba(243, 156, 18, 0.16); border-color: rgba(243, 156, 18, 0.5); color: #ffd080; }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      padding: 12px 20px 0;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .tab-btn {
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+      border-bottom: none;
+      padding: 10px 18px;
+      background: transparent;
+      color: var(--muted);
+    }
+    .tab-btn.active {
+      background: var(--panel);
+      color: var(--text);
+      border-color: var(--border);
+      position: relative;
+      top: 1px;
+    }
+    main { max-width: 1480px; margin: 0 auto; padding: 20px; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .card h2 { margin: 0 0 10px; font-size: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+    .dropzone {
+      border: 2px dashed #3c4360;
+      border-radius: var(--radius);
+      padding: 18px;
+      text-align: center;
+      background: rgba(255, 255, 255, 0.015);
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    .dropzone.dragover { border-color: var(--accent); background: rgba(124, 92, 255, 0.08); }
+    .form-row { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+    .form-row label { font-size: 12px; color: var(--muted); }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .chk {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+      margin: 6px 0;
+    }
+    .chk input { margin: 0; }
+    .progress-wrap {
+      background: #0b0d12;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      height: 12px;
+      overflow: hidden;
+      margin: 10px 0 8px;
+    }
+    .progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #7c5cff, #38bdf8);
+      transition: width 0.25s ease;
+    }
+    .metrics-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    .metric-chip {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 9px;
+      color: #d6def0;
+    }
+    .curate-bar {
+      background: var(--panel);
+      border: 1px solid rgba(124, 92, 255, 0.4);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 10px;
+    }
+    .curate-bar .field { display: flex; flex-direction: column; gap: 4px; }
+    .curate-bar label { font-size: 11px; color: var(--muted); }
+    .curate-bar input[type="number"] { width: 82px; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .pager {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin: 12px 0;
+      padding: 8px 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .panel-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+      gap: 14px;
+    }
+    .panel-card {
+      background: var(--panel);
+      border: 2px solid var(--border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: 0.15s ease;
+    }
+    .panel-card.focused { box-shadow: 0 0 0 2px var(--accent); }
+    .panel-card.status-approved { border-color: rgba(46, 204, 113, 0.55); }
+    .panel-card.status-rejected { border-color: rgba(255, 93, 93, 0.55); opacity: 0.58; }
+    .panel-card.status-pending { border-color: rgba(243, 156, 18, 0.6); }
+    .thumb-wrap {
+      position: relative;
+      background: #0a0b0f;
+      aspect-ratio: 1 / 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .thumb-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .badges {
+      position: absolute;
+      top: 7px;
+      left: 7px;
+      right: 7px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      gap: 4px;
+    }
+    .badges-bottom {
+      position: absolute;
+      bottom: 7px;
+      left: 7px;
+      right: 7px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(0, 0, 0, 0.78);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.14);
+    }
+    .badge.gold { color: var(--gold); border-color: rgba(245, 185, 66, 0.5); }
+    .badge.cleaned { color: #7cd4ff; border-color: rgba(124, 212, 255, 0.5); }
+    .badge.review { color: #ffb366; border-color: rgba(255, 179, 102, 0.5); }
+    .badge.score { color: #a5f3fc; border-color: rgba(56, 189, 248, 0.45); }
+    .panel-meta { padding: 9px 10px; font-size: 12px; color: var(--muted); flex: 1; }
+    .panel-meta .pid { color: var(--text); font-weight: 600; margin-bottom: 3px; word-break: break-all; }
+    .panel-actions { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 5px; padding: 0 9px 9px; }
+    .panel-actions button { padding: 6px 4px; font-size: 12px; }
+    .hint { font-size: 12px; color: var(--muted); line-height: 1.5; }
+    .status-line { font-size: 13px; color: #c8d2ea; margin-top: 4px; }
+    .stats-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .stat-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 13px;
+      min-width: 98px;
+    }
+    .stat-box .num { font-size: 18px; font-weight: 700; }
+    .stat-box .lbl { font-size: 11px; color: var(--muted); }
+    /* Modal Editor */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(5, 6, 10, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: min(1240px, 100%);
+      max-height: 94vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-head {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .modal-body {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 14px;
+      padding: 14px;
+      overflow: auto;
+      flex: 1;
+    }
+    @media (max-width: 900px) { .modal-body { grid-template-columns: 1fr; } }
+    .canvas-stage {
+      background: #0a0b0f;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      min-height: 420px;
+      padding: 10px;
+    }
+    #editorCanvas { max-width: 100%; max-height: 68vh; cursor: crosshair; background: #000; touch-action: none; }
+    .tool-group { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .tool-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .code-box {
+      background: #0a0c12;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      color: #a9e3ff;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      z-index: 90;
+      background: #1f2536;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      display: none;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Manga Dataset Cleaner</h1>
+      <span>v2 • 1,300+ Pages → Illustrious-XL</span>
+    </div>
+    <div class="project-bar">
+      <label class="hint" for="projectSelect">โปรเจกต์:</label>
+      <select id="projectSelect"></select>
+      <button class="btn-red" onclick="deleteCurrentProject()">🗑️ ลบโปรเจกต์</button>
+      <input id="newProjectName" type="text" placeholder="ชื่อโปรเจกต์ใหม่ เช่น author_all" style="width: 190px;" />
+      <button onclick="createNewProject()">+ สร้างโปรเจกต์</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="clean" onclick="switchTab('clean')">1. Import & Clean</button>
+    <button class="tab-btn" data-tab="review" onclick="switchTab('review')">2. Rapid Review & Auto-Curate</button>
+    <button class="tab-btn" data-tab="export" onclick="switchTab('export')">3. Auto-Tag & Export for Colab</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: IMPORT & CLEAN -->
+    <section id="tab-clean" class="tab-pane active">
+      <div class="grid-2">
+        <div class="card">
+          <h2>📂 Zero-Copy Direct Folder Scan (แนะนำสำหรับ 1,300+ หน้า)</h2>
+          <p class="hint" style="margin:0 0 10px;">
+            ชี้ Path โฟลเดอร์ต้นฉบับโดยตรง — <strong>ไม่ต้องก๊อปปี้ไฟล์ซ้ำลง raw/</strong> รองรับโฟลเดอร์ย่อย (Vol/Chapter) และชื่อไฟล์ภาษาไทย
+          </p>
+          <div class="form-row">
+            <label>Path โฟลเดอร์มังงะในเครื่อง Windows:</label>
+            <input id="folderPathInput" type="text" placeholder="เช่น D:\Manga\AuthorA" />
+          </div>
+          <label class="chk">
+            <input id="cfgRecursive" type="checkbox" checked />
+            Recursive (สแกนไฟล์ภาพในโฟลเดอร์ย่อยทั้งหมด)
+          </label>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin:10px 0;">
+            <button class="btn-primary" onclick="scanFolder()">🔍 สแกนโฟลเดอร์ (ไม่ก๊อปไฟล์)</button>
+            <button onclick="importFromFolder()">คัดลอกเข้า raw/ (แบบเดิม)</button>
+          </div>
+          <div class="status-line" id="sourceSummaryLine">ยังไม่ได้สแกนโฟลเดอร์ต้นทาง</div>
+          <div class="hint" id="sourceSampleLine" style="margin-top:4px;"></div>
+
+          <hr style="border:none; border-top:1px solid var(--border); margin:16px 0;" />
+          <div id="dropzone" class="dropzone" onclick="document.getElementById('fileInput').click()">
+            <p style="margin:0 0 4px; font-weight:600; font-size:13px;">หรืออัปโหลดไฟล์ชุดเล็ก (Drag & Drop → raw/)</p>
+            <p class="hint" style="margin:0;" id="rawCountLine">ไฟล์ใน raw/: 0 หน้า</p>
+            <input id="fileInput" type="file" multiple accept="image/*" style="display:none" onchange="uploadFiles(this.files)" />
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>⚙️ ตั้งค่า Batch Pipeline (Resume + Fast Gold-First)</h2>
+          <div class="form-grid">
+            <div class="form-row">
+              <label>Min Panel Size (px)</label>
+              <input id="cfgMinSide" type="number" value="240" min="120" max="1024" step="10" />
+            </div>
+            <div class="form-row">
+              <label>Max Bubble Ratio (%)</label>
+              <input id="cfgMaxBubble" type="number" value="22" min="1" max="80" step="1" />
+            </div>
+            <div class="form-row">
+              <label>Mask Dilation (px)</label>
+              <input id="cfgDilation" type="number" value="8" min="0" max="24" step="1" />
+            </div>
+            <div class="form-row">
+              <label>Trigger Word</label>
+              <input id="cfgTrigger" type="text" placeholder="my_manga_style" />
+            </div>
+          </div>
+
+          <div style="margin:8px 0 12px;">
+            <label class="chk">
+              <input id="cfgResume" type="checkbox" checked />
+              <strong>Resume Mode</strong> — ข้ามหน้าที่ทำแล้ว และเซฟ Checkpoint ทุก 10 หน้า
+            </label>
+            <label class="chk">
+              <input id="cfgSkipHeavy" type="checkbox" checked />
+              <strong>Fast Gold-First</strong> — ข้าม LaMa ช่องบอลลูนใหญ่เกินเกณฑ์ (เร็วขึ้น 2–3 เท่า, กดรันทีหลังได้)
+            </label>
+            <label class="chk">
+              <input id="cfgDropHeavy" type="checkbox" />
+              Drop Heavy Panels — ไม่เซฟช่องบอลลูนใหญ่ลงดิสก์เลย (ประหยัดพื้นที่)
+            </label>
+            <label class="chk">
+              <input id="cfgFilterBlank" type="checkbox" checked />
+              ตัดช่องพื้นขาวโล่ง / มืดทึบ / รายละเอียดต่ำอัตโนมัติ
+            </label>
+            <label class="chk">
+              <input id="cfgDedup" type="checkbox" checked />
+              ตัดภาพซ้ำอัตโนมัติ (Perceptual dHash)
+            </label>
+          </div>
+
+          <div style="display:flex; gap:8px;">
+            <button id="btnStartClean" class="btn-primary" onclick="startCleaning()" style="flex:1; padding:11px;">
+              🚀 เริ่มตัดช่อง + ลบบอลลูน
+            </button>
+            <button id="btnStopClean" class="btn-amber" onclick="stopJob()" disabled>
+              ⏸️ หยุดชั่วคราว
+            </button>
+          </div>
+
+          <div class="progress-wrap"><div id="cleanProgressBar" class="progress-bar"></div></div>
+          <div id="cleanStatusText" class="status-line">พร้อมทำงาน</div>
+          <div id="cleanMetricsStrip" class="metrics-strip"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: RAPID REVIEW & AUTO-CURATE -->
+    <section id="tab-review" class="tab-pane">
+      <div class="stats-row" id="reviewStatsRow"></div>
+
+      <!-- AUTO-CURATE BAR -->
+      <div class="curate-bar">
+        <div style="margin-right:auto;">
+          <strong style="font-size:13px;">✨ Auto-Curate คัดหัวกะทิสำหรับ Illustrious-XL Style LoRA</strong>
+          <div class="hint">เรียงจากคะแนนความคมชัด + ความสะอาด + กระจายไม่ซ้ำหน้า (แนะนำ 200–400 ภาพ)</div>
+        </div>
+        <div class="field">
+          <label>Top N ภาพ</label>
+          <input id="curateTopN" type="number" value="300" min="10" max="5000" step="10" />
+        </div>
+        <div class="field">
+          <label>บอลลูนไม่เกิน (%)</label>
+          <input id="curateMaxBubble" type="number" value="10" min="0" max="80" step="1" />
+        </div>
+        <div class="field">
+          <label>สูงสุด/หน้า</label>
+          <input id="curateMaxPerPage" type="number" value="2" min="1" max="20" step="1" />
+        </div>
+        <div class="field">
+          <label>ด้านสั้น ≥ (px)</label>
+          <input id="curateMinSide" type="number" value="240" min="120" max="1024" step="10" />
+        </div>
+        <label class="chk" style="margin:0 4px 4px;">
+          <input id="curateGoldFirst" type="checkbox" checked />
+          Gold ก่อนเสมอ
+        </label>
+        <button class="btn-primary" onclick="runAutoCurate()">✨ Auto-Curate Top N</button>
+      </div>
+
+      <!-- FILTER / SORT / BULK -->
+      <div class="toolbar">
+        <div class="pills" id="filterPills">
+          <button class="pill active" data-filter="all" onclick="setFilter('all')">All</button>
+          <button class="pill" data-filter="gold" onclick="setFilter('gold')">Gold</button>
+          <button class="pill" data-filter="cleaned" onclick="setFilter('cleaned')">Cleaned</button>
+          <button class="pill" data-filter="review" onclick="setFilter('review')">Review</button>
+          <button class="pill" data-filter="inpaint_skipped" onclick="setFilter('inpaint_skipped')">ยังไม่ลบ LaMa</button>
+          <button class="pill" data-filter="approved" onclick="setFilter('approved')">Approved</button>
+          <button class="pill" data-filter="rejected" onclick="setFilter('rejected')">Rejected</button>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <input id="searchInput" type="text" placeholder="ค้นหา ID / ชื่อไฟล์ / แท็ก" style="width:180px;" onkeydown="if(event.key==='Enter'){currentPage=1; loadPanelsPage();}" />
+          <select id="sortSelect" onchange="currentPage=1; loadPanelsPage();">
+            <option value="score_desc">เรียง: คะแนนดีสุด (Best Score)</option>
+            <option value="bubble_asc">เรียง: บอลลูนน้อยสุด</option>
+            <option value="res_desc">เรียง: ความละเอียดสูงสุด</option>
+            <option value="reading">เรียง: ลำดับหน้ามังงะ</option>
+          </select>
+          <button id="btnToggleBefore" onclick="toggleBeforeAfter()">แสดง: After</button>
+          <button class="btn-green" onclick="bulkPageStatus('approved')">Approve ทั้งหน้านี้</button>
+          <button class="btn-red" onclick="bulkPageStatus('rejected')">Reject ทั้งหน้านี้</button>
+        </div>
+      </div>
+
+      <div class="pager" id="pagerTop"></div>
+      <div class="panel-grid" id="panelGrid"></div>
+      <div class="pager" id="pagerBottom"></div>
+      <p class="hint">คีย์ลัด: <code>A</code> อนุมัติ | <code>D</code> ปฏิเสธ | คลิกภาพเพื่อ Crop / แปรงลบเพิ่ม / Auto-LaMa</p>
+    </section>
+
+    <!-- TAB 3: AUTO-TAG & EXPORT -->
+    <section id="tab-export" class="tab-pane">
+      <div class="grid-2">
+        <div class="card">
+          <h2>1) WD14 Auto-Tagger (Checkpoint ทุก 25 ภาพ)</h2>
+          <div class="form-row">
+            <label>Trigger Word (ใส่ไว้หน้าสุดของทุกไฟล์ .txt)</label>
+            <input id="tagTrigger" type="text" placeholder="เช่น my_manga_style" />
+          </div>
+          <div class="form-grid">
+            <div class="form-row">
+              <label>Tag Threshold</label>
+              <input id="tagThreshold" type="number" value="0.35" min="0.1" max="0.9" step="0.05" />
+            </div>
+            <div class="form-row" style="justify-content:center;">
+              <label class="chk"><input id="tagKeepMono" type="checkbox" checked /> เก็บแท็ก monochrome / greyscale / screentone</label>
+              <label class="chk"><input id="tagOverwrite" type="checkbox" /> เขียนทับแท็กเดิม (ไม่ติ๊ก = ต่อจากที่ค้างไว้)</label>
+            </div>
+          </div>
+          <p class="hint">
+            💡 สำหรับ <strong>Illustrious-XL Style LoRA</strong> แนะนำคัดภาพที่ <code>Approved</code> ให้อยู่ในช่วง <strong>200–400 ภาพคุณภาพสูงสุด</strong> (กด Auto-Curate ในแท็บ 2) จะได้ลายเส้นคมกว่าและประหยัด Compute Units บน Colab มากครับ
+          </p>
+          <div style="display:flex; gap:8px;">
+            <button id="btnAutotag" class="btn-primary" onclick="runAutotag()" style="flex:1; padding:10px;">
+              รัน WD14 Auto-Tagger (เฉพาะ Approved)
+            </button>
+            <button id="btnStopTag" class="btn-amber" onclick="stopJob()" disabled>⏸️ หยุด</button>
+          </div>
+          <div class="progress-wrap"><div id="tagProgressBar" class="progress-bar"></div></div>
+          <div id="tagStatusText" class="status-line">ยังไม่เริ่มรัน</div>
+        </div>
+
+        <div class="card">
+          <h2>2) Export ZIP พร้อมอัปโหลดขึ้น Google Drive</h2>
+          <div class="status-line" id="exportSummary" style="margin-bottom:12px;">ภาพที่ Approved: 0 ภาพ</div>
+          <label class="chk" style="margin-bottom:12px;">
+            <input id="exportAutoTagMissing" type="checkbox" checked />
+            รัน WD14 เฉพาะภาพที่ยังไม่มี Caption ก่อนสร้าง ZIP
+          </label>
+          <button class="btn-green" onclick="exportZip()" style="width:100%; padding:11px; margin-bottom:10px;">
+            สร้างไฟล์ ZIP สำหรับ Colab
+          </button>
+          <div id="exportResult"></div>
+          <hr style="border:none; border-top:1px solid var(--border); margin:16px 0;" />
+          <div class="code-box">1. อัปโหลดไฟล์ &lt;project&gt;_illustrious_dataset.zip ไปที่:
+   Google Drive / MyDrive / MangaLoRA /
+
+2. เปิด colab/Qwen_Image_21_Manga_LoRA_Trainer.ipynb บน Colab (L4/A100)
+   *(ใช้ตรงกับ Qwen-Image 2.1 Uncensored Omni ในโปรเจกต์นี้)*
+   หรือใช้ colab/Illustrious_XL_Manga_LoRA_Trainer.ipynb สำหรับสาย SDXL
+
+3. แก้ PROJECT_NAME และ TRIGGER_WORD ให้ตรงกันแล้วกด Run All
+
+4. ไฟล์ LoRA (.safetensors) และภาพ Sample จะเซฟที่:
+   MyDrive/MangaLoRA/output_qwen21/&lt;project&gt;/&lt;project&gt;_qwen21_lora/</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL EDITOR -->
+  <div id="editorModal" class="modal-backdrop" onclick="if(event.target===this) closeEditor()">
+    <div class="modal">
+      <div class="modal-head">
+        <div>
+          <strong id="editorTitle">Panel</strong>
+          <span id="editorBadges" class="hint" style="margin-left:8px;"></span>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn-green" onclick="editorSetStatus('approved')">Approve (A)</button>
+          <button class="btn-red" onclick="editorSetStatus('rejected')">Reject (D)</button>
+          <button onclick="closeEditor()">ปิด (Esc)</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="canvas-stage">
+          <canvas id="editorCanvas"></canvas>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:12px;">
+          <button id="btnAutoInpaintOne" class="btn-amber" style="display:none; width:100%;" onclick="runAutoInpaintCurrent()">
+            🤖 รัน Auto-LaMa ลบบอลลูนช่องนี้
+          </button>
+          <div>
+            <div class="hint" style="margin-bottom:6px;">เลือกเครื่องมือ:</div>
+            <div class="tool-group">
+              <button class="tool-btn active" id="toolBrush" onclick="setEditorTool('brush')">🖌️ แปรงลบเพิ่ม</button>
+              <button class="tool-btn" id="toolCrop" onclick="setEditorTool('crop')">✂️ ครอปภาพ</button>
+              <button id="toolViewBefore" onclick="toggleEditorBefore()">ดู Before</button>
+            </div>
+            <div id="brushControls">
+              <label class="hint">ขนาดแปรง: <span id="brushSizeVal">22</span> px</label>
+              <input id="brushSize" type="range" min="6" max="80" value="22" style="width:100%;" oninput="document.getElementById('brushSizeVal').textContent=this.value" />
+              <div style="display:flex; gap:8px; margin-top:8px;">
+                <button class="btn-primary" style="flex:1;" onclick="applyReinpaint()">Re-Inpaint with LaMa</button>
+                <button onclick="clearOverlay()">ล้างเส้น</button>
+              </div>
+            </div>
+            <div id="cropControls" style="display:none; margin-top:8px;">
+              <p class="hint" style="margin:0 0 8px;">ลากกรอบบนภาพเพื่อเลือกส่วนที่ต้องการเก็บไว้</p>
+              <div style="display:flex; gap:8px;">
+                <button class="btn-primary" style="flex:1;" onclick="applyCrop()">บันทึกการครอป</button>
+                <button onclick="clearOverlay()">รีเซ็ตกรอบ</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-row">
+            <label>Caption (.txt สำหรับเทรน LoRA):</label>
+            <textarea id="editorCaption" rows="6" placeholder="ยังไม่มีแท็ก — กดรัน WD14 Auto-Tagger ในแท็บ 3 หรือพิมพ์เองได้"></textarea>
+            <button onclick="saveEditorCaption()">บันทึก Caption</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let currentProject = "";
+    let pageData = { panels: [], stats: {}, settings: {}, run_stats: {}, page: 1, total_pages: 1, total_filtered: 0 };
+    let currentFilter = "all";
+    let currentPage = 1;
+    const PAGE_SIZE = 60;
+    let showBefore = false;
+    let focusedPanelId = null;
+    let pollTimer = null;
+    let imgCacheBust = Date.now();
+    let scannedTotalFiles = 0;
+
+    // Editor state
+    let editorPanel = null;
+    let editorTool = "brush";
+    let editorShowBefore = false;
+    let editorImg = new Image();
+    let maskCanvas = document.createElement("canvas");
+    let maskCtx = maskCanvas.getContext("2d");
+    let isDrawing = false;
+    let cropStart = null;
+    let cropRect = null;
+
+    function toast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => el.classList.remove("show"), 3200);
+    }
+
+    function fmtEta(sec) {
+      if (sec == null || !isFinite(sec)) return "—";
+      if (sec < 60) return `${sec} วิ`;
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${m} นาที ${s} วิ`;
+    }
+
+    function switchTab(name) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.toggle("active", p.id === "tab-" + name));
+      if (name === "review") loadPanelsPage();
+      if (name === "export") updateExportSummary();
+    }
+
+    async function loadProjects(selectName) {
+      const res = await fetch("/api/projects");
+      const data = await res.json();
+      const sel = document.getElementById("projectSelect");
+      sel.innerHTML = "";
+      if (!data.projects.length) {
+        await fetch("/api/projects", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "my_manga_style" }),
+        });
+        return loadProjects("my_manga_style");
+      }
+      data.projects.forEach(p => {
+        const opt = document.createElement("option");
+        opt.value = p.name;
+        opt.textContent = `${p.name} (${p.panel_count} ช่อง / ${p.processed_count || 0} หน้า)`;
+        sel.appendChild(opt);
+      });
+      if (selectName && data.projects.some(p => p.name === selectName)) sel.value = selectName;
+      else if (currentProject && data.projects.some(p => p.name === currentProject)) sel.value = currentProject;
+      currentProject = sel.value;
+      currentPage = 1;
+      await loadPanelsPage(true);
+      checkProgressOnce();
+    }
+
+    document.getElementById("projectSelect").addEventListener("change", async (e) => {
+      currentProject = e.target.value;
+      currentPage = 1;
+      await loadPanelsPage(true);
+      checkProgressOnce();
+    });
+
+    async function createNewProject() {
+      const name = document.getElementById("newProjectName").value.trim();
+      if (!name) return toast("กรุณากรอกชื่อโปรเจกต์");
+      const res = await fetch("/api/projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!res.ok) return toast("สร้างโปรเจกต์ไม่สำเร็จ");
+      const created = await res.json();
+      document.getElementById("newProjectName").value = "";
+      await loadProjects(created.name);
+      toast(`สร้างโปรเจกต์ "${created.name}" แล้ว`);
+    }
+
+    async function deleteCurrentProject() {
+      if (!currentProject) return;
+      const ok = confirm(
+        `ต้องการลบโปรเจกต์ "${currentProject}" พร้อมภาพช่องทั้งหมดใน workspace หรือไม่?\n(ไฟล์ต้นฉบับในโฟลเดอร์ภายนอกจะไม่ถูกลบ)`
+      );
+      if (!ok) return;
+      const target = currentProject;
+      const res = await fetch(`/api/projects/${encodeURIComponent(target)}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return toast(data.detail || "ลบโปรเจกต์ไม่สำเร็จ");
+      currentProject = "";
+      toast(`ลบโปรเจกต์ "${target}" แล้ว`);
+      await loadProjects();
+    }
+
+    async function loadPanelsPage(syncSettings = false) {
+      if (!currentProject) return;
+      const sort = document.getElementById("sortSelect").value;
+      const search = document.getElementById("searchInput").value.trim();
+      const qs = new URLSearchParams({
+        filter: currentFilter,
+        sort,
+        page: String(currentPage),
+        page_size: String(PAGE_SIZE),
+        search,
+      });
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/panels?${qs}`);
+      pageData = await res.json();
+      currentPage = pageData.page || 1;
+
+      if (syncSettings) {
+        const s = pageData.settings || {};
+        document.getElementById("folderPathInput").value = s.source_folder || "";
+        document.getElementById("cfgRecursive").checked = s.recursive_scan !== false;
+        if (s.min_side) document.getElementById("cfgMinSide").value = s.min_side;
+        if (s.max_bubble_ratio != null) document.getElementById("cfgMaxBubble").value = Math.round(s.max_bubble_ratio * 100);
+        if (s.dilation != null) document.getElementById("cfgDilation").value = s.dilation;
+        document.getElementById("cfgSkipHeavy").checked = s.skip_heavy_inpaint !== false;
+        document.getElementById("cfgDropHeavy").checked = !!s.drop_heavy_panels;
+        document.getElementById("cfgFilterBlank").checked = s.filter_blank_panels !== false;
+        document.getElementById("cfgDedup").checked = s.dedup_enabled !== false;
+        if (s.trigger_word != null) {
+          document.getElementById("cfgTrigger").value = s.trigger_word;
+          document.getElementById("tagTrigger").value = s.trigger_word;
+        }
+        if (s.tag_threshold != null) document.getElementById("tagThreshold").value = s.tag_threshold;
+        if (s.keep_monochrome_tags != null) document.getElementById("tagKeepMono").checked = !!s.keep_monochrome_tags;
+
+        if (s.source_folder) {
+          document.getElementById("sourceSummaryLine").textContent =
+            `โฟลเดอร์ต้นทาง: ${s.source_folder} • ประมวลผลแล้ว ${pageData.processed_pages_count || 0} หน้า`;
+        } else {
+          document.getElementById("sourceSummaryLine").textContent =
+            `ยังไม่ได้สแกนโฟลเดอร์ต้นทาง • ประมวลผลแล้ว ${pageData.processed_pages_count || 0} หน้า`;
+        }
+      }
+
+      document.getElementById("rawCountLine").textContent = `ไฟล์ใน raw/: ${pageData.raw_count || 0} หน้า`;
+      renderStats();
+      renderReviewGrid();
+      renderPagers();
+      updateExportSummary();
+    }
+
+    function renderStats() {
+      const st = pageData.stats || {};
+      const rs = pageData.run_stats || {};
+      document.getElementById("reviewStatsRow").innerHTML = `
+        <div class="stat-box"><div class="num">${st.total || 0}</div><div class="lbl">ช่องทั้งหมด</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--gold)">${st.gold || 0}</div><div class="lbl">Gold (0%)</div></div>
+        <div class="stat-box"><div class="num" style="color:#7cd4ff">${st.cleaned || 0}</div><div class="lbl">Cleaned</div></div>
+        <div class="stat-box"><div class="num" style="color:#ffb366">${st.review || 0}</div><div class="lbl">Review</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--green)">${st.approved || 0}</div><div class="lbl">Approved</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--red)">${st.rejected || 0}</div><div class="lbl">Rejected</div></div>
+        <div class="stat-box"><div class="num">${st.tagged || 0}</div><div class="lbl">Tagged</div></div>
+        <div class="stat-box"><div class="num" style="color:var(--muted)">${(rs.skipped_blank || 0) + (rs.skipped_dup || 0)}</div><div class="lbl">กรองว่าง/ซ้ำทิ้ง</div></div>
+      `;
+    }
+
+    function renderPagers() {
+      const html = `
+        <div>แสดง <strong>${pageData.panels.length}</strong> จาก <strong>${pageData.total_filtered || 0}</strong> ช่อง</div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button onclick="goPage(1)" ${currentPage <= 1 ? "disabled" : ""}>« แรกสุด</button>
+          <button onclick="goPage(${currentPage - 1})" ${currentPage <= 1 ? "disabled" : ""}>‹ ก่อนหน้า</button>
+          <span style="padding:0 8px;">หน้า <strong>${currentPage}</strong> / <strong>${pageData.total_pages || 1}</strong></span>
+          <button onclick="goPage(${currentPage + 1})" ${currentPage >= (pageData.total_pages || 1) ? "disabled" : ""}>ถัดไป ›</button>
+          <button onclick="goPage(${pageData.total_pages || 1})" ${currentPage >= (pageData.total_pages || 1) ? "disabled" : ""}>ท้ายสุด »</button>
+        </div>
+      `;
+      document.getElementById("pagerTop").innerHTML = html;
+      document.getElementById("pagerBottom").innerHTML = html;
+    }
+
+    function goPage(p) {
+      currentPage = Math.max(1, Math.min(pageData.total_pages || 1, p));
+      loadPanelsPage();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function updateExportSummary() {
+      const st = pageData.stats || {};
+      document.getElementById("exportSummary").textContent =
+        `ภาพที่ Approved พร้อม Export: ${st.approved || 0} ภาพ (มี Caption แล้ว ${st.tagged || 0} ภาพ)`;
+    }
+
+    async function scanFolder() {
+      const folderPath = document.getElementById("folderPathInput").value.trim();
+      const recursive = document.getElementById("cfgRecursive").checked;
+      if (!folderPath) return toast("กรุณาระบุ Path โฟลเดอร์");
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/scan-folder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder_path: folderPath, recursive }),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "สแกนโฟลเดอร์ไม่สำเร็จ");
+      scannedTotalFiles = data.total_files;
+      document.getElementById("sourceSummaryLine").textContent =
+        `พบภาพทั้งหมด ${data.total_files} หน้า • ประมวลผลแล้ว ${data.processed_pages_count} หน้า (ไม่ต้องก๊อปไฟล์ซ้ำ)`;
+      document.getElementById("sourceSampleLine").textContent =
+        data.sample_files.length ? `ตัวอย่าง: ${data.sample_files.slice(0, 4).join(", ")}` : "";
+      toast(`สแกนพบ ${data.total_files} หน้า!`);
+    }
+
+    // Drag & Drop Upload
+    const dz = document.getElementById("dropzone");
+    ["dragenter", "dragover"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add("dragover"); }));
+    ["dragleave", "drop"].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove("dragover"); }));
+    dz.addEventListener("drop", e => uploadFiles(e.dataTransfer.files));
+
+    async function uploadFiles(fileList) {
+      if (!fileList || !fileList.length) return;
+      const fd = new FormData();
+      for (const f of fileList) fd.append("files", f);
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/upload`, { method: "POST", body: fd });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "อัปโหลดไม่สำเร็จ");
+      toast(`อัปโหลดสำเร็จ ${data.saved_count} หน้า`);
+      await loadPanelsPage();
+    }
+
+    async function importFromFolder() {
+      const folderPath = document.getElementById("folderPathInput").value.trim();
+      if (!folderPath) return toast("กรุณาระบุ Path โฟลเดอร์");
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/import-folder`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder_path: folderPath }),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "นำเข้าไม่สำเร็จ");
+      toast(`คัดลอกเข้า raw/ สำเร็จ ${data.imported_count} หน้า`);
+      await loadPanelsPage();
+    }
+
+    async function startCleaning() {
+      const body = {
+        min_side: parseInt(document.getElementById("cfgMinSide").value, 10) || 240,
+        max_bubble_ratio: (parseFloat(document.getElementById("cfgMaxBubble").value) || 22) / 100.0,
+        dilation: parseInt(document.getElementById("cfgDilation").value, 10) || 8,
+        source_folder: document.getElementById("folderPathInput").value.trim(),
+        recursive: document.getElementById("cfgRecursive").checked,
+        resume: document.getElementById("cfgResume").checked,
+        skip_heavy_inpaint: document.getElementById("cfgSkipHeavy").checked,
+        drop_heavy_panels: document.getElementById("cfgDropHeavy").checked,
+        filter_blank_panels: document.getElementById("cfgFilterBlank").checked,
+        dedup_enabled: document.getElementById("cfgDedup").checked,
+      };
+      const tw = document.getElementById("cfgTrigger").value.trim();
+      if (tw) document.getElementById("tagTrigger").value = tw;
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/process`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "เริ่มงานไม่สำเร็จ");
+      startPolling();
+    }
+
+    async function stopJob() {
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/stop`, { method: "POST" });
+      if (res.ok) toast("ส่งคำสั่งหยุดชั่วคราวแล้ว — รอจบหน้าปัจจุบันและเซฟ Checkpoint");
+    }
+
+    async function runAutotag() {
+      const body = {
+        trigger_word: document.getElementById("tagTrigger").value.trim(),
+        threshold: parseFloat(document.getElementById("tagThreshold").value) || 0.35,
+        keep_monochrome_tags: document.getElementById("tagKeepMono").checked,
+        only_approved: true,
+        overwrite: document.getElementById("tagOverwrite").checked,
+      };
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/autotag`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "เริ่ม Auto-Tag ไม่สำเร็จ");
+      if (!data.started) return toast(data.message || "ไม่มีภาพให้ติดแท็ก");
+      startPolling();
+    }
+
+    function startPolling() {
+      clearInterval(pollTimer);
+      pollTimer = setInterval(checkProgressOnce, 1200);
+      checkProgressOnce();
+    }
+
+    async function checkProgressOnce() {
+      if (!currentProject) return;
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/progress`);
+      const pr = await res.json();
+      const pct = pr.total > 0 ? Math.min(100, Math.round((pr.current / pr.total) * 100)) : (pr.running ? 5 : 0);
+
+      if (pr.task === "autotag") {
+        document.getElementById("tagProgressBar").style.width = pct + "%";
+        document.getElementById("tagStatusText").textContent = pr.message || "";
+        document.getElementById("btnAutotag").disabled = !!pr.running;
+        document.getElementById("btnStopTag").disabled = !pr.running;
+      } else {
+        document.getElementById("cleanProgressBar").style.width = pct + "%";
+        document.getElementById("cleanStatusText").textContent = pr.message || "";
+        document.getElementById("btnStartClean").disabled = !!pr.running;
+        document.getElementById("btnStopClean").disabled = !pr.running;
+        document.getElementById("cleanMetricsStrip").innerHTML = `
+          <span class="metric-chip">ความเร็ว: <strong>${pr.pages_per_sec || 0}</strong> หน้า/วิ</span>
+          <span class="metric-chip">ETA: <strong>${fmtEta(pr.eta_seconds)}</strong></span>
+          <span class="metric-chip" style="color:var(--gold)">Gold: <strong>${pr.gold_found || 0}</strong></span>
+          <span class="metric-chip">ช่องทั้งหมด: <strong>${pr.panels_found || 0}</strong></span>
+          <span class="metric-chip">ข้ามว่าง: <strong>${pr.skipped_blank || 0}</strong></span>
+          <span class="metric-chip">ข้ามซ้ำ: <strong>${pr.skipped_dup || 0}</strong></span>
+          <span class="metric-chip">ไฟล์เสีย: <strong>${pr.failed_pages || 0}</strong></span>
+        `;
+      }
+
+      if (!pr.running && pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        imgCacheBust = Date.now();
+        await loadPanelsPage();
+        if (!pr.error && pr.task === "clean") toast(pr.stopped ? "หยุดชั่วคราวและเซฟเรียบร้อย!" : "คลีนภาพเสร็จสิ้น!");
+        else if (!pr.error && pr.task === "autotag") toast(pr.stopped ? "หยุดชั่วคราวและเซฟ Caption แล้ว!" : "ติดแท็ก WD14 เสร็จสิ้น!");
+      }
+    }
+
+    async function runAutoCurate() {
+      const body = {
+        target_count: parseInt(document.getElementById("curateTopN").value, 10) || 300,
+        max_bubble_ratio: (parseFloat(document.getElementById("curateMaxBubble").value) || 10) / 100.0,
+        max_per_page: parseInt(document.getElementById("curateMaxPerPage").value, 10) || 2,
+        min_side: parseInt(document.getElementById("curateMinSide").value, 10) || 240,
+        gold_first: document.getElementById("curateGoldFirst").checked,
+        unselected_status: "rejected",
+      };
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/auto-curate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "Auto-Curate ไม่สำเร็จ");
+      toast(`คัดแล้ว ${data.selected_count} ภาพ (Gold: ${data.gold_selected}, Cleaned: ${data.cleaned_selected}, avg bubble ${(data.avg_bubble_ratio * 100).toFixed(1)}%)`);
+      currentFilter = "approved";
+      document.querySelectorAll("#filterPills .pill").forEach(p => p.classList.toggle("active", p.dataset.filter === "approved"));
+      currentPage = 1;
+      await loadPanelsPage();
+    }
+
+    async function bulkPageStatus(status) {
+      const ids = (pageData.panels || []).map(p => p.id);
+      if (!ids.length) return;
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/bulk-status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, panel_ids: ids }),
+      });
+      if (!res.ok) return toast("อัปเดตไม่สำเร็จ");
+      const data = await res.json();
+      toast(`อัปเดต ${data.updated_count} ช่อง เป็น ${status}`);
+      await loadPanelsPage();
+    }
+
+    function setFilter(f) {
+      currentFilter = f;
+      currentPage = 1;
+      document.querySelectorAll("#filterPills .pill").forEach(p => p.classList.toggle("active", p.dataset.filter === f));
+      loadPanelsPage();
+    }
+
+    function toggleBeforeAfter() {
+      showBefore = !showBefore;
+      document.getElementById("btnToggleBefore").textContent = showBefore ? "แสดง: Before" : "แสดง: After";
+      renderReviewGrid();
+    }
+
+    function renderReviewGrid() {
+      const grid = document.getElementById("panelGrid");
+      const items = pageData.panels || [];
+      if (!items.length) {
+        grid.innerHTML = `<div class="hint">ไม่มีช่องภาพในตัวกรองนี้</div>`;
+        return;
+      }
+      grid.innerHTML = items.map(p => {
+        const imgKind = showBefore ? "before" : "clean";
+        const imgFile = showBefore ? p.before_file : p.clean_file;
+        const pct = ((p.bubble_ratio || 0) * 100).toFixed(1);
+        const tierLabel = p.tier === "gold" ? "GOLD" : p.tier === "cleaned" ? "CLEANED" : "REVIEW";
+        const score = p.quality_score != null ? Number(p.quality_score).toFixed(0) : "—";
+        const skippedBadge = p.inpaint_backend === "skipped" ? `<span class="badge review">ยังไม่ลบ</span>` : "";
+        return `
+          <div class="panel-card status-${p.status} ${focusedPanelId === p.id ? "focused" : ""}" data-id="${p.id}" onclick="focusedPanelId='${p.id}'; highlightFocused();">
+            <div class="thumb-wrap" onclick="event.stopPropagation(); openEditor('${p.id}')">
+              <img loading="lazy" src="/api/projects/${encodeURIComponent(currentProject)}/image/${imgKind}/${encodeURIComponent(imgFile)}?v=${imgCacheBust}" alt="${p.id}" />
+              <div class="badges">
+                <span class="badge ${p.tier}">${tierLabel}</span>
+                <span class="badge">${pct}%</span>
+              </div>
+              <div class="badges-bottom">
+                <span class="badge score">★ ${score}</span>
+                ${skippedBadge}
+              </div>
+            </div>
+            <div class="panel-meta">
+              <div class="pid">${p.id}</div>
+              <div>${p.width}×${p.height} px • ${p.status}</div>
+              <div style="margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${(p.caption || "").replace(/"/g, '&quot;')}">${p.caption || "— ยังไม่มี caption —"}</div>
+            </div>
+            <div class="panel-actions">
+              <button class="btn-green" onclick="event.stopPropagation(); setPanelStatus('${p.id}', 'approved')">Approve</button>
+              <button onclick="event.stopPropagation(); openEditor('${p.id}')">Edit</button>
+              <button class="btn-red" onclick="event.stopPropagation(); setPanelStatus('${p.id}', 'rejected')">Reject</button>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function highlightFocused() {
+      document.querySelectorAll(".panel-card").forEach(el => el.classList.toggle("focused", el.dataset.id === focusedPanelId));
+    }
+
+    async function setPanelStatus(panelId, status) {
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/panel/${encodeURIComponent(panelId)}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!res.ok) return toast("อัปเดตสถานะไม่สำเร็จ");
+      const data = await res.json();
+      const idx = pageData.panels.findIndex(p => p.id === panelId);
+      if (idx >= 0) pageData.panels[idx] = { ...pageData.panels[idx], ...data.panel };
+      pageData.stats = data.stats;
+      renderStats();
+      updateExportSummary();
+      renderReviewGrid();
+    }
+
+    async function exportZip() {
+      const body = {
+        trigger_word: document.getElementById("tagTrigger").value.trim(),
+        auto_tag_missing: document.getElementById("exportAutoTagMissing").checked,
+        threshold: parseFloat(document.getElementById("tagThreshold").value) || 0.35,
+        keep_monochrome_tags: document.getElementById("tagKeepMono").checked,
+      };
+      toast("กำลังแพ็กไฟล์ ZIP...");
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/export`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "Export ไม่สำเร็จ");
+      document.getElementById("exportResult").innerHTML = `
+        <div class="code-box" style="margin-bottom:8px;">✅ Export สำเร็จ: ${data.exported_count} ภาพ (${data.zip_size_mb} MB)\nLocal Path: ${data.zip_path}</div>
+        <a href="${data.download_url}" download="${data.zip_filename}" style="display:inline-block;">
+          <button class="btn-primary">ดาวน์โหลด ${data.zip_filename}</button>
+        </a>
+      `;
+      await loadPanelsPage();
+    }
+
+    // ----------------- Modal Editor -----------------
+    const canvas = document.getElementById("editorCanvas");
+    const ctx = canvas.getContext("2d");
+
+    function openEditor(panelId) {
+      const p = (pageData.panels || []).find(x => x.id === panelId);
+      if (!p) return;
+      focusedPanelId = panelId;
+      editorPanel = p;
+      editorShowBefore = false;
+      document.getElementById("toolViewBefore").textContent = "ดู Before";
+      document.getElementById("editorTitle").textContent = p.id;
+      document.getElementById("editorBadges").textContent =
+        `${p.width}×${p.height} px • bubble ${(p.bubble_ratio * 100).toFixed(1)}% • score ${Number(p.quality_score || 0).toFixed(1)} • ${p.inpaint_backend}`;
+      document.getElementById("btnAutoInpaintOne").style.display = p.inpaint_backend === "skipped" ? "block" : "none";
+      document.getElementById("editorCaption").value = p.caption || "";
+      setEditorTool("brush");
+      loadEditorImage();
+      document.getElementById("editorModal").classList.add("open");
+    }
+
+    function closeEditor() {
+      document.getElementById("editorModal").classList.remove("open");
+      editorPanel = null;
+    }
+
+    function loadEditorImage() {
+      if (!editorPanel) return;
+      const kind = editorShowBefore ? "before" : "clean";
+      const file = editorShowBefore ? editorPanel.before_file : editorPanel.clean_file;
+      editorImg = new Image();
+      editorImg.onload = () => {
+        canvas.width = editorImg.naturalWidth;
+        canvas.height = editorImg.naturalHeight;
+        maskCanvas.width = editorImg.naturalWidth;
+        maskCanvas.height = editorImg.naturalHeight;
+        clearOverlay();
+      };
+      editorImg.src = `/api/projects/${encodeURIComponent(currentProject)}/image/${kind}/${encodeURIComponent(file)}?v=${Date.now()}`;
+    }
+
+    function toggleEditorBefore() {
+      editorShowBefore = !editorShowBefore;
+      document.getElementById("toolViewBefore").textContent = editorShowBefore ? "ดู After" : "ดู Before";
+      loadEditorImage();
+    }
+
+    function setEditorTool(tool) {
+      editorTool = tool;
+      document.getElementById("toolBrush").classList.toggle("active", tool === "brush");
+      document.getElementById("toolCrop").classList.toggle("active", tool === "crop");
+      document.getElementById("brushControls").style.display = tool === "brush" ? "block" : "none";
+      document.getElementById("cropControls").style.display = tool === "crop" ? "block" : "none";
+      clearOverlay();
+    }
+
+    function clearOverlay() {
+      maskCtx.clearRect(0, 0, maskCanvas.width, maskCanvas.height);
+      cropRect = null;
+      cropStart = null;
+      redrawEditor();
+    }
+
+    function redrawEditor() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(editorImg, 0, 0);
+      if (editorTool === "brush") {
+        ctx.save();
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(maskCanvas, 0, 0);
+        ctx.restore();
+      } else if (editorTool === "crop" && cropRect) {
+        const { x, y, w, h } = cropRect;
+        ctx.save();
+        ctx.fillStyle = "rgba(0,0,0,0.45)";
+        ctx.fillRect(0, 0, canvas.width, y);
+        ctx.fillRect(0, y + h, canvas.width, canvas.height - (y + h));
+        ctx.fillRect(0, y, x, h);
+        ctx.fillRect(x + w, y, canvas.width - (x + w), h);
+        ctx.strokeStyle = "#7c5cff";
+        ctx.lineWidth = Math.max(2, Math.round(canvas.width / 250));
+        ctx.strokeRect(x, y, w, h);
+        ctx.restore();
+      }
+    }
+
+    function getCanvasPoint(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left) * (canvas.width / rect.width),
+        y: (e.clientY - rect.top) * (canvas.height / rect.height),
+      };
+    }
+
+    canvas.addEventListener("pointerdown", e => {
+      if (!editorPanel) return;
+      canvas.setPointerCapture(e.pointerId);
+      const pt = getCanvasPoint(e);
+      isDrawing = true;
+      if (editorTool === "brush") {
+        const r = parseInt(document.getElementById("brushSize").value, 10) || 22;
+        maskCtx.fillStyle = "#ff2d55";
+        maskCtx.beginPath();
+        maskCtx.arc(pt.x, pt.y, r / 2, 0, Math.PI * 2);
+        maskCtx.fill();
+        redrawEditor();
+      } else {
+        cropStart = pt;
+        cropRect = { x: pt.x, y: pt.y, w: 0, h: 0 };
+      }
+    });
+
+    canvas.addEventListener("pointermove", e => {
+      if (!isDrawing || !editorPanel) return;
+      const pt = getCanvasPoint(e);
+      if (editorTool === "brush") {
+        const r = parseInt(document.getElementById("brushSize").value, 10) || 22;
+        maskCtx.fillStyle = "#ff2d55";
+        maskCtx.beginPath();
+        maskCtx.arc(pt.x, pt.y, r / 2, 0, Math.PI * 2);
+        maskCtx.fill();
+        redrawEditor();
+      } else if (cropStart) {
+        const x = Math.max(0, Math.min(cropStart.x, pt.x));
+        const y = Math.max(0, Math.min(cropStart.y, pt.y));
+        const x2 = Math.min(canvas.width, Math.max(cropStart.x, pt.x));
+        const y2 = Math.min(canvas.height, Math.max(cropStart.y, pt.y));
+        cropRect = { x, y, w: x2 - x, h: y2 - y };
+        redrawEditor();
+      }
+    });
+
+    canvas.addEventListener("pointerup", () => { isDrawing = false; });
+
+    async function runAutoInpaintCurrent() {
+      if (!editorPanel) return;
+      toast("กำลังรัน Auto-LaMa...");
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/panel/${encodeURIComponent(editorPanel.id)}/auto-inpaint`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ dilation: parseInt(document.getElementById("cfgDilation").value, 10) || 8 }),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "Auto-LaMa ไม่สำเร็จ");
+      const idx = pageData.panels.findIndex(p => p.id === editorPanel.id);
+      if (idx >= 0) pageData.panels[idx] = data.panel;
+      editorPanel = data.panel;
+      imgCacheBust = data.version || Date.now();
+      document.getElementById("btnAutoInpaintOne").style.display = "none";
+      document.getElementById("editorBadges").textContent =
+        `${editorPanel.width}×${editorPanel.height} px • bubble ${(editorPanel.bubble_ratio * 100).toFixed(1)}% • score ${Number(editorPanel.quality_score || 0).toFixed(1)} • ${editorPanel.inpaint_backend}`;
+      loadEditorImage();
+      renderReviewGrid();
+      toast("Auto-LaMa ลบบอลลูนเสร็จแล้ว!");
+    }
+
+    async function applyReinpaint() {
+      if (!editorPanel) return;
+      toast("กำลังลบด้วย Big-LaMa...");
+      const dataUrl = maskCanvas.toDataURL("image/png");
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/panel/${encodeURIComponent(editorPanel.id)}/reinpaint`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mask_data_url: dataUrl, use_current_clean: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "Re-Inpaint ไม่สำเร็จ");
+      imgCacheBust = data.version || Date.now();
+      editorShowBefore = false;
+      document.getElementById("toolViewBefore").textContent = "ดู Before";
+      loadEditorImage();
+      renderReviewGrid();
+      toast("ลบเพิ่มเสร็จแล้ว!");
+    }
+
+    async function applyCrop() {
+      if (!editorPanel || !cropRect || cropRect.w < 20 || cropRect.h < 20) {
+        return toast("กรุณาลากกรอบครอปบนภาพก่อน");
+      }
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/panel/${encodeURIComponent(editorPanel.id)}/crop`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          x1: cropRect.x / canvas.width,
+          y1: cropRect.y / canvas.height,
+          x2: (cropRect.x + cropRect.w) / canvas.width,
+          y2: (cropRect.y + cropRect.h) / canvas.height,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) return toast(data.detail || "ครอปไม่สำเร็จ");
+      const idx = pageData.panels.findIndex(p => p.id === editorPanel.id);
+      if (idx >= 0) pageData.panels[idx] = data.panel;
+      editorPanel = data.panel;
+      imgCacheBust = data.version || Date.now();
+      loadEditorImage();
+      renderReviewGrid();
+      toast("บันทึกการครอปแล้ว!");
+    }
+
+    async function saveEditorCaption() {
+      if (!editorPanel) return;
+      const caption = document.getElementById("editorCaption").value;
+      const res = await fetch(`/api/projects/${encodeURIComponent(currentProject)}/panel/${encodeURIComponent(editorPanel.id)}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ caption }),
+      });
+      if (!res.ok) return toast("บันทึก Caption ไม่สำเร็จ");
+      const data = await res.json();
+      const idx = pageData.panels.findIndex(p => p.id === editorPanel.id);
+      if (idx >= 0) pageData.panels[idx] = { ...pageData.panels[idx], ...data.panel };
+      pageData.stats = data.stats;
+      renderStats();
+      renderReviewGrid();
+      toast("บันทึก Caption แล้ว");
+    }
+
+    async function editorSetStatus(status) {
+      if (!editorPanel) return;
+      await setPanelStatus(editorPanel.id, status);
+      editorPanel.status = status;
+      toast(`ตั้งสถานะเป็น ${status}`);
+    }
+
+    document.addEventListener("keydown", e => {
+      const tag = (e.target.tagName || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") return;
+      if (e.key === "Escape" && editorPanel) { closeEditor(); return; }
+      const targetId = editorPanel ? editorPanel.id : focusedPanelId;
+      if (!targetId) return;
+      if (e.key.toLowerCase() === "a") {
+        setPanelStatus(targetId, "approved");
+        if (editorPanel) editorPanel.status = "approved";
+        toast(`Approved: ${targetId}`);
+      } else if (e.key.toLowerCase() === "d") {
+        setPanelStatus(targetId, "rejected");
+        if (editorPanel) editorPanel.status = "rejected";
+        toast(`Rejected: ${targetId}`);
+      }
+    });
+
+    loadProjects();
+  </script>
+</body>
+</html>

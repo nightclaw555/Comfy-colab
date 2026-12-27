@@ -142,147 +142,26 @@ DEFAULT_DIRECTOR_PERSONAS: List[Dict[str, Any]] = [
 
 DEFAULT_CINEMA_STYLES: List[Dict[str, Any]] = [
     {
-        "id": "wong_kar_wai",
-        "name": "🎞️ หว่องกาไว / ศิลปะอารมณ์ลึก",
-        "director_ref": "Wong Kar-wai • Christopher Doyle",
-        "description_th": "มุมมองแอบมองผ่านกรอบประตู ม่าน กระจกเงา และเงาสะท้อน เน้นซูมปลายนิ้ว ริมฝีปาก แววตา พื้นที่ว่าง (Negative Space) แสงโคมไฟอุ่นหรือนีออน และระยะชัดตื้นจัด",
-        "default_artistic_ratio": 0.45,
-        "preferred_inserts": [
-            "Macro Body Detail of fingers or fingertips brushing fabric/glass",
-            "Extreme Close-up (ECU) of parted lips or glistening eyes",
-            "Frame-within-Frame through doorway, curtain, or corridor",
-            "Reflection Shot in mirror, windowpane, or wet surface",
-            "Negative-space wide shot with character off-center",
-        ],
-        "shot_grammar_prompt": (
-            "Directing Style: Poetic Intimacy (Wong Kar-wai / Christopher Doyle).\n"
-            "- Use visual restraint and longing: communicate emotion through lingering Extreme Close-ups (ECU) on parted lips, glistening eyes, fingertips brushing fabric/glass, or subtle neck/shoulder tension rather than repetitive full-body wide shots.\n"
-            "- Actively compose Frame-within-Frame shots (peering past doorframes, parted curtains, stair railings, frosted glass) and Reflection Shots (mirrors, dark windowpanes, polished tabletops).\n"
-            "- Embrace asymmetric off-center framing with generous negative space, warm practical lamps, amber/jade/neon color spill, and razor-thin shallow depth of field."
-        ),
-        "is_builtin": True,
-    },
-    {
-        "id": "a24_arthouse",
-        "name": "🌿 อาร์ตเฮาส์ / ประสาทสัมผัส",
-        "director_ref": "A24 Sensory Cinema",
-        "description_th": "เงียบ ลึก ชวนตีความ เน้นช็อตแทรกประสาทสัมผัส (มือกำผ้าปู เท้าเปลือยบนพื้นเย็น หยดน้ำ ฝุ่นในลำแสง) และมุมกล้องแปลกตาแบบ Overhead / Low-floor",
-        "default_artistic_ratio": 0.45,
-        "preferred_inserts": [
-            "Macro Body Detail of clenched knuckles, trembling hands, or bare feet on floor",
-            "Symbolic Insert of tea steam, dust motes in window light, or wrinkled fabric",
-            "Top-Down Overhead geometric perspective",
-            "Low-Floor / Worm's-Eye angle along ground or furniture edge",
-            "Extreme Close-up (ECU) of eyelashes, breath, or subtle tremor",
-        ],
-        "shot_grammar_prompt": (
-            "Directing Style: Tactile Arthouse Sensory (A24).\n"
-            "- Prioritize sensory subtext over literal plot exposition: break up dialogue/action beats with intimate Macro Body Details (clenched fingers, knuckles, bare feet on cold floors, trembling wrists, collarbones) and quiet Symbolic Inserts (rising steam, window shadow patterns, creased bedsheets).\n"
-            "- Favor unconventional camera placements: Top-Down Overhead compositions, Low-Floor / Worm's-Eye angles, off-center stillness, and unpolished natural window light.\n"
-            "- Keep acting understated and raw with rich tactile surface textures."
-        ),
-        "is_builtin": True,
-    },
-    {
-        "id": "fincher_noir",
-        "name": "🕯️ นีโอนัวร์ / จิตวิทยากดดัน",
-        "director_ref": "David Fincher • Neo-Noir",
-        "description_th": "คอนทราสต์แสงเงาจัด (Chiaroscuro) มุมมองแอบสังเกตผ่านช่องประตู/ราวบันได สลับ ECU รูม่านตา นิ้วเคาะโต๊ะ และวัตถุเบาะแสสำคัญ",
-        "default_artistic_ratio": 0.35,
-        "preferred_inserts": [
-            "Extreme Close-up (ECU) of watchful eyes or tense jaw",
-            "Macro Body Detail of fingers tapping, gripping an object, or resting on wrist",
-            "Symbolic Insert of clue object under directional shadow",
-            "Frame-within-Frame voyeuristic view through doorway crack or stair balusters",
-            "Silhouette / Shadow cast across wall or floor",
-        ],
-        "shot_grammar_prompt": (
-            "Directing Style: Neo-Noir Psychological Tension (David Fincher).\n"
-            "- Alternate razor-sharp clinical wide/medium compositions with tense voyeuristic Frame-within-Frame angles and stark Silhouette / Shadow cuts.\n"
-            "- Use surgical Extreme Close-ups (ECU) on watchful pupils, tight jaws, tapping fingers, gripping knuckles, and crucial story props bathed in directional chiaroscuro lighting.\n"
-            "- Maintain cool amber/emerald/slate shadow contrast and deliberate, suspenseful visual precision."
-        ),
-        "is_builtin": True,
-    },
-    {
-        "id": "korean_prestige",
-        "name": "🎬 หนังโรงเกาหลี / จังหวะคมจัด",
-        "director_ref": "Park Chan-wook • Bong Joon-ho",
-        "description_th": "ตัดสลับเฉียบคมระหว่างช็อต Wide จัดวางสมมาตร กับ ECU อวัยวะ/การสัมผัส/สิ่งของแบบคาดไม่ถึง พร้อมมุม Top-down, Worm's-eye และเงาสะท้อน",
-        "default_artistic_ratio": 0.40,
-        "preferred_inserts": [
-            "Macro Body Detail of hands, fingers, or limbs in sudden dramatic focus",
-            "Extreme Close-up (ECU) of eyes or lips revealing hidden intent",
-            "Top-Down Overhead symmetrical staging",
-            "Reflection Shot or Dutch-angle tension beat",
-            "Symbolic Insert connecting two story beats",
-        ],
-        "shot_grammar_prompt": (
-            "Directing Style: Korean Prestige Cinema (Park Chan-wook / Bong Joon-ho).\n"
-            "- Create electric visual rhythm by juxtaposing meticulously blocked Wide/Symmetrical shots with sudden, tactile Macro Body Details (hands reaching, fingers sliding across surfaces, limbs, heels/ankles) and razor-sharp ECUs on eyes or lips.\n"
-            "- Use bold, unexpected perspectives: Top-Down Overhead reveals, Low-Floor / Worm's-Eye dominance angles, Dutch tilts for psychological shift, and reflective surfaces.\n"
-            "- Every cut must feel intentional, rhythmic, and visually striking."
-        ),
-        "is_builtin": True,
-    },
-    {
-        "id": "tactile_sensual",
-        "name": "🔥 ศิลปะอีโรติก / สัมผัสใกล้ชิด",
-        "director_ref": "Sensual Arthouse • Tactile Intimacy",
-        "description_th": "ถ่ายทอดความใกล้ชิดแบบหนังอาร์ต สลับซูมซอกคอ ไหล่ ปลายนิ้วไล้ผิว ผ้าที่ค่อยๆ ร่น ริมฝีปาก เงาพาดผ่านเรือนร่าง และมุมมองผ่านม่าน/Overhead",
-        "default_artistic_ratio": 0.45,
-        "preferred_inserts": [
-            "Macro Body Detail of fingers tracing skin, gripping sheets, or waist/collarbone",
-            "Extreme Close-up (ECU) of parted lips, flushed cheek, or closed eyelids",
-            "Silhouette / Shadow across bare shoulders or bedsheets",
-            "Top-Down Overhead or side-profile macro skin texture",
-            "Frame-within-Frame through sheer curtain or warm bedside lamp glow",
-        ],
-        "shot_grammar_prompt": (
-            "Directing Style: Tactile Sensual Art-Film.\n"
-            "- Express intimacy and desire cinematically rather than shooting every beat as a static medium two-shot: interleave Macro Body Details (fingertips tracing skin or collarbone, hands clutching fabric/bedsheets, curve of shoulder, waist, or legs under warm rim light) with Extreme Close-ups (ECU) on parted lips, breath, and half-closed eyes.\n"
-            "- Use Silhouette / Shadow play, soft sheer-curtain framing, and warm amber/candlelight rim lighting with shallow macro depth of field.\n"
-            "- Strictly respect the exact clothing, partial-undressing, or nudity state written in the novel excerpt."
-        ),
-        "is_builtin": True,
-    },
-    {
-        "id": "anime_cinema",
-        "name": "🎌 อนิเมะภาพยนตร์",
-        "director_ref": "Makoto Shinkai • Satoshi Kon",
-        "description_th": "ช็อตแทรกบรรยากาศเชิงสัญลักษณ์ (แสงกระทบแก้ว ฝีเท้าบนพื้น ผมปลิว ดวงตาสะท้อนแสง) มุมกล้อง Perspective ลึก และจังหวะ Match-cut สละสลวย",
-        "default_artistic_ratio": 0.40,
-        "preferred_inserts": [
-            "Extreme Close-up (ECU) of luminous eyes reflecting light or scenery",
-            "Macro Body Detail of fingertips reaching, footsteps, or hair catching breeze",
-            "Symbolic Insert of sunlight through glass, rain ripples, or sky/window light",
-            "Low-Floor / Worm's-Eye foreshortened perspective",
-            "Silhouette / Shadow against glowing sky or corridor light",
-        ],
-        "shot_grammar_prompt": (
-            "Directing Style: Anime Feature Cinema (Makoto Shinkai / Satoshi Kon).\n"
-            "- Pair expressive character framing with lyrical Symbolic Inserts (sunbeams refracting through glass/water, raindrops, fluttering curtains, footsteps on floor) and luminous Extreme Close-ups (ECU) on eyes catching ambient light.\n"
-            "- Use Macro Body Details (outstretched fingertips, hands holding a keepsake, wind-blown hair strands) and dynamic foreshortened Low-angle / Top-Down perspectives.\n"
-            "- Build poetic visual continuity across cuts."
-        ),
-        "is_builtin": True,
-    },
-    {
         "id": "classic_balanced",
-        "name": "🎥 มาตรฐานหนังโรงสมดุล",
-        "director_ref": "Classic Cinema Balanced",
-        "description_th": "เดินเรื่องชัดเจนตามลำดับภาพยนตร์ (Wide → Medium → OTS → Close-up) สอดแทรกช็อตซูมมือ ดวงตา ริมฝีปาก และวัตถุสำคัญในจังหวะพอเหมาะ",
-        "default_artistic_ratio": 0.25,
-        "preferred_inserts": [
-            "Macro Body Detail of hands or key physical gesture",
-            "Extreme Close-up (ECU) of eyes or lips at emotional peak",
-            "Symbolic Insert of important story object",
-            "Over-the-Shoulder (OTS) conversational rhythm",
-        ],
+        "name": "🎥 กำกับภาพยนตร์ตามอารมณ์เรื่อง",
+        "director_ref": "Emotion-Driven Cinema Direction",
+        "description_th": (
+            "เลือกขนาดภาพและมุมกล้องตามอารมณ์และอำนาจของตัวละครในนิยายจริง ไม่สุ่มมุม — "
+            "มุมกว้างเมื่อเปิดฉาก/โดดเดี่ยว, มุมกลาง-ข้ามไหล่เมื่อสนทนา, ซูมใกล้/ECU เฉพาะจุดพีคทางอารมณ์, "
+            "มุมกด (เพดาน) เมื่ออ่อนแอ/ถูกกดดัน, มุมเสย (งัดขึ้น) เมื่อมีอำนาจ/น่าเกรงขาม"
+        ),
+        "default_artistic_ratio": 0.0,
+        "preferred_inserts": [],
         "shot_grammar_prompt": (
-            "Directing Style: Classic Balanced Cinema.\n"
-            "- Maintain crystal-clear spatial storytelling (Wide Establishing -> Medium -> OTS -> Close-up) while breaking monotony with purposeful Macro Body Details (hands, fingers, posture details), Extreme Close-ups (eyes, lips) at emotional turns, and Symbolic Inserts of key objects mentioned in the text.\n"
-            "- Vary camera height and lens distance naturally between consecutive cuts."
+            "Directing Style: Emotion-Driven Cinema Direction (Every camera distance and angle MUST be motivated by the novel's emotional beat and character power dynamics — NEVER randomize angles).\n"
+            "- WIDE / EXTREME WIDE (มุมกว้าง / เปิดฉาก): Use ONLY when establishing a new location, revealing architectural/landscape grandeur, framing 4+ characters together, or visually emphasizing loneliness, emotional distance, or a small vulnerable figure dwarfed by their surroundings.\n"
+            "- MEDIUM / TWO-SHOT / OVER-THE-SHOULDER (มุมกลาง / ข้ามไหล่): Use for natural physical actions, grounded movement, and back-and-forth dialogue where spatial relationship and eye-line between characters carry the scene.\n"
+            "- CLOSE-UP / EXTREME CLOSE-UP (ECU) / MACRO DETAIL (ซูมใกล้ / เจาะตา-ปาก-มือ): Use ONLY at genuine emotional peaks, quiet realizations, hidden tension, shock, heartbreak, intimacy, or a decisive micro-gesture/key prop explicitly described in the novel (e.g., trembling fingers, welling tears, clenched fist, whispered line). NEVER zoom in randomly during neutral exposition.\n"
+            "- HIGH-ANGLE / TOP-DOWN OVERHEAD (มุมกด / มุมเพดานมองลง): Use ONLY when a character is vulnerable, powerless, trapped, overwhelmed, defeated, judged, lying exhausted/helpless on a bed or floor, or when an overhead view meaningfully reveals spatial isolation or geometry.\n"
+            "- LOW-ANGLE / WORM'S-EYE (มุมเสย / งัดขึ้น): Use ONLY when a character asserts dominance, authority, intimidation, menace, heroic resolve, or emotional triumph — looking UP at them to make them feel imposing or towering.\n"
+            "- EYE-LEVEL (ระดับสายตา): Default empathetic perspective when characters are on equal footing.\n"
+            "- DUTCH ANGLE (กล้องเอียง): Use sparingly ONLY for sudden psychological disorientation, vertigo, panic, or betrayal.\n"
+            "- EMOTIONAL ARC & PACING: Match shot progression to the scene's emotional curve (e.g., Wide to orient -> Medium/OTS as tension builds -> Close-up/ECU at the emotional peak -> Wide or High-Angle for quiet aftermath). Never insert gimmicky angles that contradict the mood."
         ),
         "is_builtin": True,
     },
@@ -480,7 +359,7 @@ def resolve_director_persona(proj: Dict[str, Any], args: argparse.Namespace) -> 
 
 
 def load_cinema_styles() -> List[Dict[str, Any]]:
-    """Load saved Cinematography Styles from disk, seeding missing built-ins."""
+    """Load the single Emotion-Driven Cinematography Style from disk, ignoring removed legacy presets."""
     raw = read_json(NOVEL_CINEMA_STYLES_PATH)
     saved_list: List[Dict[str, Any]] = []
     if isinstance(raw, dict) and isinstance(raw.get("styles"), list):
@@ -488,43 +367,17 @@ def load_cinema_styles() -> List[Dict[str, Any]]:
     elif isinstance(raw, list):
         saved_list = [s for s in raw if isinstance(s, dict) and s.get("id")]
 
-    if not saved_list:
-        return [dict(s) for s in DEFAULT_CINEMA_STYLES]
-
-    by_id = {str(s["id"]): s for s in saved_list}
-    merged = list(saved_list)
-    for bs in DEFAULT_CINEMA_STYLES:
-        if bs["id"] not in by_id:
-            merged.append(dict(bs))
-    return merged
+    for s in saved_list:
+        if str(s.get("id")) == DEFAULT_CINEMA_STYLE_ID:
+            return [dict(s)]
+    return [dict(DEFAULT_CINEMA_STYLES[0])]
 
 
 def resolve_cinema_style(proj: Dict[str, Any], args: argparse.Namespace) -> Tuple[Dict[str, Any], float]:
-    """Resolve the active Cinematography Style & clamped artistic shot ratio (0.0-0.70)."""
+    """Always resolve to the single Emotion-Driven Cinema Direction style with artistic quota disabled."""
     styles = load_cinema_styles()
-    by_id = {str(s["id"]): s for s in styles}
-    wanted_id = (
-        getattr(args, "cinema_style_id", None)
-        or proj.get("cinema_style_id")
-        or DEFAULT_CINEMA_STYLE_ID
-    )
-    style = dict(
-        by_id.get(str(wanted_id))
-        or by_id.get(DEFAULT_CINEMA_STYLE_ID)
-        or DEFAULT_CINEMA_STYLES[-1]
-    )
-
-    raw_ratio = getattr(args, "artistic_shot_ratio", None)
-    if raw_ratio is None:
-        raw_ratio = proj.get("artistic_shot_ratio")
-    if raw_ratio is None:
-        raw_ratio = style.get("default_artistic_ratio", 0.25)
-    try:
-        eff_ratio = max(0.0, min(0.70, float(raw_ratio)))
-    except Exception:
-        eff_ratio = 0.25
-
-    return style, eff_ratio
+    style = dict(styles[0] if styles else DEFAULT_CINEMA_STYLES[0])
+    return style, 0.0
 
 
 def load_or_init_project(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]:
@@ -811,7 +664,8 @@ def stage_parse(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]:
         dest_src = source_dir / f"original{src_path.suffix.lower()}"
         if src_path != dest_src.resolve():
             shutil.copy2(src_path, dest_src)
-        proj["source_filename"] = src_path.name
+        if src_path.stem != "original" or not proj.get("source_filename"):
+            proj["source_filename"] = src_path.name
     else:
         candidates = sorted(source_dir.glob("original.*"))
         if not candidates:
@@ -2618,7 +2472,10 @@ def audit_storyboard_rhythm(
                     "'Over-the-Shoulder', or a 'Two-Shot' focusing on 1-2 focal speakers."
                 )
             else:
-                contrast_hint = "use a contrasting angle, Macro Body Detail, ECU, or Frame-within-Frame."
+                contrast_hint = (
+                    "shift scale or camera angle naturally to follow the beat's emotional progression and power dynamic "
+                    "(e.g. Wide -> Medium/OTS -> Close-up on reaction, or Eye-level -> High-angle/Low-angle only if emotion justifies it)."
+                )
             rhythm_issues.setdefault(idx_s, []).append(
                 (
                     "monotonous_consecutive_shot_type",
@@ -2626,37 +2483,6 @@ def audit_storyboard_rhythm(
                 )
             )
         prev_key = cur_key
-
-    n_total = len(shots_list)
-    if n_total >= 3 and artistic_ratio > 0:
-        min_artistic = max(1, round(n_total * artistic_ratio))
-        artistic_flags = [_is_artistic_shot(s) for s in shots_list]
-        cur_artistic = sum(1 for f in artistic_flags if f)
-        if cur_artistic < min_artistic:
-            needed = min(2, min_artistic - cur_artistic)
-            inserts_list = [str(x) for x in (cinema_style.get("preferred_inserts") or []) if x]
-            insert_hint = "; ".join(inserts_list[:3]) or (
-                "Macro Body Detail (fingers/hands/limbs/feet), Extreme Close-up (eyes/lips), Frame-within-Frame, or Symbolic Insert"
-            )
-            eligible = lambda i: (
-                not artistic_flags[i]
-                and not _is_group_shot(shots_list[i])
-                and not _is_grand_loc_shot(shots_list[i])
-            )
-            candidates = [i for i in range(1, n_total) if eligible(i)]
-            if not candidates:
-                candidates = [i for i in range(n_total) if eligible(i)]
-            for cand_idx in candidates[:needed]:
-                shot_num = cand_idx + 1
-                rhythm_issues.setdefault(shot_num, []).append(
-                    (
-                        "artistic_variety_needed",
-                        f"Transform this beat into an artistic/sensory shot matching '{cinema_style.get('name', 'Cinema')}' "
-                        f"(pick one grounded in the existing beat: {insert_hint}) with explicit framing_focus "
-                        "('body_detail' for fingers/hands/limbs/feet with face cropped out, 'face_ecu' for eyes/lips, "
-                        "'object_atmosphere' with character_ids=[] for symbolic props/light, or Frame-within-Frame / Reflection / Top-Down).",
-                    )
-                )
 
     return rhythm_issues
 
@@ -2683,18 +2509,55 @@ def _strip_held_prop_garments(text: str) -> str:
     return _HELD_PROP_CLAUSE_RE.sub(" ", text)
 
 
+_TRANSITIVE_UNDRESS_TAIL_RE = re.compile(
+    r"\b(?:unbuttoning|unbuttons?|unfastening|unfastens?|unzipping|unzips?|"
+    r"tearing|tears?|ripping|rips?|shredding|shreds?|"
+    r"pulling|pulls?|lifting|lifts?|hiking|hikes?|pushing|pushes?|"
+    r"removing|removes?|stripping|strips?|peeling|peels?|sliding|slides?)\b[^.,;]{0,70}$",
+    re.IGNORECASE,
+)
+
+
 def _extract_char_prompt_clause(kp: str, cid: str) -> str:
-    """Extract the keyframe_prompt_en slice belonging to [cid] up to the next [char_id] tag."""
+    """Extract ALL keyframe_prompt_en slices belonging to [cid], handling repeated mentions and possessives."""
     if not kp or not cid:
         return ""
-    m = re.search(rf"\[{re.escape(cid)}\]", kp, re.IGNORECASE)
-    if not m:
-        return ""
-    rest = kp[m.end() : m.end() + 360]
-    nxt = re.search(r"\[char_[a-z0-9_]+\]", rest, re.IGNORECASE)
-    if nxt:
-        rest = rest[: nxt.start()]
-    return rest
+    tag_re = re.compile(rf"\[{re.escape(cid)}\]", re.IGNORECASE)
+    other_tag_re = re.compile(r"\[(char_[a-z0-9_]+)\]", re.IGNORECASE)
+    parts: List[str] = []
+    cid_low = cid.lower()
+
+    for m in tag_re.finditer(kp):
+        start_idx = m.start()
+        end_idx = m.end()
+        after_start = kp[end_idx : end_idx + 420]
+
+        # Possessive lookbehind (e.g. "quickly unbuttoning the top of [char_a]'s crimson silk dress")
+        prefix = ""
+        if re.match(r"^(?:'s|’s)\b", after_start, re.IGNORECASE):
+            look_window = kp[max(0, start_idx - 90) : start_idx]
+            cut = max(look_window.rfind("."), look_window.rfind(";"), look_window.rfind("\n"))
+            prefix = look_window[cut + 1 :] if cut >= 0 else look_window
+            last_bracket = prefix.rfind("]")
+            if last_bracket >= 0:
+                prefix = prefix[last_bracket + 1 :]
+
+        slice_txt = after_start
+        hit_diff_char = False
+        for om in other_tag_re.finditer(after_start):
+            slice_txt = after_start[: om.start()]
+            if om.group(1).lower() != cid_low:
+                hit_diff_char = True
+            break
+
+        if hit_diff_char and slice_txt:
+            slice_txt = _TRANSITIVE_UNDRESS_TAIL_RE.sub(" ", slice_txt)
+
+        combined = f"{prefix} {slice_txt}".strip()
+        if combined and combined not in (".", ","):
+            parts.append(combined)
+
+    return re.sub(r"\s+", " ", " ".join(parts)).strip()
 
 
 def _extract_garment_tokens(text: str) -> set[str]:
@@ -3288,26 +3151,11 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
         for seg_idx, (seg_text, seg_shot_count) in enumerate(segments, start=1):
             persona_directive = str(director_persona.get("system_persona") or "").strip()
             cinema_grammar = str(cinema_style.get("shot_grammar_prompt") or "").strip()
-            cinema_inserts = ", ".join(str(x) for x in (cinema_style.get("preferred_inserts") or [])[:5] if x)
-            target_artistic = (
-                max(1, round(seg_shot_count * artistic_ratio))
-                if (artistic_ratio > 0 and seg_shot_count >= 2)
-                else 0
-            )
             cinema_block = (
                 "=== CINEMATOGRAPHY & FILM DIRECTING STYLE ===\n"
-                f"Style: {cinema_style.get('name', 'Classic Cinema')} ({cinema_style.get('director_ref', '')})\n"
+                f"Style: {cinema_style.get('name', 'Emotion-Driven Cinema Direction')} ({cinema_style.get('director_ref', '')})\n"
                 f"{cinema_grammar}\n"
-                + (f"Preferred Artistic Framings: {cinema_inserts}\n" if cinema_inserts else "")
-                + (
-                    f"ARTISTIC SHOT QUOTA: In this {seg_shot_count}-shot batch, make at least {target_artistic} shot(s) "
-                    "non-standard artistic/sensory shots (`body_detail` zooming on fingers/hands/arms/legs/feet/collarbone, "
-                    "`face_ecu` zooming on eyes/lips, `object_atmosphere` symbolic inserts, or Frame-within-Frame / Reflection / Top-Down / Low-Floor / Silhouette) "
-                    "while staying 100% faithful to the novel excerpt.\n"
-                    if target_artistic > 0
-                    else ""
-                )
-                + "==============================================\n\n"
+                "==============================================\n\n"
             )
             sys_prompt = (
                 "=== DIRECTOR PERSONA & STORY FAITHFULNESS DIRECTIVE ===\n"
@@ -3358,14 +3206,21 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 "     (a) Between-the-Legs / Front-Facing (Missionary, Reclining, Seated, Table-Edge): The man's hips and waist are positioned deeply BETWEEN her parted thighs with his pelvis pressed FLUSH directly against her groin/vulva (ZERO air gap between hips), her legs wrapped around his waist or open along his flanks.\n"
                 "     (b) From-Behind / Rear-Entry (Doggy-Style, Bent Over Bed/Table/Sofa, Standing From Behind, Spooning): The man's waist, lower abdomen, and pelvis are pressed FLUSH and tightly sealed directly against her buttocks and rear groin (ZERO floating gap between his waist and her hips/buttocks), his hands firmly gripping her hips/waist pulling her tightly against him, both bodies aligned along the same 3D axis.\n"
                 "     (c) Riding / On-Top (Cowgirl / Reverse Cowgirl): Her pelvis and hips sit FLUSH down directly onto his pelvis/groin with zero air gap, thighs straddling his waist tightly.\n"
-                "9. PROFESSIONAL CINEMA RHYTHM & CONTEXT-DRIVEN FRAMING (NO RANDOM ANGLES — NO BORING REPETITION):\n"
-                "   - Choose camera distance & angle strictly from **who is speaking, how many people are in frame, and the scale of the setting** — never randomly pick Close-up for a crowd or grand vista.\n"
-                "   - NEVER repeat the exact same `shot_type` in two consecutive shots! Vary scale, camera height, and perspective purposefully.\n"
-                "   - DO NOT reduce every shot to literal 'who does what where' medium/wide coverage. Express emotion and tension cinematically by interleaving:\n"
-                "     (a) `framing_focus: \"body_detail\"` (`Macro Body Detail`): tight macro crop on trembling fingers, intertwined hands, wrists, bare feet on the floor, collarbone, neck, or limbs — explicitly state that the face and head are cropped out of frame (still tag `[char_id]` once for skin/sleeve consistency).\n"
+                "9. PROFESSIONAL CINEMA RHYTHM & EMOTION-MOTIVATED FRAMING (NO RANDOM ANGLES — EVERY CAMERA CHOICE MUST MATCH THE STORY EMOTION):\n"
+                "   - First read the beat's **emotion, dramatic tension, and character power dynamic** in the novel excerpt before choosing `shot_type` and `camera_angle`:\n"
+                "     * `Wide` / `Extreme Wide`: new location, 4+ people, architectural/landscape scale, or loneliness/distance/smallness against the environment.\n"
+                "     * `Medium` / `Two-Shot` / `Over-the-Shoulder`: natural action and back-and-forth dialogue with clear eye-line.\n"
+                "     * `Close-up` / `Extreme Close-up (ECU)` / `Macro Body Detail`: ONLY for genuine emotional peaks, quiet realizations, shock, heartbreak, intimacy, or a decisive physical detail explicitly described in the text (never zoom in randomly on neutral exposition).\n"
+                "     * `High-angle` / `Top-down overhead`: ONLY when a character is vulnerable, defeated, trapped, powerless, exhausted/lying helpless, or when overhead perspective meaningfully reveals isolation/geometry.\n"
+                "     * `Low-angle` / `Worm's-eye`: ONLY when a character asserts dominance, threat, authority, intimidation, awe, or triumph.\n"
+                "     * `Eye-level`: default empathetic perspective for neutral or equal footing.\n"
+                "     * `Dutch angle`: sparingly ONLY for sudden panic, betrayal, vertigo, or psychological disorientation.\n"
+                "   - Never repeat the exact same `shot_type` back-to-back without reason, and never pick random gimmicky angles that contradict the scene's emotion.\n"
+                "   - When the emotion genuinely calls for a tight detail or atmospheric cut, format `framing_focus` properly:\n"
+                "     (a) `framing_focus: \"body_detail\"` (`Macro Body Detail`): tight macro crop on hands/fingers/wrists/bare feet/collarbone/limbs — explicitly state that the face and head are cropped out of frame (still tag `[char_id]` once for skin/sleeve consistency).\n"
                 "     (b) `framing_focus: \"face_ecu\"` (`Extreme Close-up (ECU)`): razor-thin shallow-DOF crop on glistening eyes, eyelashes, parted lips, or cheek tear.\n"
                 "     (c) `framing_focus: \"object_atmosphere\"` (`Symbolic Insert`, `character_ids: []`): meaningful prop, light beam, shadow, rain, tea steam, or creased fabric already present in the novel excerpt.\n"
-                "     (d) Unconventional full-scene angles (`Frame-within-Frame` through doorway/curtain, `Reflection Shot` in mirror/window, `Silhouette / Shadow`, `Top-Down Overhead`, `Low-Floor / Worm's-Eye`, `POV Subjective`) while strictly obeying 3D Line-of-Sight Physics above.\n\n"
+                "     (d) `framing_focus: \"full_scene\"`: standard or atmospheric wide/medium/OTS/close-up compositions while strictly obeying 3D Line-of-Sight Physics above.\n\n"
                 "Return ONLY valid JSON matching (output \"shots\" FIRST, then \"scene_outfits\"):\n"
                 "{\n"
                 '  "shots": [\n'
@@ -3619,10 +3474,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     "explicitly 'eyes completely closed' when sleeping in `full_scene`/`face_ecu`).\n"
                     "4. For `tight_shot_too_many_chars`: either widen `shot_type` to `Wide Shot`/`Medium Wide` (1-2 focal characters forward, others naturally turned away/side/background) OR trim `character_ids` strictly to the 1-2 focal characters inside the tight frame. For `grand_location_needs_wide`: widen `shot_type` to `Extreme Wide` or `Wide Establishing` with `framing_focus: \"full_scene\"`.\n"
                     "5. For `unexpected_outfit_flip` or `wardrobe_prompt_mismatch`: restore the exact `wardrobe[char_id]` outfit ID and rewrite that character's clothing description in `keyframe_prompt_en` to match it strictly.\n"
-                    "6. For `monotonous_consecutive_shot_type` or `artistic_variety_needed`: transform the shot into an expressive cinematic framing "
-                    "grounded strictly in its existing beat — e.g. `framing_focus: \"body_detail\"` (Macro Body Detail of fingers/hands/limbs/feet with face cropped out), "
-                    "`framing_focus: \"face_ecu\"` (ECU eyes/lips), `framing_focus: \"object_atmosphere\"` (Symbolic Insert, `character_ids: []`), "
-                    "or `Frame-within-Frame` / `Reflection Shot` / `Top-Down Overhead` / `Low-Floor / Worm's-Eye`.\n"
+                    "6. For `monotonous_consecutive_shot_type`: vary the shot scale or angle naturally to match the beat's emotion, speaker focus, and character power dynamic (without inventing unmotivated gimmicky angles).\n"
                     "7. End `keyframe_prompt_en` cleanly with a complete sentence and period; ZERO Thai text in English fields.\n"
                     'Return ONLY valid JSON: {"fixes": [{"shot_index": 2, "shot": { ...complete repaired shot object... }}]}'
                 )
@@ -4536,6 +4388,8 @@ def build_qwen21_image_workflow(
     cache_device: str = "auto",
     low_vram: bool = False,
     steps: int = 8,
+    style_lora_name: str = "",
+    style_lora_strength: float = 0.8,
 ) -> Dict[str, Any]:
     safe_w = max(512, min(2048, (width // 32) * 32))
     safe_h = max(512, min(2048, (height // 32) * 32))
@@ -4593,7 +4447,7 @@ def build_qwen21_image_workflow(
         },
         "12": {
             "class_type": "QwenImage21Cache",
-            "inputs": {"model": ["11" if use_turbo_lora else "10", 0], "device": cache_device, "dtype": "default"},
+            "inputs": {"model": ["10", 0], "device": cache_device, "dtype": "default"},
         },
         "13": {
             "class_type": "ModelSamplingFlux",
@@ -4624,15 +4478,31 @@ def build_qwen21_image_workflow(
         "16": {"class_type": "SaveImage", "inputs": {"filename_prefix": prefix, "images": ["15", 0]}},
     }
 
+    model_src = ["10", 0]
     if use_turbo_lora:
         graph["11"] = {
             "class_type": "LoraLoaderModelOnly",
             "inputs": {
-                "model": ["10", 0],
+                "model": model_src,
                 "lora_name": "chatrlabs-omni-turbo-8step-fp32.safetensors",
                 "strength_model": 1.0,
             },
         }
+        model_src = ["11", 0]
+
+    clean_style_lora = (style_lora_name or "").strip()
+    if clean_style_lora:
+        graph["11_style"] = {
+            "class_type": "LoraLoaderModelOnly",
+            "inputs": {
+                "model": model_src,
+                "lora_name": clean_style_lora,
+                "strength_model": float(style_lora_strength),
+            },
+        }
+        model_src = ["11_style", 0]
+
+    graph["12"]["inputs"]["model"] = model_src
 
     if has_refs:
         graph["5"]["inputs"]["vae"] = ["4", 0]
@@ -5888,14 +5758,50 @@ def _inject_inline_ref_tags(
     return text, bound_cids
 
 
-_UNDRESS_OR_SPECIAL_WEAR_RE = re.compile(
-    r"\b(?:naked|nude|unclothed|undressed|topless|bottomless|no\s+clothes|without\s+clothes|"
-    r"lingerie|bikini|swimsuit|swim\s+trunks|pajamas|pyjamas|nightgown|bathrobe|towel|"
-    r"pulled\s+down|lifted\s+up|skirt\s+lifted|shirt\s+lifted|unbuttoned|unfastened|unzipped|"
-    r"bare\s+(?:chest|breasts?|torso|buttocks?|hips?|thighs?|body|skin)|"
-    r"(?:her|his)\s+(?:bra|panties|underwear|boxers|briefs))\b",
+_UNDRESS_OR_TORN_RE = re.compile(
+    r"\b(?:naked|nude|naded|unclothed|undressed|topless|bottomless|shirtless|pantless|stripped|"
+    r"half[- ]?naked|half[- ]?dressed|no\s+clothes(?:\s+on)?|without\s+(?:any\s+)?clothes|"
+    r"torn|ripped|shredded|tattered|unbuttoned|unbuttoning|unfastened|unfastening|unzipped|unzipping|"
+    r"parted\s+open|pulled\s+(?:down|up|aside|open|off)|lifted\s+up|hiked\s+up|pushed\s+(?:down|up|aside|open)|"
+    r"slipped\s+off|hanging\s+off|falling\s+off|skirt\s+lifted|shirt\s+lifted|"
+    r"(?:dress|shirt|blouse|top|robe|skirt|pants|trousers|jeans|clothes|clothing)\s+(?:is\s+|are\s+)?(?:torn|ripped|shredded|unbuttoned|opened|open|parted|lifted|hiked|pulled\s+(?:down|up|open|aside)|pushed\s+(?:down|up|aside)|lowered|disheveled|askew|bunched\s+up)|"
+    r"bare\s+(?:chest|breasts?|nipples?|torso|buttocks?|hips?|thighs?|body|skin|groin|vulva|penis)|"
+    r"(?:reveal(?:s|ed|ing)?|expos(?:e|es|ed|ing))\s+(?:her|his|their)?[^.,;]{0,45}\b(?:breasts?|nipples?|chest|buttocks?|groin|vulva|penis|underwear|panties|bra)\b|"
+    r"(?:her|his|their)\s+(?:bra|panties|underwear|boxers|briefs))\b",
     re.IGNORECASE,
 )
+
+_SPECIAL_WEAR_RE = re.compile(
+    r"\b(?:lingerie|bikini|swimsuit|swim\s+trunks|pajamas|pyjamas|nightgown|bathrobe|towel)\b",
+    re.IGNORECASE,
+)
+
+_UNDRESS_OR_SPECIAL_WEAR_RE = re.compile(
+    rf"(?:{_UNDRESS_OR_TORN_RE.pattern})|(?:{_SPECIAL_WEAR_RE.pattern})",
+    re.IGNORECASE,
+)
+
+
+def _is_char_undressed_or_disrupted(
+    raw_prompt: str,
+    cid: str,
+    shot: Optional[Dict[str, Any]] = None,
+) -> bool:
+    """Return True when the character is nude, partially undressed, or wearing torn/opened clothes.
+
+    In all such cases, NEVER lock an intact full-body outfit ref (`bible/outfits/*.png` or `bible/refs/{cid}.png`)
+    or instruct the image model to preserve the reference outfit.
+    """
+    if shot and isinstance(shot.get("wardrobe"), dict) and cid in shot["wardrobe"]:
+        _base_id, wear_state = parse_wardrobe_entry(str(shot["wardrobe"].get(cid) or ""))
+        if wear_state in ("nude", "partial"):
+            return True
+
+    clause = _extract_char_prompt_clause(raw_prompt, cid)
+    inspect_text = clause if clause else raw_prompt
+    if inspect_text and _UNDRESS_OR_TORN_RE.search(inspect_text):
+        return True
+    return False
 
 
 def _is_shot_using_default_outfit(
@@ -5907,8 +5813,11 @@ def _is_shot_using_default_outfit(
     """Return True when the character should visually lock their default_outfit_en from the full-body ref.
 
     Returns False (switching to the tight head-only crop) when the shot involves nudity, partial undressing,
-    or an explicit outfit change that does not overlap with default_outfit_en.
+    torn/opened clothes, or an explicit outfit change that does not overlap with default_outfit_en.
     """
+    if _is_char_undressed_or_disrupted(raw_prompt, cid, shot=shot):
+        return False
+
     if shot and isinstance(shot.get("wardrobe"), dict) and cid in shot["wardrobe"]:
         base_id, wear_state = parse_wardrobe_entry(str(shot["wardrobe"].get(cid) or ""))
         if wear_state != "full":
@@ -5945,14 +5854,15 @@ def resolve_character_ref_for_shot(
     face_occluded: bool = False,
     use_outfit_ref: bool = True,
     shot: Optional[Dict[str, Any]] = None,
+    raw_prompt: str = "",
 ) -> Optional[Path]:
     """Resolve a clean SINGLE-PERSON character reference for storyboard panel rendering.
 
     Priority:
-    1. Scene-specific outfit ref (`bible/outfits/{outfit_id}.png`) when shot['wardrobe'][cid] specifies a full outfit
-       and framing_focus == 'full_scene' (locks exact face + exact scene outfit!).
+    1. Scene-specific outfit ref (`bible/outfits/{outfit_id}.png`) when shot['wardrobe'][cid] specifies a full outfit,
+       framing_focus == 'full_scene', AND the shot prompt does NOT describe nudity or torn/opened/partial undressing.
     2. Dedicated bare-shoulders head/bust ref (`{cid}__head_bust.png` -> fallback `{cid}__single_head.png`)
-       for `face_ecu` OR undressed/outfit-change shots without a dedicated outfit ref (max face detail, zero outfit bleed!).
+       for `face_ecu` OR undressed/torn/outfit-change shots without a dedicated outfit ref (max face detail, zero outfit bleed!).
     3. Default full-body outfit portrait (`{cid}.png`) for default-outfit clothed shots.
     """
     cid = str(char_obj.get("id") or "").strip()
@@ -5964,10 +5874,14 @@ def resolve_character_ref_for_shot(
     master_rel = char_obj.get("ref_image_rel") or f"bible/refs/{cid}.png"
     master_path = project_dir / master_rel
 
-    # 1. Check scene-specific outfit ref first (when fully clothed in full_scene)
+    effective_prompt = str(raw_prompt or (shot.get("keyframe_prompt_en") if isinstance(shot, dict) else "") or "")
+    is_undressed_or_disrupted = bool(cid) and _is_char_undressed_or_disrupted(effective_prompt, cid, shot=shot)
+
+    # 1. Check scene-specific outfit ref first (ONLY when fully clothed and NOT torn/opened/undressed)
     if (
         cid
         and framing_focus == "full_scene"
+        and not is_undressed_or_disrupted
         and shot
         and isinstance(shot.get("wardrobe"), dict)
         and cid in shot["wardrobe"]
@@ -6013,7 +5927,7 @@ def resolve_character_ref_for_shot(
             return crop
 
     # Standard single-person outfit portrait ({cid}.png) + dedicated bare-shoulders head/bust ref ({cid}__head_bust.png)
-    if framing_focus == "face_ecu" or (framing_focus != "body_detail" and not use_outfit_ref):
+    if framing_focus == "face_ecu" or (framing_focus != "body_detail" and (not use_outfit_ref or is_undressed_or_disrupted)):
         if head_bust_path is not None and head_bust_path.is_file() and head_bust_path.stat().st_size > 5000:
             return head_bust_path
         if master_path.is_file() and master_path.stat().st_size > 5000:
@@ -6624,6 +6538,7 @@ def build_panel_prompt_with_refs(
         raw_prompt, _bound_cids = _inject_inline_ref_tags(raw_prompt, attached_char_refs, char_map, engine)
         ref_parts: List[str] = []
         any_outfit_locked = False
+        locked_outfit_count = 0
         head_ref_map = char_head_ref_indices or {}
         for idx, (cid, up_name) in enumerate(attached_char_refs, start=1):
             c_obj = char_map.get(cid, {})
@@ -6648,13 +6563,16 @@ def build_panel_prompt_with_refs(
             else:
                 is_head_only_ref = "__single_head" in str(up_name or "") or "__head_bust" in str(up_name or "")
                 is_scene_outfit_ref = "outfit" in str(up_name or "").lower() and not is_head_only_ref
+            char_undressed_or_disrupted = _is_char_undressed_or_disrupted(orig_raw_prompt, cid, shot=shot)
             lock_outfit = (
                 framing_focus == "full_scene"
                 and not is_head_only_ref
+                and not char_undressed_or_disrupted
                 and (is_scene_outfit_ref or _is_shot_using_default_outfit(orig_raw_prompt, c_obj, cid, shot=shot))
             )
             if lock_outfit:
                 any_outfit_locked = True
+                locked_outfit_count += 1
 
             sleep_override = (
                 "; SLEEPING/UNCONSCIOUS — override open eyes from reference and render eyes completely closed, eyelids fully shut"
@@ -6790,9 +6708,22 @@ def build_panel_prompt_with_refs(
                 for i in range(1, len(attached_char_refs) + 1)
             ]
             char_tags_str = ", ".join(char_tag_list) if char_tag_list else "the described real subject(s)"
+            all_outfits_locked = bool(attached_char_refs) and locked_outfit_count == len(attached_char_refs)
+            if all_outfits_locked:
+                pose_preserve_clause = "strictly preserving their face, hair, skin tone, and outfit"
+            elif not any_outfit_locked:
+                pose_preserve_clause = (
+                    "strictly preserving ONLY their face, hair, skin tone, and natural build "
+                    "(DO NOT copy intact clothing from any reference image — strictly render the exact nudity, torn, opened, or partially-undressed clothing state described in the scene prompt)"
+                )
+            else:
+                pose_preserve_clause = (
+                    "strictly preserving their face, hair, skin tone, and natural build while strictly obeying each character's exact clothing, torn/opened, or nudity state described in the scene prompt "
+                    "(never force intact reference outfits onto undressed or torn-clothed characters)"
+                )
             pose_lead = (
                 f"Pose Transfer Lock (HIGHEST PRIORITY — override any conflicting posture, stance, or camera angle in the scene text): "
-                f"Show the exact same real person(s) from {char_tags_str}, strictly preserving their face, hair, skin tone, and outfit, "
+                f"Show the exact same real person(s) from {char_tags_str}, {pose_preserve_clause}, "
                 f"adopting the EXACT body pose, torso lean, head tilt, limb placement, framing, and camera angle shown in the {ref_kind} {pose_tag}. "
                 f"Completely replace the blank reference figure(s) in {pose_tag} with real living person(s) inside the described scene; "
                 f"do NOT render mannequins, line art, clay figures, or a depth map. "
@@ -6999,10 +6930,12 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                         text_only_char_names.append(str(c_obj.get("name") or cid))
                         continue
                     use_outfit_ref = _is_shot_using_default_outfit(raw_kp, c_obj, cid, shot=shot)
+                    is_char_disrupted = _is_char_undressed_or_disrupted(raw_kp, cid, shot=shot)
 
                     # Auto-generate missing scene-specific outfit ref on-the-fly if declared in storyboard.scene_outfits
                     if (
                         framing_focus == "full_scene"
+                        and not is_char_disrupted
                         and isinstance(shot.get("wardrobe"), dict)
                         and cid in shot["wardrobe"]
                         and prompt_engine in ("qwen21", "minimax_h3")
@@ -7117,6 +7050,7 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                         face_occluded=is_occ,
                         use_outfit_ref=use_outfit_ref,
                         shot=shot,
+                        raw_prompt=raw_kp,
                     )
                     if ref_file and ref_file.is_file():
                         if ref_file.parent.name == "outfits":
@@ -7306,6 +7240,7 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                         face_occluded=is_occ,
                         use_outfit_ref=use_outfit_ref,
                         shot=shot,
+                        raw_prompt=raw_kp,
                     )
                     if ref_file and ref_file.is_file():
                         native_hub_ref_paths.append(ref_file)
@@ -8371,11 +8306,9 @@ def run_self_test() -> None:
 
         # Test Cinematography Styles, Framing Focus, Rhythm Auditor & Macro/ECU/Object Ref-Lock
         c_styles = load_cinema_styles()
-        assert len(c_styles) >= 7
-        for req_id in ("wong_kar_wai", "a24_arthouse", "fincher_noir", "korean_prestige", "tactile_sensual", "anime_cinema", "classic_balanced"):
-            assert any(s["id"] == req_id for s in c_styles), f"Missing cinema style {req_id}"
+        assert len(c_styles) == 1 and c_styles[0]["id"] == "classic_balanced", f"Expected single classic_balanced style, got {c_styles}"
         c_obj, c_ratio = resolve_cinema_style({"cinema_style_id": "wong_kar_wai", "artistic_shot_ratio": 0.9}, argparse.Namespace())
-        assert c_obj["id"] == "wong_kar_wai" and c_ratio == 0.70, f"Expected clamped 0.70, got {c_ratio}"
+        assert c_obj["id"] == "classic_balanced" and c_ratio == 0.0, f"Expected classic_balanced with 0.0, got {c_obj['id']} / {c_ratio}"
 
         assert infer_framing_focus({
             "shot_type": "Macro Body Detail",
@@ -8422,7 +8355,7 @@ def run_self_test() -> None:
         ]
         r_map = audit_storyboard_rhythm(monotone_shots, artistic_ratio=0.40, cinema_style=c_obj)
         assert any(c == "monotonous_consecutive_shot_type" for c, _ in r_map.get(2, []))
-        assert any(c == "artistic_variety_needed" for pairs in r_map.values() for c, _ in pairs)
+        assert not any(c == "artistic_variety_needed" for pairs in r_map.values() for c, _ in pairs)
 
         # Macro / ECU / Object Ref-Lock prompt checks
         p_body_detail = build_panel_prompt_with_refs(
@@ -9066,6 +8999,154 @@ def run_self_test() -> None:
         assert "multi_faces" not in qw_payload
         assert "method" not in qw_payload
         print("[PASS] Local Tela MiniMax-H3-Image 2K/PDD/native-ref payload & Qwen 2.1 preservation")
+
+        # 19. Pose Transfer & Stale Wardrobe Protection (Nude / Torn / Unbuttoned / Multi-mention / Possessive)
+        pose_test_dir = tmp_dir / "pose_wardrobe_proj"
+        (pose_test_dir / "bible" / "refs").mkdir(parents=True, exist_ok=True)
+        (pose_test_dir / "bible" / "outfits").mkdir(parents=True, exist_ok=True)
+        for rel_p in [
+            "bible/refs/char_rada.png",
+            "bible/refs/char_rada__head_bust.png",
+            "bible/refs/char_chai.png",
+            "bible/refs/char_chai__head_bust.png",
+            "bible/outfits/char_rada__outfit_01.png",
+            "bible/outfits/char_chai__outfit_01.png",
+        ]:
+            (pose_test_dir / rel_p).write_bytes(b"\x89PNG\r\n\x1a\n" + b"X" * 6000)
+
+        pose_chars = {
+            "char_rada": {
+                "id": "char_rada",
+                "name": "รดา",
+                "visual_anchor_en": "Thai woman, slender fair skin",
+                "default_outfit_en": "long crimson silk evening dress",
+            },
+            "char_chai": {
+                "id": "char_chai",
+                "name": "ชัย",
+                "visual_anchor_en": "Thai man, muscular tanned skin",
+                "default_outfit_en": "dark rugged work shirt and trousers",
+            },
+        }
+        # Possessive unbuttoning: Chai unbuttons Rada's dress -> Rada is disrupted, Chai stays clothed!
+        unbutton_prompt = (
+            "Medium close-up of [char_chai]'s large hands quickly unbuttoning the top of [char_rada]'s crimson silk dress. "
+            "The fabric parts open to reveal her bare breasts."
+        )
+        assert _is_char_undressed_or_disrupted(unbutton_prompt, "char_rada") is True, "Rada's dress unbuttoned must be disrupted"
+        assert _is_char_undressed_or_disrupted(unbutton_prompt, "char_chai") is False, "Chai unbuttoning Rada's dress must NOT mark Chai disrupted"
+
+        # Repeated [char_rada] mention + stale full wardrobe must STILL switch Rada to head_bust.png!
+        stale_nude_shot = {
+            "title": "Garden Pose",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Shot",
+            "camera_angle": "Three-quarter side angle",
+            "character_ids": ["char_chai", "char_rada"],
+            "wardrobe": {
+                "char_rada": "char_rada__outfit_01",
+                "char_chai": "char_chai__outfit_01",
+            },
+            "keyframe_prompt_en": (
+                "Medium shot. [char_chai] kneels in his dark rugged work shirt, gently cupping the face of [char_rada]. "
+                "[char_rada] stands completely naked before him in the garden."
+            ),
+        }
+        rada_ref = resolve_character_ref_for_shot(
+            pose_test_dir,
+            pose_chars["char_rada"],
+            framing_focus="full_scene",
+            use_outfit_ref=False,
+            shot=stale_nude_shot,
+            raw_prompt=stale_nude_shot["keyframe_prompt_en"],
+        )
+        chai_ref = resolve_character_ref_for_shot(
+            pose_test_dir,
+            pose_chars["char_chai"],
+            framing_focus="full_scene",
+            use_outfit_ref=False,
+            shot=stale_nude_shot,
+            raw_prompt=stale_nude_shot["keyframe_prompt_en"],
+        )
+        assert rada_ref is not None and rada_ref.name == "char_rada__head_bust.png", (
+            f"Stale full wardrobe on naked shot must use head_bust.png, got {rada_ref}"
+        )
+        assert chai_ref is not None and chai_ref.name == "char_chai__outfit_01.png", (
+            f"Clothed partner must still use scene outfit ref, got {chai_ref}"
+        )
+
+        # Mixed clothed + naked pose_lead must NOT blindly force "and outfit"
+        p_pose_mixed = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot=stale_nude_shot,
+            char_map=pose_chars,
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_chai", "char_chai__outfit_01.png"), ("char_rada", "char_rada__head_bust.png")],
+            has_loc_ref=False,
+            intensity="explicit",
+            pose_ref_index=3,
+            pose_ref_mode="image",
+            char_ref_kinds=["scene_outfit", "head_bust"],
+        )
+        assert "face, hair, skin tone, and outfit," not in p_pose_mixed.lower(), (
+            f"Mixed nude/clothed pose_lead must not blanket-lock outfit: {p_pose_mixed}"
+        )
+        assert "never force intact reference outfits" in p_pose_mixed.lower(), (
+            f"Expected mixed pose_lead anti-reclothe guard: {p_pose_mixed}"
+        )
+
+        # Fully nude / torn-clothed pose_lead must explicitly forbid copying intact clothing
+        torn_shot = {
+            "title": "Torn Dress Pose",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Shot",
+            "camera_angle": "Side angle",
+            "character_ids": ["char_rada"],
+            "wardrobe": {"char_rada": "char_rada__outfit_01:partial"},
+            "keyframe_prompt_en": "[char_rada] stands in her torn crimson silk dress pulled open over her shoulders.",
+        }
+        p_pose_torn = build_panel_prompt_with_refs(
+            engine="minimax_h3",
+            shot=torn_shot,
+            char_map=pose_chars,
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_rada", "char_rada__head_bust.png")],
+            has_loc_ref=False,
+            intensity="explicit",
+            pose_ref_index=2,
+            pose_ref_mode="image",
+            char_ref_kinds=["head_bust"],
+        )
+        assert "do not copy intact clothing from any reference image" in p_pose_torn.lower(), (
+            f"Torn/partial pose_lead must forbid copying intact ref clothes: {p_pose_torn}"
+        )
+
+        # Fully clothed pose_lead still preserves "and outfit"
+        clothed_pose_shot = {
+            "title": "Gala Pose",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "character_ids": ["char_rada"],
+            "wardrobe": {"char_rada": "char_rada__outfit_01:full"},
+            "keyframe_prompt_en": "[char_rada] stands gracefully wearing her long crimson silk evening dress.",
+        }
+        p_pose_clothed = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot=clothed_pose_shot,
+            char_map=pose_chars,
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_rada", "char_rada__outfit_01.png")],
+            has_loc_ref=False,
+            intensity="sfw",
+            pose_ref_index=2,
+            pose_ref_mode="image",
+            char_ref_kinds=["scene_outfit"],
+        )
+        assert "strictly preserving their face, hair, skin tone, and outfit," in p_pose_clothed.lower(), (
+            f"Fully clothed pose_lead should still lock outfit: {p_pose_clothed}"
+        )
+        print("[PASS] Pose transfer clothing-state guards (nude, torn/unbuttoned, mixed & clothed)")
 
     print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
 

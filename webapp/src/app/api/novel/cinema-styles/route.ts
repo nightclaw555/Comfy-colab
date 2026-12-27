@@ -41,25 +41,16 @@ function loadCinemaStylesFromDisk(): NovelCinemaStyle[] {
     ? raw.styles
     : [];
 
-  if (saved.length === 0) {
-    const seeded = DEFAULT_CINEMA_STYLES.map((s) => ({ ...s }));
-    writeJsonAtomic(filePath, { updated_at: new Date().toISOString(), styles: seeded });
-    return seeded;
+  const matched = saved.find((s) => s?.id === DEFAULT_CINEMA_STYLE_ID);
+  if (!matched || saved.length !== 1) {
+    const single: NovelCinemaStyle = matched
+      ? { ...matched, default_artistic_ratio: 0, preferred_inserts: [] }
+      : { ...DEFAULT_CINEMA_STYLES[0] };
+    writeJsonAtomic(filePath, { updated_at: new Date().toISOString(), styles: [single] });
+    return [single];
   }
 
-  const byId = new Map(saved.map((s) => [s.id, s]));
-  const merged = [...saved];
-  let changed = false;
-  for (const bs of DEFAULT_CINEMA_STYLES) {
-    if (!byId.has(bs.id)) {
-      merged.push({ ...bs });
-      changed = true;
-    }
-  }
-  if (changed) {
-    writeJsonAtomic(filePath, { updated_at: new Date().toISOString(), styles: merged });
-  }
-  return merged;
+  return [matched];
 }
 
 export async function GET() {
@@ -78,65 +69,41 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const styles = loadCinemaStylesFromDisk();
 
-    if (body.action === 'reset' && body.id) {
-      const def = DEFAULT_CINEMA_STYLES.find((s) => s.id === String(body.id));
-      if (!def) {
-        return NextResponse.json({ error: 'Not a built-in cinema style' }, { status: 400 });
-      }
-      const resetRecord = { ...def, updated_at: new Date().toISOString() };
-      const next = styles.map((s) => (s.id === def.id ? resetRecord : s));
-      writeJsonAtomic(getNovelCinemaStylesPath(), { updated_at: new Date().toISOString(), styles: next });
-      return NextResponse.json({ ok: true, style: resetRecord, styles: next });
+    if (body.action === 'reset') {
+      const def = DEFAULT_CINEMA_STYLES[0];
+      const resetRecord: NovelCinemaStyle = { ...def, updated_at: new Date().toISOString() };
+      writeJsonAtomic(getNovelCinemaStylesPath(), {
+        updated_at: new Date().toISOString(),
+        styles: [resetRecord],
+      });
+      return NextResponse.json({ ok: true, style: resetRecord, styles: [resetRecord] });
     }
 
-    const name = String(body.name || '').trim();
+    const def = DEFAULT_CINEMA_STYLES[0];
+    const name = String(body.name || def.name).trim() || def.name;
     const shotGrammarPrompt = String(body.shot_grammar_prompt || '').trim();
-    if (!name) {
-      return NextResponse.json({ error: 'กรุณาระบุชื่อสไตล์ภาพยนตร์ (Name)' }, { status: 400 });
-    }
     if (!shotGrammarPrompt) {
       return NextResponse.json({ error: 'กรุณาระบุคำสั่งภาษาภาพยนตร์ (Shot Grammar Prompt)' }, { status: 400 });
     }
 
-    let id = sanitizeSlug(body.id || '');
-    const createNew = Boolean(body.createNew);
-    if (!id || createNew) {
-      const base = sanitizeSlug(body.id || name) || 'cinema_style';
-      id = base;
-      let n = 2;
-      while (styles.some((s) => s.id === id)) {
-        id = `${base}_${n}`;
-        n += 1;
-      }
-    }
-
-    const existingIdx = styles.findIndex((s) => s.id === id);
-    const isBuiltin = DEFAULT_CINEMA_STYLES.some((s) => s.id === id);
-    const preferredInserts = sanitizePreferredInserts(body.preferred_inserts);
-
     const record: NovelCinemaStyle = {
-      id,
+      id: DEFAULT_CINEMA_STYLE_ID,
       name,
-      director_ref: String(body.director_ref || '').trim() || 'Custom Director Style',
+      director_ref: String(body.director_ref || def.director_ref).trim() || def.director_ref,
       description_th: String(body.description_th || '').trim(),
-      default_artistic_ratio: clampArtisticRatio(body.default_artistic_ratio, 0.35),
+      default_artistic_ratio: 0,
       shot_grammar_prompt: shotGrammarPrompt,
-      preferred_inserts: preferredInserts,
-      is_builtin: isBuiltin,
+      preferred_inserts: [],
+      is_builtin: true,
       updated_at: new Date().toISOString(),
     };
 
-    const next = [...styles];
-    if (existingIdx >= 0) {
-      next[existingIdx] = record;
-    } else {
-      next.push(record);
-    }
-
-    writeJsonAtomic(getNovelCinemaStylesPath(), { updated_at: new Date().toISOString(), styles: next });
-    return NextResponse.json({ ok: true, style: record, styles: next });
+    writeJsonAtomic(getNovelCinemaStylesPath(), {
+      updated_at: new Date().toISOString(),
+      styles: [record],
+    });
+    return NextResponse.json({ ok: true, style: record, styles: [record] });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Failed to save cinema style' }, { status: 500 });
   }

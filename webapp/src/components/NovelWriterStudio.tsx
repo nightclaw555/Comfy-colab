@@ -45,7 +45,8 @@ import {
   PromptIntensity,
 } from '../types';
 import { WritingStylePanel } from './WritingStylePanel';
-import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS, formatOllamaModelLabel } from '../lib/promptPlus';
+import { StoryArchitecturePanel } from './StoryArchitecturePanel';
+import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS, formatColabModelLabel, formatOllamaModelLabel } from '../lib/promptPlus';
 import {
   WRITER_GENRE_PRESETS,
   ROLE_LABELS_TH,
@@ -341,6 +342,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
   const [selectedChapterNum, setSelectedChapterNum] = useState<number>(1);
   const [viewMode, setViewMode] = useState<'edit' | 'read'>('edit');
   const [showGuideInWrite, setShowGuideInWrite] = useState<boolean>(true);
+  const [showPromptPreview, setShowPromptPreview] = useState<boolean>(false);
   const [extraChapterPrompt, setExtraChapterPrompt] = useState('');
   const [revisionInstruction, setRevisionInstruction] = useState('');
   const [showHistoryModal, setShowHistoryModal] = useState(false);
@@ -2350,7 +2352,7 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                     : 'text-gray-400 hover:text-white'
                 }`}
               >
-                🖥️ Qwen4 Colab
+                🖥️ {connection.llmProviderMode === 'colab_local' && connection.isLlmConnected ? `Colab: ${formatColabModelLabel(connection.llmModel)}` : 'Colab LLM'}
               </button>
               <button
                 type="button"
@@ -2985,6 +2987,12 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                   className="w-full bg-studio-900 border border-studio-700 rounded-lg px-3 py-2.5 text-xs text-white leading-relaxed"
                 />
               </div>
+
+              {/* Story Architecture, Non-Linear Pacing & Plot Twist Blueprint */}
+              <StoryArchitecturePanel
+                draft={draft}
+                onChangeFields={(patch) => updateDraft((p) => ({ ...p, ...patch }))}
+              />
 
               {/* Structured Writing Style, Pronouns & Iron Rules (DO / DON'T) with Presets */}
               <WritingStylePanel
@@ -4127,6 +4135,120 @@ export const NovelWriterStudio: React.FC<NovelWriterStudioProps> = ({
                             ℹ️ ระบบบีบอัดบริบทอัตโนมัติ: {chapterBudget.compressionNote}
                           </div>
                         )}
+
+                        {/* Character Delivery Status & Prompt Inspector Toggle */}
+                        {(() => {
+                          const cs = chapterBudget.characterSummary;
+                          const hasWarning =
+                            cs.total === 0 ||
+                            cs.hadStaleIds ||
+                            cs.ultraCompactCount > 0 ||
+                            cs.droppedCount > 0;
+                          const detailParts: string[] = [];
+                          if (cs.fullCount > 0) detailParts.push(`เต็ม ${cs.fullCount} ตัว`);
+                          if (cs.compactCount > 0) detailParts.push(`ย่อ ${cs.compactCount} ตัว`);
+                          if (cs.ultraCompactCount > 0) detailParts.push(`ย่อมาก ${cs.ultraCompactCount} ตัว`);
+                          if (cs.droppedCount > 0) detailParts.push(`ถูกตัด ${cs.droppedCount} ตัว`);
+                          const fullPromptText = chapterBudget.messages
+                            .map((m) => {
+                              const content =
+                                typeof m.content === 'string'
+                                  ? m.content
+                                  : JSON.stringify(m.content, null, 2);
+                              return `===== [${m.role.toUpperCase()}] =====\n${content}`;
+                            })
+                            .join('\n\n');
+
+                          return (
+                            <div className="space-y-2 pt-1 border-t border-studio-800/70">
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <div
+                                  className={`flex items-center space-x-1.5 px-2.5 py-1 rounded-lg border ${
+                                    hasWarning
+                                      ? 'bg-amber-500/10 border-amber-500/35 text-amber-200'
+                                      : 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+                                  }`}
+                                >
+                                  <Users className="w-3.5 h-3.5 shrink-0" />
+                                  <span>
+                                    {cs.total === 0 ? (
+                                      'ยังไม่มีตัวละครในโปรเจกต์ — แนะนำเพิ่มใน Step 2 ก่อนเขียน'
+                                    ) : (
+                                      <>
+                                        ข้อมูลตัวละครที่ส่งเข้า AI:{' '}
+                                        <strong>{detailParts.join(' / ')}</strong> (จากทั้งหมด {cs.total} ตัว)
+                                        {cs.hadStaleIds && (
+                                          <span className="ml-1 text-amber-300">
+                                            • พบ ID ตัวละครเก่าค้าง → ใช้ตัวละครทั้งหมดแทนอัตโนมัติ
+                                          </span>
+                                        )}
+                                      </>
+                                    )}
+                                  </span>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setShowPromptPreview((v) => !v)}
+                                  className="px-2.5 py-1 rounded-lg bg-studio-900 hover:bg-studio-800 border border-studio-700 text-cyan-200 flex items-center space-x-1 transition"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>
+                                    {showPromptPreview ? 'ซ่อน Prompt' : 'ดู Prompt จริงที่ส่งให้ AI'}
+                                  </span>
+                                </button>
+                              </div>
+
+                              {showPromptPreview && (
+                                <div className="bg-studio-900/95 border border-cyan-500/30 rounded-lg p-3 space-y-2">
+                                  <div className="flex items-center justify-between gap-2 text-[11px] text-cyan-200">
+                                    <span className="font-semibold">
+                                      ตัวอย่าง Prompt จริง ({chapterBudget.messages.length} ข้อความ •{' '}
+                                      ~{chapterBudget.inputTokens.toLocaleString()} tok)
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        try {
+                                          await navigator.clipboard.writeText(fullPromptText);
+                                          onNotify('คัดลอก Prompt จริงทั้งหมดแล้ว', 'success');
+                                        } catch {
+                                          onNotify('คัดลอกไม่สำเร็จ กรุณาลองเลือกข้อความด้วยตนเอง', 'warn');
+                                        }
+                                      }}
+                                      className="px-2 py-0.5 rounded bg-studio-800 hover:bg-studio-700 border border-studio-600 text-gray-200 flex items-center space-x-1"
+                                    >
+                                      <Copy className="w-3 h-3" />
+                                      <span>คัดลอกทั้งหมด</span>
+                                    </button>
+                                  </div>
+
+                                  <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                                    {chapterBudget.messages.map((m, idx) => {
+                                      const text =
+                                        typeof m.content === 'string'
+                                          ? m.content
+                                          : JSON.stringify(m.content, null, 2);
+                                      return (
+                                        <div
+                                          key={idx}
+                                          className="bg-studio-950 border border-studio-800 rounded p-2.5"
+                                        >
+                                          <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-300 mb-1">
+                                            {m.role} (~{estimateTextTokens(text).toLocaleString()} tok)
+                                          </div>
+                                          <pre className="text-[11px] text-gray-200 font-mono whitespace-pre-wrap break-words leading-relaxed">
+                                            {text}
+                                          </pre>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       {/* Quick Collapsible Writing Style & DO/DON'T Rules right before writing */}

@@ -2,10 +2,11 @@
 
 import React, { useState, useEffect } from 'react';
 import { Sparkles, Activity, ShieldCheck, Power, RefreshCw, Cpu, CheckCircle2, AlertCircle, ExternalLink, Lock, Eye, EyeOff, Bell, BellOff, Volume2, VolumeX, Eraser, Loader2 } from 'lucide-react';
-import { ConnectionConfig, GpuStats, LlmProviderMode } from '../types';
+import { ConnectionConfig, GpuStats, LlmProviderMode, LocalLiveStatus } from '../types';
 import {
   DEFAULT_OLLAMA_MODEL,
   DEFAULT_OLLAMA_URL,
+  formatColabModelLabel,
   formatOllamaModelLabel,
   OPENROUTER_PRESET_MODELS,
   pickPreferredOllamaModel,
@@ -23,6 +24,7 @@ export interface ConnectionUpdatePayload {
 
 interface HeaderProps {
   connection: ConnectionConfig;
+  localStatus?: LocalLiveStatus | null;
   onUpdateConnection: (payload: ConnectionUpdatePayload) => void;
   onRefreshStats: () => void;
   onTriggerKillSwitch: () => void;
@@ -36,6 +38,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   connection,
+  localStatus = null,
   onUpdateConnection,
   onRefreshStats,
   onTriggerKillSwitch,
@@ -62,6 +65,45 @@ export const Header: React.FC<HeaderProps> = ({
   const [detectedOllamaModels, setDetectedOllamaModels] = useState<string[]>(connection.ollamaModels || []);
   const [isLoadingOllamaModels, setIsLoadingOllamaModels] = useState(false);
   const [isClearingVram, setIsClearingVram] = useState(false);
+  const [canShutdownLocal, setCanShutdownLocal] = useState(false);
+  const [showShutdownModal, setShowShutdownModal] = useState(false);
+  const [isShuttingDown, setIsShuttingDown] = useState(false);
+  const [serverStoppedMsg, setServerStoppedMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCanShutdownLocal(
+      typeof window !== 'undefined' && !window.location.hostname.endsWith('.vercel.app')
+    );
+  }, []);
+
+  const handleShutdownLocalServer = async (stopFluxDashboard: boolean) => {
+    setIsShuttingDown(true);
+    const fallbackMsg = stopFluxDashboard
+      ? 'ปิดทุก Server (Studio :3005, Sidecar :8189, FLUX Hub :8210 และ ComfyUI/Tela) เรียบร้อยแล้ว'
+      : 'ปิด Studio Server (:3005 และ Sidecar :8189) เรียบร้อยแล้ว';
+    try {
+      const res = await fetch('/api/local-server/shutdown', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stopSidecar: true, stopFluxDashboard }),
+      });
+      if (res.status >= 400) {
+        const data = await res.json().catch(() => ({}));
+        onNotify?.(data.error || 'ไม่สามารถปิด Server ได้', 'warn');
+        setIsShuttingDown(false);
+        return;
+      }
+      const data = await res.json().catch(() => ({}));
+      setShowShutdownModal(false);
+      setServerStoppedMsg(data.message || fallbackMsg);
+    } catch {
+      // Connection often closes as Next.js exits — treat as stopped cleanly
+      setShowShutdownModal(false);
+      setServerStoppedMsg(fallbackMsg);
+    } finally {
+      setIsShuttingDown(false);
+    }
+  };
 
   const handleClearLocalVram = async () => {
     setIsClearingVram(true);
@@ -141,7 +183,8 @@ export const Header: React.FC<HeaderProps> = ({
     setShowSettings(false);
   };
 
-  const shortModelName = (connection.llmModel || '').split('/').pop() || 'Qwen4';
+  const shortModelName = (connection.llmModel || '').split('/').pop() || 'Colab LLM';
+  const colabModelLabel = formatColabModelLabel(connection.llmModel);
   const showKillSwitch =
     (connection.isConnected || (connection.isLlmConnected && connection.llmProviderMode === 'colab_local')) &&
     !isLocal;
@@ -151,6 +194,7 @@ export const Header: React.FC<HeaderProps> = ({
     (!connection.isConnected || (connection.llmProviderMode === 'colab_local' && !connection.isLlmConnected));
 
   return (
+    <>
     <header className="border-b border-studio-800 bg-studio-900/90 backdrop-blur sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
         {/* Brand */}
@@ -186,7 +230,7 @@ export const Header: React.FC<HeaderProps> = ({
                   : 'bg-fuchsia-500/15 text-fuchsia-200 border-fuchsia-500/40'
                 : 'bg-studio-850 text-gray-400 border-studio-700 hover:text-gray-200'
             }`}
-            title="คลิกเพื่อตั้งค่าโหมด AI Prompt Plus (Qwen4 / Ollama Gemma 4 / OpenRouter)"
+            title="คลิกเพื่อตั้งค่าโหมด AI Prompt Plus (Colab LLM / Ollama Gemma 4 / OpenRouter)"
           >
             <span
               className={`h-2 w-2 rounded-full ${
@@ -213,38 +257,156 @@ export const Header: React.FC<HeaderProps> = ({
                   ? `🔌 API: ${shortModelName}`
                   : '🔌 Custom API Offline'
                 : connection.isLlmConnected
-                ? `🧠 Qwen4 Plus${connection.llmProfile ? ` (${connection.llmProfile.split('(')[0].trim()})` : ''}`
+                ? `🧠 ${colabModelLabel}${connection.llmProfile ? ` (${connection.llmProfile.split('(')[0].trim()})` : ''}`
                 : '🧠 Prompt AI Offline'}
             </span>
           </button>
 
-          {connection.isConnected ? (
-            <div className="flex items-center space-x-3 bg-studio-850 px-3 py-1.5 rounded-lg border border-studio-700">
-              <div className="flex items-center space-x-1.5 text-emerald-400">
-                <span className="relative flex h-2 w-2">
-                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                </span>
-                <span className="text-xs font-medium">{isLocal ? 'Local ComfyUI Connected' : (connection.gpuStats?.name ? `${connection.gpuStats.name} Connected` : 'GPU Connected')}</span>
-              </div>
+          {(() => {
+            const hasLocalLive = Boolean(
+              localStatus?.available &&
+                (localStatus.gpu ||
+                  localStatus.services.fluxHub.online ||
+                  localStatus.services.comfyui.online ||
+                  localStatus.services.tela.online)
+            );
+            const shortLocalGpu = localStatus?.gpu?.name
+              ? localStatus.gpu.name
+                  .replace(/^NVIDIA\s+GeForce\s+/i, '')
+                  .replace(/^NVIDIA\s+/i, '')
+                  .trim()
+              : 'Local PC';
 
-              {connection.gpuStats && connection.gpuStats.memory_total_mb > 0 && (
-                <div className="hidden md:flex items-center space-x-2 text-xs text-gray-300 border-l border-studio-700 pl-3">
-                  <Cpu className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>
-                    VRAM: {(connection.gpuStats.memory_used_mb / 1024).toFixed(1)} /{' '}
-                    {(connection.gpuStats.memory_total_mb / 1024).toFixed(0)} GB
-                  </span>
-                  <span className="text-gray-500">({connection.gpuStats.temperature_c}°C)</span>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="flex items-center space-x-2 bg-rose-500/10 text-rose-400 border border-rose-500/20 px-3 py-1.5 rounded-lg text-xs">
-              <AlertCircle className="w-3.5 h-3.5" />
-              <span>{isLocal ? 'Local ComfyUI Offline' : 'Colab GPU Offline (Credits Safe)'}</span>
-            </div>
-          )}
+            if (connection.isConnected) {
+              return (
+                <>
+                  <div className="flex items-center space-x-3 bg-studio-850 px-3 py-1.5 rounded-lg border border-studio-700">
+                    <div className="flex items-center space-x-1.5 text-emerald-400">
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                      </span>
+                      <span className="text-xs font-medium">
+                        {isLocal
+                          ? 'Local ComfyUI Connected'
+                          : connection.gpuStats?.name
+                          ? `${connection.gpuStats.name} Connected`
+                          : 'GPU Connected'}
+                      </span>
+                    </div>
+
+                    {connection.gpuStats && connection.gpuStats.memory_total_mb > 0 && (
+                      <div className="hidden md:flex items-center space-x-2 text-xs text-gray-300 border-l border-studio-700 pl-3">
+                        <Cpu className="w-3.5 h-3.5 text-indigo-400" />
+                        <span>
+                          VRAM: {(connection.gpuStats.memory_used_mb / 1024).toFixed(1)} /{' '}
+                          {(connection.gpuStats.memory_total_mb / 1024).toFixed(0)} GB
+                        </span>
+                        {connection.gpuStats.utilization_gpu_pct > 0 && (
+                          <span className="text-cyan-300 font-mono">
+                            GPU {Math.round(connection.gpuStats.utilization_gpu_pct)}%
+                          </span>
+                        )}
+                        <span className="text-gray-500">({connection.gpuStats.temperature_c}°C)</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {!isLocal && connection.colabTelaJob ? (
+                    <div
+                      className="flex items-center space-x-1.5 bg-fuchsia-500/20 text-fuchsia-100 border border-fuchsia-500/50 px-2.5 py-1.5 rounded-lg text-xs"
+                      title={`Colab Tela (${connection.colabTelaJob.status}) • ${connection.colabTelaJob.model || ''} • ${connection.colabTelaJob.size || ''} • ${connection.colabTelaJob.frames || '?'} frames`}
+                    >
+                      <span className="h-2 w-2 rounded-full bg-fuchsia-400 animate-ping" />
+                      <span className="max-w-[200px] truncate font-semibold">
+                        ☁️ Colab Tela {Math.round(connection.colabTelaJob.progress || 0)}% ({Math.round(connection.colabTelaJob.elapsed_s || 0)}s)
+                      </span>
+                    </div>
+                  ) : !isLocal && (connection.colabComfyQueueRunning || 0) > 0 ? (
+                    <div
+                      className="flex items-center space-x-1.5 bg-indigo-500/20 text-indigo-100 border border-indigo-500/50 px-2.5 py-1.5 rounded-lg text-xs"
+                      title="Colab ComfyUI กำลังประมวลผลอยู่"
+                    >
+                      <span className="h-2 w-2 rounded-full bg-indigo-400 animate-ping" />
+                      <span className="font-semibold">
+                        ☁️ Colab ComfyUI กำลังรัน ({connection.colabComfyQueueRunning})
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {!isLocal && localStatus?.isBusy && (
+                    <div
+                      className="flex items-center space-x-1.5 bg-emerald-500/15 text-emerald-200 border border-emerald-500/35 px-2.5 py-1.5 rounded-lg text-xs"
+                      title={`Local PC: ${localStatus.activeSummary}`}
+                    >
+                      <span className="h-2 w-2 rounded-full bg-emerald-400 animate-ping" />
+                      <span className="max-w-[180px] truncate font-medium">
+                        💻 Local: {localStatus.activeSummary}
+                      </span>
+                    </div>
+                  )}
+                </>
+              );
+            }
+
+            if (hasLocalLive && localStatus) {
+              return (
+                <>
+                  <div
+                    className={`flex items-center space-x-2.5 px-3 py-1.5 rounded-lg border ${
+                      localStatus.isBusy
+                        ? 'bg-emerald-950/60 border-emerald-500/50'
+                        : 'bg-studio-850 border-emerald-500/30'
+                    }`}
+                    title={`Local PC Status: ${localStatus.activeSummary}`}
+                  >
+                    <div className="flex items-center space-x-1.5 text-emerald-300">
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                      </span>
+                      <span className="text-xs font-medium max-w-[180px] truncate">
+                        {localStatus.isBusy
+                          ? `💻 ${localStatus.activeSummary}`
+                          : `💻 ${shortLocalGpu} Ready`}
+                      </span>
+                    </div>
+
+                    {localStatus.gpu && localStatus.gpu.memory_total_mb > 0 && (
+                      <div className="hidden md:flex items-center space-x-1.5 text-xs text-gray-300 border-l border-studio-700 pl-2.5 font-mono">
+                        <Cpu className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>
+                          {(localStatus.gpu.memory_used_mb / 1024).toFixed(1)}/
+                          {(localStatus.gpu.memory_total_mb / 1024).toFixed(0)} GB
+                        </span>
+                        {localStatus.gpu.temperature_c > 0 && (
+                          <span className="text-gray-400">
+                            ({Math.round(localStatus.gpu.temperature_c)}°C)
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {!isLocal && (
+                    <div
+                      className="hidden xl:flex items-center space-x-1.5 bg-studio-850 text-gray-400 border border-studio-700 px-2.5 py-1.5 rounded-lg text-[11px]"
+                      title="Colab GPU ออฟไลน์อยู่ (ไม่เสียเครดิต Colab)"
+                    >
+                      <span>☁️ Colab Offline</span>
+                    </div>
+                  )}
+                </>
+              );
+            }
+
+            return (
+              <div className="flex items-center space-x-2 bg-rose-500/10 text-rose-400 border border-rose-500/20 px-3 py-1.5 rounded-lg text-xs">
+                <AlertCircle className="w-3.5 h-3.5" />
+                <span>{isLocal ? 'Local ComfyUI Offline' : 'Colab GPU Offline (Credits Safe)'}</span>
+              </div>
+            );
+          })()}
 
           {/* Reconnect / Refresh Button */}
           <button
@@ -353,6 +515,19 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Lock className="w-3.5 h-3.5" />
           </button>
+
+          {/* Local Server Shutdown Button */}
+          {canShutdownLocal && (
+            <button
+              type="button"
+              onClick={() => setShowShutdownModal(true)}
+              className="flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 hover:text-rose-200 border border-rose-500/35 transition"
+              title="ปิด Local Server (:3005 และเลือกปิด FLUX Hub :8210 ได้)"
+            >
+              <Power className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">ปิด Server</span>
+            </button>
+          )}
 
           {/* Emergency Kill Switch Button (Colab mode only) */}
           {showKillSwitch && (
@@ -730,5 +905,81 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
       )}
     </header>
+
+    {/* Local Server Shutdown Confirmation Modal */}
+    {showShutdownModal && (
+      <div
+        className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        onClick={() => !isShuttingDown && setShowShutdownModal(false)}
+      >
+        <div
+          className="w-full max-w-md bg-studio-900 border border-studio-700 rounded-2xl p-5 shadow-2xl space-y-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center space-x-2.5">
+            <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0">
+              <Power className="w-4.5 h-4.5 text-rose-400" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">ปิด Local Server</h3>
+              <p className="text-[11px] text-gray-400">กรุณาตรวจสอบว่าไม่มีงานเจนที่กำลังทำงานค้างอยู่</p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <button
+              type="button"
+              disabled={isShuttingDown}
+              onClick={() => handleShutdownLocalServer(false)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold flex items-center justify-center gap-2 transition disabled:opacity-50"
+            >
+              {isShuttingDown ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}
+              <span>ปิดเฉพาะ Studio (:3005 + Sidecar :8189)</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={isShuttingDown}
+              onClick={() => handleShutdownLocalServer(true)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold flex items-center justify-center gap-2 transition disabled:opacity-50 shadow-lg shadow-rose-950/40"
+            >
+              {isShuttingDown ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Power className="w-3.5 h-3.5" />}
+              <span>ปิดทั้งหมดทุก Server (:3005 + :8189 + FLUX Hub :8210 + ComfyUI/Tela)</span>
+            </button>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <button
+              type="button"
+              disabled={isShuttingDown}
+              onClick={() => setShowShutdownModal(false)}
+              className="px-3.5 py-1.5 rounded-lg text-xs text-gray-400 hover:text-white hover:bg-studio-800 transition disabled:opacity-40"
+            >
+              ยกเลิก
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+
+    {/* Full-Screen Server Stopped Confirmation Overlay */}
+    {serverStoppedMsg && (
+      <div className="fixed inset-0 z-[100] bg-studio-950/95 backdrop-blur-md flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-studio-900 border border-studio-700 rounded-2xl p-6 text-center space-y-3 shadow-2xl">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto">
+            <Power className="w-6 h-6 text-emerald-400" />
+          </div>
+          <h2 className="text-base font-bold text-white">{serverStoppedMsg}</h2>
+          <p className="text-xs text-gray-400 leading-relaxed">
+            คุณสามารถปิดหน้าต่างเบราว์เซอร์นี้ได้เลยครับ
+            <br />
+            หากต้องการเปิดใช้งานใหม่ ให้ดับเบิลคลิก{' '}
+            <span className="font-mono text-gray-200">open_studio.bat</span> หรือ{' '}
+            <span className="font-mono text-gray-200">start_all_studios.bat</span>
+          </p>
+        </div>
+      </div>
+    )}
+    </>
   );
 };

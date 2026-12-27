@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 
-// Primary target: Google Drive for Desktop (D:\My Drive or G:\My Drive)
-// Fallback: Local project's "outputs" directory if Google Drive is not mounted
+// Primary target: Local SSD output directory (G:\ComfyUI_Studio\outputs)
+// Fallbacks: Google Drive for Desktop (D:\My Drive or G:\My Drive), then project's "outputs" folder
+const LOCAL_G_OUTPUT_DIR = 'G:\\ComfyUI_Studio\\outputs';
 const D_DRIVE_DIR = 'D:\\My Drive\\ComfyUI_Studio\\outputs';
 const G_DRIVE_DIR = 'G:\\My Drive\\ComfyUI_Studio\\outputs';
 const FALLBACK_VIDEO_DIR = path.resolve(process.cwd(), '..', 'outputs');
@@ -13,14 +14,21 @@ const SUBFOLDERS = ['', 'picture', 'video', 'image'];
 
 function resolveVideoDir(): string {
   try {
-    // 1. Check D:\My Drive (Google Drive for Desktop on D:)
+    // 1. Primary: Local SSD G:\ComfyUI_Studio\outputs
+    if (fs.existsSync('G:\\ComfyUI_Studio') || fs.existsSync('G:\\')) {
+      if (!fs.existsSync(LOCAL_G_OUTPUT_DIR)) {
+        fs.mkdirSync(LOCAL_G_OUTPUT_DIR, { recursive: true });
+      }
+      return LOCAL_G_OUTPUT_DIR;
+    }
+    // 2. Check D:\My Drive (Google Drive for Desktop on D:)
     if (fs.existsSync('D:\\My Drive\\ComfyUI_Studio') || fs.existsSync('D:\\My Drive')) {
       if (!fs.existsSync(D_DRIVE_DIR)) {
         fs.mkdirSync(D_DRIVE_DIR, { recursive: true });
       }
       return D_DRIVE_DIR;
     }
-    // 2. Check G:\My Drive (Default Google Drive for Desktop drive letter)
+    // 3. Check G:\My Drive (Default Google Drive for Desktop drive letter)
     if (fs.existsSync('G:\\My Drive\\ComfyUI_Studio') || fs.existsSync('G:\\My Drive')) {
       if (!fs.existsSync(G_DRIVE_DIR)) {
         fs.mkdirSync(G_DRIVE_DIR, { recursive: true });
@@ -28,7 +36,7 @@ function resolveVideoDir(): string {
       return G_DRIVE_DIR;
     }
   } catch {
-    // Fallback if Google Drive is inaccessible
+    // Fallback if primary drive is inaccessible
   }
   return FALLBACK_VIDEO_DIR;
 }
@@ -45,7 +53,7 @@ function ensureOutputDir(dir: string): boolean {
 }
 
 function getAllCandidateDirs(primaryDir: string): string[] {
-  const roots = [primaryDir, FALLBACK_VIDEO_DIR, D_DRIVE_DIR, G_DRIVE_DIR];
+  const roots = [primaryDir, LOCAL_G_OUTPUT_DIR, FALLBACK_VIDEO_DIR, D_DRIVE_DIR, G_DRIVE_DIR];
   const seen = new Set<string>();
   const dirs: string[] = [];
 
@@ -115,6 +123,7 @@ export async function GET(req: NextRequest) {
           'Content-Type': contentType,
           'Content-Length': stat.size.toString(),
           'Accept-Ranges': 'bytes',
+          'Cache-Control': 'no-store',
           'Content-Disposition': `inline; filename="${safeName}"`,
         },
       });
@@ -228,18 +237,19 @@ export async function POST(req: NextRequest) {
     const targetPath = path.join(targetDir, baseName);
     const rootPath = path.join(VIDEO_DIR, baseName);
 
-    // Save prompt metadata JSON if provided
-    if (metadata && typeof metadata === 'object') {
-      try {
-        fs.writeFileSync(path.join(targetDir, `${baseName}.json`), JSON.stringify(metadata, null, 2), 'utf-8');
-      } catch (_) {}
-    }
-
-    // If file already exists in target folder or root, no need to download again!
+    // Only treat an existing file as already synced from Colab if it was written very recently (< 90s).
+    // Otherwise, a fresh Colab session restarted ComfyUI's _00001_ counter and we must NOT serve the old file!
     const existingFile = fs.existsSync(targetPath) ? targetPath : fs.existsSync(rootPath) ? rootPath : null;
+    let resolvedName = baseName;
     if (existingFile) {
       const existingStat = fs.statSync(existingFile);
-      if (existingStat.size > 10000) {
+      const isFreshSync = existingStat.size > 10000 && Date.now() - existingStat.mtimeMs < 90_000;
+      if (isFreshSync) {
+        if (metadata && typeof metadata === 'object') {
+          try {
+            fs.writeFileSync(path.join(targetDir, `${baseName}.json`), JSON.stringify(metadata, null, 2), 'utf-8');
+          } catch (_) {}
+        }
         return NextResponse.json({
           savedLocally: true,
           alreadySyncedFromColab: true,
@@ -249,7 +259,22 @@ export async function POST(req: NextRequest) {
           sizeMb: (existingStat.size / (1024 * 1024)).toFixed(2),
         });
       }
+
+      // Collision with an older file: generate a unique timestamped filename
+      const ext = path.extname(baseName);
+      const stem = path.basename(baseName, ext);
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+      resolvedName = `${stem}_${stamp}${ext}`;
+      let counter = 1;
+      while (fs.existsSync(path.join(targetDir, resolvedName))) {
+        resolvedName = `${stem}_${stamp}_${counter}${ext}`;
+        counter++;
+      }
     }
+
+    const resolvedPath = path.join(targetDir, resolvedName);
 
     const response = await fetch(remoteUrl, { cache: 'no-store' });
     if (!response.ok) {
@@ -262,13 +287,20 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await response.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    fs.writeFileSync(targetPath, buffer);
+    fs.writeFileSync(resolvedPath, buffer);
+
+    // Save prompt metadata JSON only after the video download succeeds
+    if (metadata && typeof metadata === 'object') {
+      try {
+        fs.writeFileSync(path.join(targetDir, `${resolvedName}.json`), JSON.stringify(metadata, null, 2), 'utf-8');
+      } catch (_) {}
+    }
 
     return NextResponse.json({
       savedLocally: true,
-      filename: baseName,
-      localPath: targetPath,
-      localUrl: `/api/gdrive-videos?file=${encodeURIComponent(baseName)}`,
+      filename: resolvedName,
+      localPath: resolvedPath,
+      localUrl: `/api/gdrive-videos?file=${encodeURIComponent(resolvedName)}`,
       sizeMb: (buffer.length / (1024 * 1024)).toFixed(2),
     });
   } catch (e: any) {

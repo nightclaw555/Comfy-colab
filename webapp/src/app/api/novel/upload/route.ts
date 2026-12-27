@@ -67,13 +67,39 @@ export async function POST(req: NextRequest) {
     }
 
     const baseNameForSlug = slugInput || titleInput || path.basename(originalName, ext);
+    const projectsRoot = getNovelProjectsRoot();
+    fs.mkdirSync(projectsRoot, { recursive: true });
     let slug = sanitizeSlug(baseNameForSlug);
-    if (!slug) {
-      slug = `novel_${Date.now()}`;
+    const isExplicitSlug = Boolean(slugInput);
+
+    // Avoid empty, overly short, or digits-only slugs (e.g. Thai title "2 แม่ลูก" -> "2") colliding
+    if (!isExplicitSlug) {
+      const shortId = Date.now().toString(36).slice(-5) + Math.random().toString(36).slice(2, 5);
+      if (!slug || slug.length < 3 || /^\d+$/.test(slug)) {
+        slug = slug ? `novel_${slug}_${shortId}` : `novel_${shortId}`;
+      } else if (fs.existsSync(path.join(projectsRoot, slug))) {
+        slug = `${slug.slice(0, 54)}_${shortId}`;
+      }
+    } else if (!slug) {
+      slug = `novel_${Date.now().toString(36)}`;
     }
 
-    const projectDir = path.join(getNovelProjectsRoot(), slug);
+    const projectDir = path.join(projectsRoot, slug);
     const sourceDir = path.join(projectDir, 'source');
+    const isNewManualOverwrite = !hasWriterCharacters && isExplicitSlug && fs.existsSync(projectDir);
+    if (isNewManualOverwrite && String(form.get('resetExisting') || '1') === '1') {
+      // Clear stale bible/storyboard/parsed chapters so the new novel never mixes with the old one
+      for (const staleDir of ['bible', 'storyboard']) {
+        const target = path.join(projectDir, staleDir);
+        if (fs.existsSync(target)) {
+          fs.rmSync(target, { recursive: true, force: true });
+        }
+      }
+      const oldParsed = path.join(sourceDir, 'parsed_chapters.json');
+      if (fs.existsSync(oldParsed)) {
+        fs.unlinkSync(oldParsed);
+      }
+    }
     fs.mkdirSync(sourceDir, { recursive: true });
 
     // Remove stale original.* files with different extension

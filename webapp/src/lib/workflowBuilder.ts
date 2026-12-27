@@ -31,6 +31,16 @@ export function buildComfyPrompt(config: PromptConfig): Record<string, any> {
 // -------------------------------------------------------------
 // Common Utilities for MiniMax-H3
 // -------------------------------------------------------------
+/**
+ * Snap target frame count to the MiniMax H3 valid grid: (17k + 5) at 24fps.
+ * Examples: 56 (~2.3s), 73 (~3.0s), 124 (~5.2s), 243 (~10.1s), 260 (~10.8s), 277 (~11.5s), 362 (~15.1s), 481 (~20.0s), 719 (~30.0s)
+ */
+export function snapFramesToMiniMaxGrid(targetFrames: number): number {
+  const raw = Number.isFinite(targetFrames) && targetFrames > 0 ? targetFrames : 124;
+  const k = Math.max(3, Math.round((raw - 5) / 17));
+  return Math.min(719, 17 * k + 5);
+}
+
 function prepareMiniMaxCommon(config: PromptConfig, isNaturalMaster: boolean, isMusicVideo: boolean) {
   const seed = config.randomizeSeed
     ? Math.floor(Math.random() * 9007199254740991)
@@ -52,17 +62,8 @@ function prepareMiniMaxCommon(config: PromptConfig, isNaturalMaster: boolean, is
   if (safeWidth > 1344) safeWidth = 1344;
   if (safeHeight > 1344) safeHeight = 1344;
 
-  // MiniMax H3 frame length constraint: (17k + 5) grid at 24fps
-  // 56 frames (~2.3s), 73 frames (~3.0s), 124 frames (~5.1s), 243 frames (~10.1s), 362 frames (~15.1s),
-  // 481 frames (~20.0s with Context Windows), 719 frames (~30.0s with Context Windows)
-  let safeLength = 124;
-  if (config.frames <= 56) safeLength = 56;
-  else if (config.frames <= 81) safeLength = 73;
-  else if (config.frames <= 150) safeLength = 124;
-  else if (config.frames <= 260) safeLength = 243;
-  else if (config.frames <= 380) safeLength = 362;
-  else if (config.frames <= 500) safeLength = 481;
-  else safeLength = 719;
+  // MiniMax H3 frame length constraint: exact (17k + 5) grid at 24fps
+  const safeLength = snapFramesToMiniMaxGrid(config.frames);
 
   return { seed, promptText, safeWidth, safeHeight, safeLength };
 }
@@ -85,12 +86,22 @@ interface MiniMaxVideoOptions {
  *      (`ref_images.ref_image_0` / `ref_videos.ref_video_0`) so character identity stays locked while
  *      the entire body moves freely from Frame 1 without first-frame pixel stickiness.
  */
+function makeRunTag(): string {
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const yy = String(now.getFullYear()).slice(-2);
+  return `${yy}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+}
+
 function buildTelaMiniMaxVideoGraph(
   config: PromptConfig,
   options: MiniMaxVideoOptions
 ): Record<string, any> {
+  const hasReferenceVideo = Boolean(
+    config.referenceVideoFilename && config.referenceVideoFilename.trim() !== ''
+  );
   const hasInputImage =
-    config.mode === 'i2v' &&
+    (config.mode === 'i2v' || hasReferenceVideo) &&
     Boolean(
       config.inputImageFilename &&
         config.inputImageFilename.trim() !== '' &&
@@ -103,9 +114,6 @@ function buildTelaMiniMaxVideoGraph(
         config.lastFrameImageFilename.trim() !== '' &&
         config.lastFrameImageFilename !== 'input.png'
     );
-  const hasReferenceVideo = Boolean(
-    config.referenceVideoFilename && config.referenceVideoFilename.trim() !== ''
-  );
 
   const useR2vNode =
     hasReferenceVideo || (hasInputImage && config.videoRefMode === 'r2v_character_ref');
@@ -122,9 +130,16 @@ function buildTelaMiniMaxVideoGraph(
   // TelaVideoRender clamps seed to 32-bit unsigned integer (0..0xFFFFFFFF)
   const telaSeed = Math.abs(Math.floor(seed)) % 0xffffffff;
 
-  let effectivePrompt = promptText;
+  const telaAudioMode: 'generate' | 'forced' | 'none' =
+    config.telaAudioMode || (hasReferenceVideo ? 'forced' : 'generate');
+
+  // When audio is 'forced' (locked to reference video) or 'none', do NOT append an ambient Audio: block
+  let effectivePrompt =
+    telaAudioMode === 'generate' ? promptText : (config.positivePrompt || '').trim();
   if (useR2vNode && hasInputImage && !/<Picture\s+\d+>/i.test(effectivePrompt)) {
-    effectivePrompt = `Use <Picture 1> as the character reference, preserving exact face, hair, and natural body proportions. ${effectivePrompt}`;
+    effectivePrompt = hasReferenceVideo
+      ? `Use <Picture 1> as the character reference, preserving exact face, hair, and natural body proportions, while following the exact motion, choreography, and timing of the reference video. ${effectivePrompt}`
+      : `Use <Picture 1> as the character reference, preserving exact face, hair, and natural body proportions. ${effectivePrompt}`;
   }
 
   const uncensoredStrength = options.allowUncensoredLora
@@ -193,7 +208,7 @@ function buildTelaMiniMaxVideoGraph(
         "size": `${safeWidth}x${safeHeight}`,
         "frames": safeLength,
         "seed": telaSeed,
-        "audio": "generate",
+        "audio": telaAudioMode,
         "model": baseUnetName,
         "quant": "",
         "steps": effectiveSteps,
@@ -228,7 +243,7 @@ function buildTelaMiniMaxVideoGraph(
     "92": {
       "class_type": "SaveVideo",
       "inputs": {
-        "filename_prefix": `${options.filenamePrefix}_Tela${isNaturalMaster ? '_Natural' : ''}`,
+        "filename_prefix": `${options.filenamePrefix}_Tela${isNaturalMaster ? '_Natural' : ''}_${makeRunTag()}`,
         "format": "auto",
         "codec": "auto",
         "video": ["130", 0]
@@ -300,7 +315,7 @@ function buildMiniMaxVideoGraph(
   config: PromptConfig,
   options: MiniMaxVideoOptions
 ): Record<string, any> {
-  if (config.videoRenderEngine === 'tela_engine') {
+  if (config.videoRenderEngine !== 'comfy_native') {
     return buildTelaMiniMaxVideoGraph(config, options);
   }
   const hasInputImage =
@@ -504,8 +519,8 @@ function buildMiniMaxVideoGraph(
       "class_type": "SaveVideo",
       "inputs": {
         "filename_prefix": isNaturalMaster
-          ? `${options.filenamePrefix}_Natural`
-          : options.filenamePrefix,
+          ? `${options.filenamePrefix}_Natural_${makeRunTag()}`
+          : `${options.filenamePrefix}_${makeRunTag()}`,
         "format": "auto",
         "codec": "auto",
         "video": ["130", 0]

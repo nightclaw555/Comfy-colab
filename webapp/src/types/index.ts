@@ -12,6 +12,7 @@ export type VideoReferenceMode = 'i2v_first_frame' | 'r2v_character_ref';
 export type VideoR2vCheckpoint = 'hybrid' | 'pure_ref2va';
 export type VideoRenderEngine = 'comfy_native' | 'tela_engine';
 export type TelaStepCacheMode = '' | 'tea' | 'reuse' | 'reuse+tea';
+export type TelaAudioMode = 'generate' | 'forced' | 'none';
 export type VideoUpscalerEngine = 'relayvsr_x2' | 'relayvsr_x4' | 'seedvr2_7b_2x' | 'seedvr2_7b_3x';
 export type SeedVR2ColorFix = 'lab' | 'wavelet' | 'adain' | 'none';
 
@@ -30,6 +31,7 @@ export interface PromptConfig {
   videoR2vCheckpoint?: VideoR2vCheckpoint;
   videoRenderEngine?: VideoRenderEngine;
   telaStepCache?: TelaStepCacheMode;
+  telaAudioMode?: TelaAudioMode;
   enableSparkAttention?: boolean;
   sparkKeepPercent?: number;
   enableContextWindows?: boolean;
@@ -98,6 +100,7 @@ export interface QueueItem {
   outputFilename?: string;
   durationSeconds?: number;
   usedSeed?: number;
+  isIntermediateStoryShot?: boolean;
 }
 
 export interface GpuStats {
@@ -109,14 +112,102 @@ export interface GpuStats {
   temperature_c: number;
 }
 
+export interface LocalRamSnapshot {
+  total_gb: number;
+  used_gb: number;
+  free_gb: number;
+  percent: number;
+}
+
+export interface LocalOllamaRunningModel {
+  name: string;
+  size_gb: number;
+  vram_gb: number;
+  context_length?: number;
+  expires_at?: string;
+}
+
+export interface LocalGenerationSnapshot {
+  status: 'idle' | 'queueing' | 'executing' | 'cancelling' | 'completed' | 'error' | 'cancelled';
+  engine: string;
+  progress: number;
+  current_node: string;
+  node_type: string;
+  step: number;
+  max_steps: number;
+  elapsed_seconds: number;
+  estimated_remaining_seconds?: number | null;
+  error_msg?: string | null;
+  result_images?: string[];
+}
+
+export interface LocalPipelineJobSnapshot {
+  kind: 'novel' | 'mv';
+  id: string;
+  stage: string;
+  project: string;
+  status: 'running' | 'completed' | 'failed' | 'cancelled';
+  startedAt: number;
+  finishedAt?: number;
+  exitCode: number | null;
+  logCount: number;
+  latestLine?: string;
+  logs?: string[];
+}
+
+export interface LocalLogBucket {
+  lines: string[];
+  totalLines: number;
+  hasError: boolean;
+  recentErrors: string[];
+  source: string;
+}
+
+export interface LocalLiveStatus {
+  available: boolean;
+  timestamp: number;
+  reason?: string;
+  gpu: GpuStats | null;
+  ram: LocalRamSnapshot | null;
+  services: {
+    fluxHub: { online: boolean; url: string };
+    comfyui: { online: boolean; portActive: boolean; queueRunning: number; queuePending: number };
+    tela: { online: boolean; installed: boolean; activeProfile?: string | null; port?: number };
+    ollama: { online: boolean; url: string; runningModels: LocalOllamaRunningModel[] };
+  };
+  generation: LocalGenerationSnapshot | null;
+  pipelineJobs: LocalPipelineJobSnapshot[];
+  isBusy: boolean;
+  activeSummary: string;
+  logs?: {
+    comfyui: LocalLogBucket;
+    tela: LocalLogBucket;
+    pipeline: LocalLogBucket & { label: string };
+  };
+}
+
+export interface ColabTelaActiveJob {
+  id: string;
+  status: string;
+  progress: number;
+  elapsed_s: number;
+  frames?: number | null;
+  size?: string | null;
+  model?: string | null;
+}
+
 export interface SidecarHealth {
   status: string;
   uptime_seconds: number;
   uptime_formatted: string;
   gpu?: GpuStats;
   comfy_running: boolean;
+  comfy_queue_running?: number;
+  comfy_queue_pending?: number;
   tela_running?: boolean;
   tela_port?: number;
+  tela_jobs_in_progress?: number;
+  tela_active_job?: ColabTelaActiveJob | null;
   llm_running?: boolean;
   llm_port?: number;
   llm_model?: string | null;
@@ -137,6 +228,9 @@ export interface ConnectionConfig {
   isSidecarConnected: boolean;
   isLlmConnected: boolean;
   isTelaConnected?: boolean;
+  colabTelaJob?: ColabTelaActiveJob | null;
+  colabComfyQueueRunning?: number;
+  colabComfyQueuePending?: number;
   gpuStats?: GpuStats;
   availableTextEncoders?: string[];
   llmModel?: string;
@@ -166,6 +260,8 @@ export type PromptLighting =
   | 'studio_softbox';
 export type MangaSubStyle = 'seinen_bw' | 'webtoon_color' | 'anime_25d' | 'dark_fantasy_comic';
 
+export type StoryboardPromptFormat = 'prose' | 'six_section';
+
 export interface StoryboardPanel {
   panelNumber: number;
   title: string;
@@ -173,6 +269,7 @@ export interface StoryboardPanel {
   shotType: string;
   mood: string;
   visualPrompt: string;
+  motionPrompt?: string;
   audioPrompt?: string;
   negativePrompt?: string;
 }
@@ -190,6 +287,7 @@ export interface SavedPromptEntry {
   negativePrompt?: string;
   characterBible?: string;
   panels?: StoryboardPanel[];
+  promptFormat?: StoryboardPromptFormat;
   targetTaskMode?: TaskMode;
   referenceImageFilename?: string;
 }
@@ -269,6 +367,61 @@ export interface NovelBible {
   locations: NovelLocation[];
 }
 
+export type MangaBubbleType = 'speech' | 'thought' | 'shout' | 'narration' | 'sfx';
+export type MangaReadingOrder = 'right_to_left' | 'left_to_right';
+export type MangaColorMode = 'bw' | 'color';
+export type MangaLayoutTemplateId =
+  | 'manga_5_inset'
+  | 'manga_4_classic'
+  | 'manga_4_drama'
+  | 'manga_3_finale'
+  | 'manga_2_spread'
+  | 'manga_1_splash';
+
+export interface MangaBubble {
+  id: string;
+  speaker_id?: string;
+  text_th: string;
+  type: MangaBubbleType;
+  x: number;
+  y: number;
+  tail_x?: number | null;
+  tail_y?: number | null;
+  connected_to?: string;
+  font_scale?: number;
+}
+
+export interface MangaPagePanel {
+  shot_id: number;
+  slot: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  z_index: number;
+  is_inset: boolean;
+  popout_image_rel?: string;
+}
+
+export interface MangaPage {
+  page_id: string;
+  page_number: number;
+  chapter_index: number;
+  layout_template: MangaLayoutTemplateId;
+  reading_order: MangaReadingOrder;
+  color_mode: MangaColorMode;
+  panels: MangaPagePanel[];
+}
+
+export interface MangaComicPages {
+  title: string;
+  reading_order: MangaReadingOrder;
+  color_mode: MangaColorMode;
+  bw_contrast?: number;
+  updated_at: string;
+  pages: MangaPage[];
+}
+
 export interface NovelShot {
   shot_id: number;
   shot_code: string;
@@ -279,6 +432,7 @@ export interface NovelShot {
   thai_story_beat: string;
   character_ids: string[];
   character_states?: Record<string, { consciousness?: string; eyes?: string; posture?: string }>;
+  wardrobe?: Record<string, string>;
   location_id: string;
   shot_type: string;
   camera_angle: string;
@@ -309,6 +463,7 @@ export interface NovelShot {
   qa_checked_at?: string | null;
   video_status: 'pending' | 'completed' | 'failed';
   video_rel?: string | null;
+  bubbles?: MangaBubble[];
 }
 
 export interface NovelStoryboard {
@@ -318,6 +473,14 @@ export interface NovelStoryboard {
   aspect_ratio: NovelAspectRatio;
   updated_at?: string;
   total_shots: number;
+  scene_outfits?: Array<{
+    outfit_id: string;
+    char_id: string;
+    label_th: string;
+    outfit_prompt_en: string;
+    used_in_shots?: number[];
+    ref_image_rel?: string;
+  }>;
   shots: NovelShot[];
 }
 
@@ -373,6 +536,7 @@ export interface NovelProject {
   parsedSummary: NovelParsedSummary | null;
   bible: NovelBible | null;
   storyboard: NovelStoryboard | null;
+  comicPages?: MangaComicPages | null;
   files: {
     refs: Record<string, { size: number; mtimeMs: number }>;
     locations: Record<string, { size: number; mtimeMs: number }>;
@@ -446,12 +610,58 @@ export interface NovelWriterStylePreset {
   updated_at?: string;
 }
 
+export type NovelWriterNarrativeStructure =
+  | 'linear'
+  | 'in_medias_res'
+  | 'mystery_hook_first'
+  | 'flashback_woven'
+  | 'rashomon_multi_pov'
+  | 'countdown_escalation'
+  | 'reverse_chronology'
+  | 'custom';
+
+export type NovelWriterEndingStyle =
+  | 'happy'
+  | 'bittersweet'
+  | 'bad_ending'
+  | 'bleak_tragic'
+  | 'twist_ending'
+  | 'open_ending'
+  | 'pyrrhic'
+  | 'custom';
+
+export type NovelWriterBeatType =
+  | 'hook'
+  | 'foreshadow'
+  | 'escalation'
+  | 'flashback'
+  | 'midpoint_shift'
+  | 'betrayal'
+  | 'twist_reveal'
+  | 'climax'
+  | 'ending'
+  | 'custom';
+
+export interface NovelWriterStoryBeat {
+  id: string;
+  chapter_hint: string;
+  beat_type: NovelWriterBeatType;
+  title: string;
+  detail: string;
+  secret_until?: boolean;
+}
+
 export interface NovelWriterProject {
   slug: string;
   title: string;
   genre: string;
   synopsis: string;
   world_setting: string;
+  narrative_structure?: NovelWriterNarrativeStructure;
+  ending_style?: NovelWriterEndingStyle;
+  plot_twists?: string[];
+  twist_blueprint?: string;
+  story_beats?: NovelWriterStoryBeat[];
   writing_style_preset_id?: string;
   writing_style: string;
   pronoun_rules?: string;

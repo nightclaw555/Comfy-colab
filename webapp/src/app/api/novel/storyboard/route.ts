@@ -10,6 +10,7 @@ const ALLOWED_SHOT_FIELDS = [
   'thai_story_beat',
   'character_ids',
   'character_states',
+  'wardrobe',
   'location_id',
   'shot_type',
   'camera_angle',
@@ -30,6 +31,7 @@ const ALLOWED_SHOT_FIELDS = [
   'motion_prompt_en',
   'audio_prompt_en',
   'dialogue_or_narration_th',
+  'bubbles',
   'panel_status',
 ];
 

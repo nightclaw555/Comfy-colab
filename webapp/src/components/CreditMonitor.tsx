@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, Zap, AlertTriangle, ShieldCheck, Sparkles, Cpu, Power } from 'lucide-react';
 
-import { LlmProviderMode } from '../types';
+import { LlmProviderMode, LocalLiveStatus } from '../types';
+import { formatColabModelLabel } from '../lib/promptPlus';
 
 interface CreditMonitorProps {
   isConnected: boolean;
@@ -12,12 +13,14 @@ interface CreditMonitorProps {
   isTelaConnected?: boolean;
   llmProviderMode?: LlmProviderMode;
   llmProfile?: string;
+  llmModel?: string;
   onEmergencyShutdown: () => void;
   onFreeVram?: () => Promise<void> | void;
   activeJobCount: number;
   isLocal?: boolean;
   gpuName?: string;
   vramTotalMb?: number;
+  localStatus?: LocalLiveStatus | null;
 }
 
 export const CreditMonitor: React.FC<CreditMonitorProps> = ({
@@ -27,12 +30,14 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
   isTelaConnected = false,
   llmProviderMode = 'colab_local',
   llmProfile = '',
+  llmModel = '',
   onEmergencyShutdown,
   onFreeVram,
   activeJobCount,
   isLocal = false,
   gpuName = '',
   vramTotalMb = 0,
+  localStatus = null,
 }) => {
   const TOTAL_MONTHLY_CREDITS = 200;
   const lowerGpu = (gpuName + ' ' + llmProfile).toLowerCase();
@@ -91,24 +96,71 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
   const remainingCredits = Math.max(0, TOTAL_MONTHLY_CREDITS - totalConsumedCredits);
   const isIdle = !isLocal && isConnected && activeJobCount === 0 && sessionSeconds > 300;
 
+  const localOnlineEngines: string[] = [];
+  if (localStatus?.services.fluxHub.online) localOnlineEngines.push('FLUX Hub');
+  if (localStatus?.services.comfyui.online) localOnlineEngines.push('ComfyUI');
+  if (localStatus?.services.tela.online) localOnlineEngines.push('Tela');
+  if (localStatus?.services.ollama.online) localOnlineEngines.push('Ollama');
+
+  const hasLocalStatus = Boolean(
+    localStatus?.available && (localStatus.gpu || localOnlineEngines.length > 0)
+  );
+  const shortLocalGpu = localStatus?.gpu?.name
+    ? localStatus.gpu.name
+        .replace(/^NVIDIA\s+GeForce\s+/i, '')
+        .replace(/^NVIDIA\s+/i, '')
+        .trim()
+    : 'Local PC GPU';
+
   return (
     <div className="bg-studio-900/90 border border-studio-800 rounded-2xl px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-3">
       {/* Left: GPU & Auto-Model Detection Badge */}
       <div className="flex flex-wrap items-center gap-2.5">
-        <div className={`flex items-center space-x-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
-          isConnected
-            ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-            : 'bg-studio-950 text-gray-400 border-studio-800'
-        }`}>
-          <Cpu className={`w-4 h-4 ${isConnected ? 'text-emerald-400' : 'text-gray-500'}`} />
+        <div
+          className={`flex items-center space-x-2 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
+            isConnected || hasLocalStatus
+              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+              : 'bg-studio-950 text-gray-400 border-studio-800'
+          }`}
+        >
+          <Cpu
+            className={`w-4 h-4 ${
+              isConnected || hasLocalStatus ? 'text-emerald-400' : 'text-gray-500'
+            }`}
+          />
           <span>
             {isConnected
               ? isLocal
                 ? 'Local PC GPU Connected'
                 : `${gpuName || 'Colab GPU'} (${vramTotalMb ? `${Math.round(vramTotalMb / 1024)}GB` : 'Online'})`
+              : hasLocalStatus && localStatus
+              ? localStatus.gpu && localStatus.gpu.memory_total_mb > 0
+                ? `💻 Local: ${shortLocalGpu} (${(localStatus.gpu.memory_used_mb / 1024).toFixed(1)}/${(
+                    localStatus.gpu.memory_total_mb / 1024
+                  ).toFixed(0)}GB${
+                    localStatus.gpu.temperature_c > 0
+                      ? ` · ${Math.round(localStatus.gpu.temperature_c)}°C`
+                      : ''
+                  })`
+                : '💻 Local PC Ready'
               : 'GPU Offline (สามารถจัดคิวงานล่วงหน้าได้ฟรี)'}
           </span>
         </div>
+
+        {/* Live Local Activity / Services Badge when Local PC is active */}
+        {!isConnected && hasLocalStatus && localStatus && (
+          localStatus.isBusy ? (
+            <div className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 border border-cyan-500/40 text-xs font-bold text-cyan-200">
+              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+              <span>⚡ {localStatus.activeSummary}</span>
+            </div>
+          ) : localOnlineEngines.length > 0 ? (
+            <div className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-studio-950 border border-emerald-500/25 text-xs text-emerald-200">
+              <span className="text-gray-400">Local Engine:</span>
+              <span className="font-semibold">{localOnlineEngines.join(' · ')}</span>
+            </div>
+          ) : null
+        )}
 
         {/* Auto-Selected Image Precision / Prompt Mode Badge */}
         <div className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-xs">
@@ -123,7 +175,11 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
             </span>
           ) : isColabLlmActive && !isConnected ? (
             <span className="font-bold text-fuchsia-300">
-              🧠 โหมดเขียนพรอมต์ Qwen4 ({llmProfile || 'Prompt Server'}) — ขยายพรอมต์เสร็จแล้วกดตัด Colab เพื่อสลับไป L4
+              🧠 โหมดเขียนพรอมต์ {formatColabModelLabel(llmModel)} ({llmProfile || 'Prompt Server'}) — ขยายพรอมต์เสร็จแล้วกดตัด Colab เพื่อสลับไป L4
+            </span>
+          ) : !isConnected && hasLocalStatus ? (
+            <span className="font-bold text-emerald-300">
+              🏠 กำลังใช้งานฝั่ง Local PC (ฟรี 100% · ไม่เสียเครดิต Colab)
             </span>
           ) : (
             <>
@@ -138,6 +194,12 @@ export const CreditMonitor: React.FC<CreditMonitorProps> = ({
             </>
           )}
         </div>
+
+        {isConnected && !isLocal && localStatus?.isBusy && (
+          <div className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-xs font-semibold text-emerald-200">
+            <span>💻 Local: {localStatus.activeSummary}</span>
+          </div>
+        )}
 
         {isTelaConnected && (
           <div className="flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-xs font-semibold text-cyan-300">

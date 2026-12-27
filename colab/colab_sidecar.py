@@ -151,6 +151,58 @@ def check_tela_running(port: int = TELA_PORT) -> bool:
         return s.connect_ex(("127.0.0.1", port)) == 0
 
 
+def get_tela_active_job(port: int = TELA_PORT) -> dict:
+    """Query Tela /v1/videos for active/queued jobs so Studio UI shows real-time Colab progress."""
+    try:
+        resp = requests.get(f"http://127.0.0.1:{port}/v1/videos", timeout=2.0)
+        if not resp.ok:
+            return {"tela_jobs_in_progress": 0, "tela_active_job": None}
+        payload = resp.json()
+        items = payload.get("data") if isinstance(payload, dict) else []
+        if not isinstance(items, list):
+            return {"tela_jobs_in_progress": 0, "tela_active_job": None}
+        active = [
+            it for it in items
+            if isinstance(it, dict) and str(it.get("status") or "").lower() in ("in_progress", "queued", "running")
+        ]
+        if not active:
+            return {"tela_jobs_in_progress": 0, "tela_active_job": None}
+        # Prefer in_progress/running over queued
+        active.sort(key=lambda x: 0 if str(x.get("status") or "").lower() in ("in_progress", "running") else 1)
+        job = active[0]
+        return {
+            "tela_jobs_in_progress": len(active),
+            "tela_active_job": {
+                "id": str(job.get("id") or ""),
+                "status": str(job.get("status") or "in_progress"),
+                "progress": float(job.get("progress") or 0),
+                "elapsed_s": float(job.get("elapsed_s") or 0),
+                "frames": int(job["frames"]) if job.get("frames") is not None else None,
+                "size": str(job["size"]) if job.get("size") else None,
+                "model": str(job["model"]) if job.get("model") else None,
+            },
+        }
+    except Exception:
+        return {"tela_jobs_in_progress": 0, "tela_active_job": None}
+
+
+def get_comfy_queue_counts(port: int = 8188) -> dict:
+    """Query local ComfyUI /queue for running and pending job counts."""
+    try:
+        resp = requests.get(f"http://127.0.0.1:{port}/queue", timeout=1.5)
+        if not resp.ok:
+            return {"comfy_queue_running": 0, "comfy_queue_pending": 0}
+        data = resp.json()
+        running = data.get("queue_running") if isinstance(data, dict) else []
+        pending = data.get("queue_pending") if isinstance(data, dict) else []
+        return {
+            "comfy_queue_running": len(running) if isinstance(running, list) else 0,
+            "comfy_queue_pending": len(pending) if isinstance(pending, list) else 0,
+        }
+    except Exception:
+        return {"comfy_queue_running": 0, "comfy_queue_pending": 0}
+
+
 def get_llm_status() -> dict:
     """Read local llama-server health, model id, and hardware runtime metadata."""
     running = check_llm_running(LLM_PORT)
@@ -286,6 +338,9 @@ def health_check():
     gpu = get_gpu_info()
     uptime_sec = time.time() - START_TIME
     comfy_alive = check_comfy_running(8188)
+    tela_alive = check_tela_running(TELA_PORT)
+    tela_job_info = get_tela_active_job(TELA_PORT) if tela_alive else {"tela_jobs_in_progress": 0, "tela_active_job": None}
+    comfy_queue_info = get_comfy_queue_counts(8188) if comfy_alive else {"comfy_queue_running": 0, "comfy_queue_pending": 0}
     llm_status = get_llm_status()
     llm_alive = llm_status["llm_running"]
     if comfy_alive and llm_alive:
@@ -304,8 +359,10 @@ def health_check():
         "gpu": gpu,
         "comfy_running": comfy_alive,
         "comfy_port": 8188,
-        "tela_running": check_tela_running(TELA_PORT),
+        **comfy_queue_info,
+        "tela_running": tela_alive,
         "tela_port": TELA_PORT,
+        **tela_job_info,
         **llm_status,
         "server_mode": server_mode,
     }
@@ -917,6 +974,25 @@ def get_comfyui_logs(lines: int = 150):
 
         tail_lines = all_lines[-lines:] if len(all_lines) > lines else all_lines
         log_text = "".join(tail_lines)
+        total_lines_count = len(all_lines)
+        combined_tail = list(tail_lines)
+
+        tela_log_path = "/content/tela_serve.log"
+        if os.path.exists(tela_log_path):
+            try:
+                tela_stat = os.stat(tela_log_path)
+                is_tela_recent = (time.time() - tela_stat.st_mtime) < 1800
+                if tela_stat.st_size > 0 and (check_tela_running() or is_tela_recent):
+                    with open(tela_log_path, "r", encoding="utf-8", errors="replace") as tf:
+                        tela_all_lines = tf.readlines()
+                    if tela_all_lines:
+                        tela_tail_limit = min(60, max(1, lines))
+                        tela_tail = tela_all_lines[-tela_tail_limit:]
+                        log_text += "\n--- [Tela Engine :8765 Live Log] ---\n" + "".join(tela_tail)
+                        total_lines_count += len(tela_all_lines)
+                        combined_tail.extend(tela_tail)
+            except Exception as tela_err:
+                log_text += f"\n--- [Tela Engine :8765 Live Log error: {tela_err}] ---\n"
 
         recent_errors = []
         error_keywords = [
@@ -930,10 +1006,10 @@ def get_comfyui_logs(lines: int = 150):
             "Error occurred when executing",
             "Exception:"
         ]
-        for i, line in enumerate(tail_lines):
+        for i, line in enumerate(combined_tail):
             for kw in error_keywords:
                 if kw in line:
-                    context = "".join(tail_lines[max(0, i - 1) : min(len(tail_lines), i + 8)]).strip()
+                    context = "".join(combined_tail[max(0, i - 1) : min(len(combined_tail), i + 8)]).strip()
                     if context not in recent_errors:
                         recent_errors.append(context)
                     break
@@ -941,8 +1017,8 @@ def get_comfyui_logs(lines: int = 150):
         return {
             "exists": True,
             "logs": log_text,
-            "total_lines": len(all_lines),
-            "tail_count": len(tail_lines),
+            "total_lines": total_lines_count,
+            "tail_count": len(combined_tail),
             "has_error": len(recent_errors) > 0,
             "recent_errors": recent_errors[-3:]
         }

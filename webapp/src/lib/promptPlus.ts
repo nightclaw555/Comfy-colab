@@ -8,6 +8,7 @@ import {
   PromptLighting,
   PromptPlusStyle,
   StoryboardPanel,
+  StoryboardPromptFormat,
   TaskMode,
   VideoReferenceMode,
 } from '../types';
@@ -94,6 +95,22 @@ export function formatOllamaModelLabel(modelId?: string): string {
   return raw;
 }
 
+export function formatColabModelLabel(modelId?: string): string {
+  const raw = (modelId || '').trim().split('/').pop() || '';
+  if (!raw) return 'Colab LLM';
+  const lower = raw.toLowerCase();
+  if (lower.includes('gemma4-26b') || lower.includes('gemma-4-26b')) return 'Gemma4 26B-A4B';
+  if (lower.includes('gemma4-31b') || lower.includes('gemma-4-31b')) return 'Gemma4 31B';
+  if (lower.includes('gemma4-12b') || lower.includes('gemma-4-12b')) return 'Gemma4 12B';
+  if (lower.includes('muse-glimmer-1.5-30b') || lower.includes('muse-glimmer-1_5-30b')) return 'Muse Glimmer 1.5 30B';
+  if (lower.includes('qwen4-35b')) return 'Qwen4 35B-A3B';
+  return raw
+    .replace(/-uncensored/gi, '')
+    .replace(/-heretic/gi, '')
+    .replace(/-unbound/gi, '')
+    .trim() || 'Colab LLM';
+}
+
 export function modelSupportsVision(
   providerMode: LlmProviderMode,
   modelId?: string,
@@ -137,6 +154,7 @@ export interface ExpandPromptParams {
   nsfwImageEngine?: NsfwImageEngine;
   videoRefMode?: VideoReferenceMode;
   hasReferenceImage?: boolean;
+  hasReferenceVideo?: boolean;
   referenceImageBase64?: string;
   useVision?: boolean;
 }
@@ -160,10 +178,19 @@ export interface StoryboardGenerateParams {
   normalImageEngine?: NormalImageEngine;
   nsfwImageEngine?: NsfwImageEngine;
   videoRefMode?: VideoReferenceMode;
+  promptFormat?: StoryboardPromptFormat;
   hasReferenceImage?: boolean;
   referenceImageBase64?: string;
   useVision?: boolean;
   existingCharacterBible?: string;
+}
+
+export function extractMotionOnlyFromSixSection(visualPrompt: string): string {
+  if (!visualPrompt) return '';
+  const match = visualPrompt.match(
+    /(?:^|\n)\s*(?:6\.\s*)?(?:Motion\s*&\s*Performance|Motion|Pose\s*&\s*Expression)\s*:\s*([\s\S]+?)(?=\n\s*(?:\d+\.\s*)?[A-Za-z][A-Za-z\s&]+:|$)/i
+  );
+  return match?.[1]?.trim() || '';
 }
 
 export interface StoryboardGenerateResult {
@@ -307,18 +334,42 @@ function getDetailWordRange(detail: PromptDetailLevel): string {
 
 export function buildExpandMessages(params: ExpandPromptParams): LlmMessage[] {
   const isVideo = isVideoPromptMode(params.style, params.taskMode);
+  const isVideoMotionRef = isVideo && Boolean(params.hasReferenceVideo);
   const isVideoLockedRef =
-    isVideo && Boolean(params.hasReferenceImage) && params.videoRefMode !== 'r2v_character_ref';
+    isVideo &&
+    !isVideoMotionRef &&
+    Boolean(params.hasReferenceImage) &&
+    params.videoRefMode !== 'r2v_character_ref';
   const isVideoR2vRef =
-    isVideo && Boolean(params.hasReferenceImage) && params.videoRefMode === 'r2v_character_ref';
+    isVideo &&
+    !isVideoMotionRef &&
+    Boolean(params.hasReferenceImage) &&
+    params.videoRefMode === 'r2v_character_ref';
 
   const detailRange = getDetailWordRange(params.detailLevel);
   const lightingRule = getLightingDirective(params.lighting);
   const intensityRule = getIntensityDirective(params.intensity, params.style);
-  const refTagRule = getReferenceTagInstruction(params);
+  const refTagRule = isVideoMotionRef
+    ? params.hasReferenceImage
+      ? 'IMPORTANT: Both a character reference image (`<Picture 1>`) AND a reference motion video are attached. Reference `<Picture 1>` in Section 1 (Subject) to lock exact face, hair, skin tone, and natural body proportions.'
+      : 'IMPORTANT: A reference motion video is attached. Defer ALL movement, choreography, posture changes, and timing to the reference video.'
+    : getReferenceTagInstruction(params);
 
   const mediaDirective = !isVideo
     ? 'TARGET OUTPUT MEDIA: STILL IMAGE (single frozen frame, NOT a video). Describe composition, static pose/stance, facial expression, outfit, environment, lighting, and camera framing. Do NOT describe temporal motion sequences; set "audioPrompt" to "".'
+    : isVideoMotionRef
+    ? [
+        'TARGET OUTPUT MEDIA: TELA REFERENCE-VIDEO GENERATION (audio: forced, locked to the attached reference video).',
+        'STRICT 6-SECTION STRUCTURE: Write `expandedPrompt` formatted with these exact 6 labeled sections separated by blank lines:',
+        '1. Subject: Describe the character identity, face, hair, and natural body proportions (if a reference image is attached, start with `Use <Picture 1> as the character reference...`).',
+        '2. Outfit: Describe the exact clothing, fabric texture, fit, and accessories.',
+        '3. Setting: Describe the background environment, architecture, and props.',
+        '4. Lighting: Describe natural/practical lighting direction, color tone, and shadows.',
+        '5. Camera: Describe framing, shot scale, lens feel, and aspect-appropriate composition that matches the reference video.',
+        '6. Motion & Performance: Explicitly state that the character follows the exact motion, choreography, posture transitions, timing, and rhythm of the attached reference video, with natural hair/cloth inertia and subtle lifelike facial expression.',
+        'CRITICAL ANTI-CONFLICT RULE: DO NOT invent, narrate, or override specific dance moves, arm/hand gestures, spins, steps, hip/shoulder choreography, or custom motion sequences in ANY section! Let the reference video drive 100% of the motion and timing.',
+        'AUDIO RULE: Set "audioPrompt" to "" (empty string) because Tela uses `audio: forced` to lock directly to the reference video audio track.',
+      ].join('\n')
     : isVideoLockedRef
     ? [
         'TARGET OUTPUT MEDIA: VIDEO CLIP WITH EXISTING REFERENCE IMAGE (Image-to-Video / First-Frame Reference).',
@@ -333,7 +384,10 @@ export function buildExpandMessages(params: ExpandPromptParams): LlmMessage[] {
     : 'TARGET OUTPUT MEDIA: VIDEO CLIP (Text-to-Video, no reference image). Establish the scene, subject, lighting, camera choreography, continuous whole-body motion, realistic physics (gravity, momentum, cloth/hair/object inertia), and matching `audioPrompt`.';
 
   let styleSpec = '';
-  if (isVideoLockedRef) {
+  if (isVideoMotionRef) {
+    styleSpec =
+      'Target engine: Tela Engine MiniMax-H3 Reference-to-Video with forced reference audio. Produce a clean, consistent 6-section English prompt (Subject / Outfit / Setting / Lighting / Camera / Motion & Performance). Preserve exact subject identity and clothing without inventing or describing specific dance moves or custom choreography.';
+  } else if (isVideoLockedRef) {
     if (params.style === 'candid_natural_video') {
       styleSpec =
         'Target engine: MiniMax-H3 Natural Everyday Realism Video + Audio (from existing first frame). Focus on ONE grounded, physically coherent action over 3-5 seconds with coupled whole-body micro-motion, natural cloth/hair/object inertia, subtle handheld camera breathing, and authentic everyday `audioPrompt` (room tone, breathing, soft footsteps, cloth rustle, object foley — no cinematic score). Do NOT re-specify lens, color grading, lighting, or background details already in the reference image.';
@@ -373,18 +427,24 @@ export function buildExpandMessages(params: ExpandPromptParams): LlmMessage[] {
         : 'An image is provided. Inspect the subject (face, hair, skin tone, physique, outfit, setting) carefully and weave matching visual continuity details into the prompt.'
       : '';
 
-  const thaiSummaryInstruction = isVideoLockedRef
+  const thaiSummaryInstruction = isVideoMotionRef
+    ? '  "thaiSummary": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าจัดโครงสร้าง Prompt แบบ 6-Section และล็อกการเคลื่อนไหว/เสียงตามคลิปอ้างอิงอย่างไร (โดยไม่เขียนท่าเต้นทับ)"'
+    : isVideoLockedRef
     ? '  "thaiSummary": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าเพิ่มการขยับตัว ความสมจริงทางฟิสิกส์ และปฏิสัมพันธ์กับวัตถุในฉากอะไรบ้าง (โดยคงฉากและแสงเดิมตามภาพอ้างอิง)"'
     : isVideo
     ? '  "thaiSummary": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าขยายการเคลื่อนไหว ฟิสิกส์ มุมกล้อง แสง และฉากอะไรเพิ่มเข้าไปบ้าง"'
     : '  "thaiSummary": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าขยายแสง อารมณ์ ชุด และฉากอะไรเพิ่มเข้าไปบ้าง"';
+
+  const detailInstruction = isVideoMotionRef
+    ? 'Detail length for expandedPrompt: concise, crisp 6-section structure (~110-185 words total). Use the exact headings: Subject:, Outfit:, Setting:, Lighting:, Camera:, Motion & Performance:.'
+    : `Detail length for expandedPrompt: ${detailRange} of vivid descriptive English (no filler labels like "Subject:" inside the prompt itself). Whenever 2+ people appear, clearly specify each person's frame placement (left/right/foreground/midground), grounded stance/posture, arm/hand/leg positions, and consistent relative height/scale so proportions never distort.`;
 
   const systemPrompt = [
     'You are an elite AI Art Director, Cinematographer, and Prompt Engineer.',
     'The user will provide a brief idea (often in Thai or mixed Thai/English). Understand every nuance, cultural context, and intent accurately.',
     mediaDirective,
     styleSpec,
-    `Detail length for expandedPrompt: ${detailRange} of vivid descriptive English (no filler labels like "Subject:" inside the prompt itself). Whenever 2+ people appear, clearly specify each person's frame placement (left/right/foreground/midground), grounded stance/posture, arm/hand/leg positions, and consistent relative height/scale so proportions never distort.`,
+    detailInstruction,
     lightingInstruction,
     intensityRule,
     refTagRule,
@@ -392,7 +452,7 @@ export function buildExpandMessages(params: ExpandPromptParams): LlmMessage[] {
     'Return ONLY valid JSON with these exact keys (no markdown fences, no commentary):',
     '{',
     '  "expandedPrompt": "Rich English prompt ready for generation",',
-    `  "audioPrompt": "${isVideo ? 'English sound/foley/ambience prompt matching the video physics and motion' : 'Empty string "" because this is a still image'}",`,
+    `  "audioPrompt": "${isVideo && !isVideoMotionRef ? 'English sound/foley/ambience prompt matching the video physics and motion' : 'Empty string ""'}",`,
     '  "negativePrompt": "Concise tailored English negative prompt avoiding artifacts, bad anatomy, plastic skin, unwanted styles",',
     thaiSummaryInstruction,
     '}',
@@ -423,19 +483,32 @@ export function buildRefineMessages(params: {
   intensity: PromptIntensity;
   taskMode?: TaskMode;
   hasReferenceImage?: boolean;
+  hasReferenceVideo?: boolean;
   videoRefMode?: VideoReferenceMode;
 }): LlmMessage[] {
   const isVideo = isVideoPromptMode(params.style, params.taskMode);
+  const isVideoMotionRef = isVideo && Boolean(params.hasReferenceVideo);
   const isVideoLockedRef =
-    isVideo && Boolean(params.hasReferenceImage) && params.videoRefMode !== 'r2v_character_ref';
+    isVideo &&
+    !isVideoMotionRef &&
+    Boolean(params.hasReferenceImage) &&
+    params.videoRefMode !== 'r2v_character_ref';
 
   const mediaNote = !isVideo
     ? 'TARGET OUTPUT MEDIA: STILL IMAGE (single frozen frame). Set "audioPrompt" to "".'
+    : isVideoMotionRef
+    ? 'TARGET OUTPUT MEDIA: TELA REFERENCE-VIDEO GENERATION (6-Section prompt, audio: forced). MUST keep the exact 6-section headings (Subject:, Outfit:, Setting:, Lighting:, Camera:, Motion & Performance:). NEVER invent or describe specific dance moves, arm/hand gestures, steps, or custom choreography — defer 100% of motion and timing to the reference video. Set "audioPrompt" to "".'
     : isVideoLockedRef
     ? 'TARGET OUTPUT MEDIA: VIDEO CLIP WITH LOCKED REFERENCE IMAGE (Image-to-Video). Preserve the exact scene, background, outfit, and lighting from the reference image — DO NOT redefine or invent a new scene or lighting. Focus only on realistic physics, gravity, inertia, and natural movement of people and objects in the scene.'
     : 'TARGET OUTPUT MEDIA: VIDEO CLIP. Focus on continuous natural motion, physical realism, and matching "audioPrompt".';
 
-  const instruction = isVideoLockedRef
+  const instruction = isVideoMotionRef
+    ? params.action === 'more_detail'
+      ? 'Refine the 6-section prompt with richer visual detail in Subject, Outfit, Setting, Lighting, and Camera — keeping Motion & Performance strictly deferred to the reference video with NO invented dance moves.'
+      : params.action === 'shorter'
+      ? 'Tighten the 6-section prompt to crisp, high-signal wording (~90-125 words) while keeping all 6 section headings and deferring all motion to the reference video.'
+      : 'Reimagine the Outfit, Setting, or Lighting details while keeping the exact 6-section structure, character identity, and Motion & Performance strictly locked to the reference video.'
+    : isVideoLockedRef
     ? params.action === 'more_detail'
       ? 'Enrich the motion and physical realism by ~30% with finer coupled whole-body kinematics (breathing, weight shift, shoulder/neck balance, blinking), natural hair/fabric/object inertia, gravity, and realistic physical contact with props — WITHOUT adding or changing scene, background, outfit, or lighting.'
       : params.action === 'shorter'
@@ -468,6 +541,8 @@ export function buildRefineMessages(params: {
 export function buildStoryboardMessages(params: StoryboardGenerateParams): LlmMessage[] {
   const isVideo =
     params.style === 'cinematic_video' || params.style === 'candid_natural_video';
+  const useSixSection = params.promptFormat === 'six_section';
+  const sixthHeading = isVideo ? 'Motion & Performance' : 'Pose & Expression';
   const refTagRule = getReferenceTagInstruction({
     hasReferenceImage: params.hasReferenceImage,
     taskMode: params.taskMode,
@@ -487,10 +562,32 @@ export function buildStoryboardMessages(params: StoryboardGenerateParams): LlmMe
       ? 'Cinematic sequential video shots (5 seconds each) with smooth motion, camera choreography, and matching audioPrompt per shot.'
       : 'High-resolution 4K editorial photo sequence.';
 
+  const formatInstruction = useSixSection
+    ? [
+        `HYBRID 6-SECTION FORMAT (STRICT): Write EVERY panel's \`visualPrompt\` with these exact 6 labeled sections separated by blank lines:`,
+        `- Subject: Consistent character identity, face, hair, skin tone, natural body proportions (repeat key anchors from characterBible; if a reference image is attached, naturally include \`<image1>\` or \`<Picture 1>\` as instructed).`,
+        `- Outfit: Exact clothing, fabric texture, fit, and accessories (keep consistent unless the story explicitly changes outfit).`,
+        `- Setting: Background environment, architecture, and key props with clear spatial placement.`,
+        `- Lighting: Light direction, color tone, and shadow character.`,
+        `- Camera: Shot scale, camera angle, lens feel, depth of field, and composition.`,
+        `- ${sixthHeading}: ${
+          isVideo
+            ? 'Continuous whole-body motion, posture transitions, expression evolution, secondary cloth/hair inertia, and organic camera movement for this shot.'
+            : 'Grounded static pose, frame position (left/right/foreground/midground), torso/arm/hand/leg placement, relative height/scale when 2+ characters appear, and facial expression/gaze.'
+        }`,
+        `CRITICAL HYBRID I2V RULE: Also output a separate \`motionPrompt\` field for EVERY panel (45-85 words). \`motionPrompt\` MUST be ready for locked first-frame Image-to-Video (I2V): describe ONLY natural continuous whole-body micro-motion (breathing, weight shift, shoulder/neck balance, eye blink/gaze, limb/expression dynamics), secondary cloth/hair/object physics (gravity, inertia, contact), and subtle organic camera drift starting seamlessly from that panel's keyframe. DO NOT repeat Subject appearance, Outfit, Setting, or Lighting inside \`motionPrompt\`!`,
+      ].join('\n')
+    : '';
+
+  const visualPromptSchema = useSixSection
+    ? `      "visualPrompt": "Full 6-section English prompt separated by blank lines using exact headings: Subject:, Outfit:, Setting:, Lighting:, Camera:, ${sixthHeading}: (total ~135-210 words; keep Subject & Outfit strictly consistent across panels)",\n      "motionPrompt": "Dedicated 45-85 word I2V-only motion & physics prompt starting seamlessly from this panel's keyframe (NO repeated Subject/Outfit/Setting/Lighting descriptions)",`
+    : '      "visualPrompt": "Full detailed English generation prompt (120-185 words, or 145-210 words when 2+ characters appear) including character anchors, explicit frame positions, grounded standing/sitting stance, torso/arm/hand/leg placement, relative height & body proportions, clothing, expression/gaze, lighting, background, style/lens",';
+
   const systemPrompt = [
     'You are an expert Manga/Comic Storyboard Director and Visual Prompt Architect.',
     `Break the user's story plot into EXACTLY ${params.panelCount} sequential, cohesive panels/shots.`,
     styleNote,
+    formatInstruction,
     `Lighting guideline: ${getLightingDirective(params.lighting)}.`,
     getIntensityDirective(params.intensity, params.style),
     refTagRule,
@@ -512,7 +609,7 @@ export function buildStoryboardMessages(params: StoryboardGenerateParams): LlmMe
     '      "thaiSummary": "คำอธิบายเหตุการณ์ในช่องนี้ภาษาไทย",',
     '      "shotType": "e.g., Wide Establishing / Close-up / Low Angle / Over-the-Shoulder",',
     '      "mood": "e.g., Tense, Sensual, Dramatic, Melancholic",',
-    '      "visualPrompt": "Full detailed English generation prompt (120-185 words, or 145-210 words when 2+ characters appear) including character anchors, explicit frame positions, grounded standing/sitting stance, torso/arm/hand/leg placement, relative height & body proportions, clothing, expression/gaze, lighting, background, style/lens",',
+    visualPromptSchema,
     isVideo
       ? '      "audioPrompt": "Matching English sound/ambience/music for this 5s clip",'
       : '      "audioPrompt": "",',
@@ -546,27 +643,39 @@ export function buildSinglePanelRegenMessages(params: {
   style: PromptPlusStyle;
   intensity: PromptIntensity;
   mangaSubStyle?: MangaSubStyle;
+  promptFormat?: StoryboardPromptFormat;
   hasReferenceImage?: boolean;
   taskMode?: TaskMode;
   nsfwImageEngine?: NsfwImageEngine;
 }): LlmMessage[] {
+  const isVideo =
+    params.style === 'cinematic_video' || params.style === 'candid_natural_video';
+  const useSixSection = params.promptFormat === 'six_section';
+  const sixthHeading = isVideo ? 'Motion & Performance' : 'Pose & Expression';
   const refTagRule = getReferenceTagInstruction({
     hasReferenceImage: params.hasReferenceImage,
     taskMode: params.taskMode,
     nsfwImageEngine: params.nsfwImageEngine,
   });
 
+  const formatNote = useSixSection
+    ? `STRICT 6-SECTION FORMAT: Format \`visualPrompt\` with these exact 6 headings separated by blank lines: Subject:, Outfit:, Setting:, Lighting:, Camera:, ${sixthHeading}: (~135-210 words). Also generate a separate \`motionPrompt\` (45-85 words) for locked first-frame I2V focusing ONLY on continuous whole-body motion, secondary cloth/hair/object physics, and subtle camera drift — DO NOT repeat Subject, Outfit, Setting, or Lighting inside \`motionPrompt\`.`
+    : 'Write a rich 120-185 word English `visualPrompt` (145-210 words when 2+ characters appear) that explicitly specifies each person\'s frame position (left/right/foreground/midground), grounded standing/sitting stance, torso angle, clear arm/hand/leg placement, relative height & natural proportions, clothing, expression, environment, and lighting.';
+
+  const jsonSchema = useSixSection
+    ? '{ "title": "...", "thaiSummary": "...", "shotType": "...", "mood": "...", "visualPrompt": "...", "motionPrompt": "...", "audioPrompt": "...", "negativePrompt": "..." }'
+    : '{ "title": "...", "thaiSummary": "...", "shotType": "...", "mood": "...", "visualPrompt": "...", "audioPrompt": "...", "negativePrompt": "..." }';
+
   return [
     {
       role: 'system',
       content: [
         'You are regenerating a single panel of a visual storyboard while keeping the Character Bible 100% consistent.',
-        'Write a rich 120-185 word English `visualPrompt` (145-210 words when 2+ characters appear) that explicitly specifies each person\'s frame position (left/right/foreground/midground), grounded standing/sitting stance, torso angle, clear arm/hand/leg placement, relative height & natural proportions, clothing, expression, environment, and lighting.',
+        formatNote,
         params.style === 'manga_comic' ? getMangaDirective(params.mangaSubStyle) : '',
         getIntensityDirective(params.intensity, params.style),
         refTagRule,
-        'Return ONLY valid JSON for one panel:',
-        '{ "title": "...", "thaiSummary": "...", "shotType": "...", "mood": "...", "visualPrompt": "...", "audioPrompt": "...", "negativePrompt": "..." }',
+        `Return ONLY valid JSON for one panel:\n${jsonSchema}`,
       ]
         .filter(Boolean)
         .join('\n\n'),
@@ -577,8 +686,11 @@ export function buildSinglePanelRegenMessages(params: {
         `Character Bible:\n${params.characterBible}`,
         `Panel #${params.panel.panelNumber} current Thai summary: ${params.panel.thaiSummary}`,
         `Current visualPrompt: ${params.panel.visualPrompt}`,
+        params.panel.motionPrompt ? `Current motionPrompt: ${params.panel.motionPrompt}` : '',
         params.tweakNoteThai ? `User tweak request (Thai): ${params.tweakNoteThai}` : 'Create an improved, richer variation of this panel.',
-      ].join('\n\n'),
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     },
   ];
 }
@@ -884,6 +996,7 @@ export function parseStoryboardResponse(rawText: string, fallbackTitle: string):
     shotType: (p.shotType || 'Medium Shot').trim(),
     mood: (p.mood || 'Cinematic').trim(),
     visualPrompt: (p.visualPrompt || '').trim(),
+    motionPrompt: (p.motionPrompt || '').trim(),
     audioPrompt: (p.audioPrompt || '').trim(),
     negativePrompt: (p.negativePrompt || '').trim(),
   }));

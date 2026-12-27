@@ -33,6 +33,9 @@ export async function middleware(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized. Please login.' }, { status: 401 });
     }
     const loginUrl = new URL('/login', request.url);
+    if (pathname !== '/' || request.nextUrl.search) {
+      loginUrl.searchParams.set('next', pathname + request.nextUrl.search);
+    }
     return NextResponse.redirect(loginUrl);
   }
 

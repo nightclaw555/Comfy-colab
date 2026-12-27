@@ -31,6 +31,7 @@ import {
   buildRefineMessages,
   callPromptPlusLlm,
   DEFAULT_OLLAMA_MODEL,
+  formatColabModelLabel,
   formatOllamaModelLabel,
   isVideoPromptMode,
   modelSupportsVision,
@@ -57,6 +58,7 @@ interface PromptPlusPanelProps {
   negativePrompt: string;
   imagePreview: string | null;
   inputImageFilename: string;
+  hasReferenceVideo?: boolean;
   onSwitchLlmMode: (mode: LlmProviderMode) => void;
   onChangeLlmModel: (model: string) => void;
   onApplyExpanded: (res: {
@@ -87,6 +89,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
   negativePrompt,
   imagePreview,
   inputImageFilename,
+  hasReferenceVideo = false,
   onSwitchLlmMode,
   onChangeLlmModel,
   onApplyExpanded,
@@ -142,8 +145,9 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
 
   const canUseVision = modelSupportsVision(llmProviderMode, llmModel, llmVisionEnabled);
   const isVideoMode = isVideoPromptMode(style, taskMode);
+  const isVideoMotionRef = isVideoMode && Boolean(hasReferenceVideo);
   const isVideoLockedRef =
-    isVideoMode && Boolean(imagePreview) && videoRefMode !== 'r2v_character_ref';
+    isVideoMode && !isVideoMotionRef && Boolean(imagePreview) && videoRefMode !== 'r2v_character_ref';
 
   const handleExpand = async () => {
     const rawIdea = positivePrompt.trim();
@@ -174,6 +178,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
         nsfwImageEngine,
         videoRefMode,
         hasReferenceImage: Boolean(imagePreview),
+        hasReferenceVideo: Boolean(hasReferenceVideo),
         referenceImageBase64: visionImage,
         useVision: Boolean(visionImage),
       });
@@ -230,6 +235,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
         intensity,
         taskMode,
         hasReferenceImage: Boolean(imagePreview),
+        hasReferenceVideo: Boolean(hasReferenceVideo),
         videoRefMode,
       });
       const rawOutput = await callPromptPlusLlm(
@@ -307,7 +313,9 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
                     : 'bg-amber-500/15 text-amber-200 border-amber-400/30'
                 }`}
               >
-                {isVideoLockedRef
+                {isVideoMotionRef
+                  ? '💃 โหมดตามคลิปอ้างอิง (6-Section · ไม่เขียนท่าเต้นทับ)'
+                  : isVideoLockedRef
                   ? '🎬 วิดีโอ + ภาพอ้างอิง (เน้นฟิสิกส์/การขยับ)'
                   : isVideoMode
                   ? '🎬 โหมดวิดีโอ'
@@ -340,7 +348,9 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
               </span>
             </div>
             <p className="text-[10px] text-gray-400">
-              {isVideoLockedRef
+              {isVideoMotionRef
+                ? 'แนบคลิปอ้างอิงแล้ว: จะจัด Prompt แบบ 6-Section (Subject/Outfit/Setting/Lighting/Camera/Motion) โดยไม่เขียนบรรยายท่าเต้นใหม่ทับคลิป'
+                : isVideoLockedRef
                 ? 'รับรู้ภาพอ้างอิงแล้ว: จะเน้นเพิ่มฟิสิกส์และการขยับที่เป็นธรรมชาติของคนและวัตถุในฉาก โดยคงฉากและแสงเดิมไว้'
                 : isVideoMode
                 ? 'โหมดวิดีโอ: พิมพ์ไอเดียสั้นๆ เพื่อให้ AI ขยายการเคลื่อนไหว ฟิสิกส์ มุมกล้อง และเสียงประกอบอัตโนมัติ'
@@ -382,7 +392,7 @@ export const PromptPlusPanel: React.FC<PromptPlusPanelProps> = ({
                 : 'text-gray-400 hover:text-white'
             }`}
           >
-            🖥️ Qwen4 (Colab)
+            🖥️ {llmProviderMode === 'colab_local' && llmModel ? formatColabModelLabel(llmModel) : 'Colab LLM'}
           </button>
           <button
             type="button"

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import PosePickerModal, { PoseLibraryItem } from './PosePickerModal';
 import PanelInpaintModal from './PanelInpaintModal';
+import { MangaPageComposer } from './MangaPageComposer';
 import {
   BookOpen,
   Upload,
@@ -55,7 +56,7 @@ import {
   QueueItem,
   VideoQualityProfile,
 } from '../types';
-import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS, formatOllamaModelLabel } from '../lib/promptPlus';
+import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS, formatColabModelLabel, formatOllamaModelLabel } from '../lib/promptPlus';
 import { triggerStudioAlert } from '../lib/studioAlerts';
 import { containsThai, translateBatchLightweight } from '../lib/lightTranslate';
 import { BilingualPromptField } from './BilingualPromptField';
@@ -377,7 +378,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 }) => {
   const [projects, setProjects] = useState<NovelProject[]>([]);
   const [selectedSlug, setSelectedSlug] = useState<string>('');
-  const [phase, setPhase] = useState<0 | 1 | 2>(0);
+  const [phase, setPhase] = useState<0 | 1 | 2 | 3>(0);
   const [loadingProjects, setLoadingProjects] = useState(false);
 
   // Upload / Phase 0 form
@@ -615,24 +616,17 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   }, [activePersona?.id, activePersona?.updated_at]);
 
-  const activeCinemaStyleId = currentProject?.project.cinema_style_id || 'classic_balanced';
+  const activeCinemaStyleId = 'classic_balanced';
   const activeCinemaStyle =
-    cinemaStyles.find((s) => s.id === activeCinemaStyleId) ||
     cinemaStyles.find((s) => s.id === 'classic_balanced') ||
     cinemaStyles[0] ||
     null;
-  const activeArtisticRatio =
-    typeof currentProject?.project.artistic_shot_ratio === 'number'
-      ? currentProject.project.artistic_shot_ratio
-      : activeCinemaStyle?.default_artistic_ratio ?? 0.25;
 
   useEffect(() => {
     if (activeCinemaStyle) {
       setCinemaStyleDraft({
         ...activeCinemaStyle,
-        preferred_inserts: Array.isArray(activeCinemaStyle.preferred_inserts)
-          ? [...activeCinemaStyle.preferred_inserts]
-          : [],
+        preferred_inserts: [],
       });
     }
   }, [activeCinemaStyle?.id, activeCinemaStyle?.updated_at]);
@@ -809,6 +803,8 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       setShowUploadModal(false);
       setUploadFile(null);
       setNovelPasteText('');
+      setUploadTitle('');
+      setUploadSlug('');
       setPhase(0);
       onNotify(
         `นำเข้านิยาย "${data.project?.title}" สำเร็จ (${data.parsedSummary?.total_chapters || 0} บท, ${data.parsedSummary?.total_chunks || 0} chunks)`,
@@ -852,8 +848,8 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       llmApiKey: connection.llmApiKey,
       directorPersonaId: activePersonaId,
       llmTemperature: activePersona?.temperature,
-      cinemaStyleId: activeCinemaStyleId,
-      artisticShotRatio: activeArtisticRatio,
+      cinemaStyleId: 'classic_balanced',
+      artisticShotRatio: 0,
       comfyUrl: connection.comfyUrl,
       sidecarUrl: connection.sidecarUrl,
       visualStyle: currentProject.project.visual_style,
@@ -997,30 +993,21 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
     }
   };
 
-  const handleSaveCinemaStyle = async (createNew = false) => {
+  const handleSaveCinemaStyle = async () => {
     if (!cinemaStyleDraft) return;
-    const targetName = createNew
-      ? window.prompt(
-          'ตั้งชื่อสไตล์ภาพยนตร์ใหม่ (เช่น นัวร์สายฝน / ละครเวทีลองเทก):',
-          `${cinemaStyleDraft.name} (Copy)`
-        )
-      : cinemaStyleDraft.name;
-    if (createNew && (!targetName || !targetName.trim())) return;
-
     setSavingCinemaStyle(true);
     try {
       const res = await fetch('/api/novel/cinema-styles', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          id: createNew ? '' : cinemaStyleDraft.id,
-          name: (targetName || cinemaStyleDraft.name).trim(),
+          id: 'classic_balanced',
+          name: cinemaStyleDraft.name.trim(),
           director_ref: cinemaStyleDraft.director_ref,
           description_th: cinemaStyleDraft.description_th,
-          default_artistic_ratio: cinemaStyleDraft.default_artistic_ratio,
+          default_artistic_ratio: 0,
           shot_grammar_prompt: cinemaStyleDraft.shot_grammar_prompt,
-          preferred_inserts: cinemaStyleDraft.preferred_inserts,
-          createNew,
+          preferred_inserts: [],
         }),
       });
       const data = await res.json();
@@ -1030,17 +1017,12 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         setCinemaStyleDraft({ ...data.style });
         if (currentProject) {
           await handlePatchProject({
-            cinema_style_id: data.style.id,
-            artistic_shot_ratio: data.style.default_artistic_ratio,
+            cinema_style_id: 'classic_balanced',
+            artistic_shot_ratio: 0,
           });
         }
       }
-      onNotify(
-        createNew
-          ? `สร้างและเลือกสไตล์ภาพยนตร์ "${data.style?.name}" แล้ว!`
-          : `บันทึกสไตล์ภาพยนตร์ "${data.style?.name}" แล้ว`,
-        'success'
-      );
+      onNotify(`บันทึกคำสั่งกำกับภาพ "${data.style?.name}" แล้ว`, 'success');
     } catch (e: any) {
       onNotify(e.message, 'warn');
     } finally {
@@ -1049,42 +1031,20 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   };
 
   const handleResetCinemaStyle = async () => {
-    if (!cinemaStyleDraft || !cinemaStyleDraft.is_builtin) return;
-    if (!window.confirm(`รีเซ็ตสไตล์ "${cinemaStyleDraft.name}" กลับเป็นค่าเริ่มต้นของระบบใช่ไหม?`)) return;
+    if (!cinemaStyleDraft) return;
+    if (!window.confirm('รีเซ็ตคำสั่งกำกับภาพกลับเป็นค่าเริ่มต้นของระบบใช่ไหม?')) return;
     setSavingCinemaStyle(true);
     try {
       const res = await fetch('/api/novel/cinema-styles', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'reset', id: cinemaStyleDraft.id }),
+        body: JSON.stringify({ action: 'reset', id: 'classic_balanced' }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Reset failed');
       if (Array.isArray(data.styles)) setCinemaStyles(data.styles);
       if (data.style) setCinemaStyleDraft({ ...data.style });
-      onNotify(`รีเซ็ตสไตล์ "${cinemaStyleDraft.name}" กลับเป็นค่าเริ่มต้นแล้ว`, 'info');
-    } catch (e: any) {
-      onNotify(e.message, 'warn');
-    } finally {
-      setSavingCinemaStyle(false);
-    }
-  };
-
-  const handleDeleteCinemaStyle = async () => {
-    if (!cinemaStyleDraft || cinemaStyleDraft.is_builtin) return;
-    if (!window.confirm(`ต้องการลบสไตล์ภาพยนตร์ "${cinemaStyleDraft.name}" ใช่ไหม?`)) return;
-    setSavingCinemaStyle(true);
-    try {
-      const res = await fetch(`/api/novel/cinema-styles?id=${encodeURIComponent(cinemaStyleDraft.id)}`, {
-        method: 'DELETE',
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Delete failed');
-      if (Array.isArray(data.styles)) setCinemaStyles(data.styles);
-      if (currentProject) {
-        await handlePatchProject({ cinema_style_id: 'classic_balanced' });
-      }
-      onNotify(`ลบสไตล์ภาพยนตร์ "${cinemaStyleDraft.name}" แล้ว`, 'info');
+      onNotify('รีเซ็ตคำสั่งกำกับภาพกลับเป็นค่าเริ่มต้นแล้ว', 'info');
     } catch (e: any) {
       onNotify(e.message, 'warn');
     } finally {
@@ -1324,6 +1284,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             title: resolvedShot.title,
             thai_story_beat: resolvedShot.thai_story_beat,
             character_ids: syncedCharacterIds,
+            ...(resolvedShot.wardrobe !== undefined ? { wardrobe: resolvedShot.wardrobe } : {}),
             location_id: resolvedShot.location_id,
             shot_type: resolvedShot.shot_type,
             camera_angle: resolvedShot.camera_angle,
@@ -1617,7 +1578,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             <span>AI Novel Storyboard Studio (PDF/MD → Character Bible → Storyboard → Video-Ready)</span>
           </h2>
           <p className="text-xs text-gray-400 mt-0.5">
-            Phase 0 หั่นนิยาย (0 เครดิต) → Phase 1 AI สร้าง Bible &amp; Storyboard → Phase 2 เจนภาพล็อกหน้าตัวละครหลายมุม (พร้อมส่งต่อวิดีโอยาว)
+            Phase 0 หั่นนิยาย (0 เครดิต) → Phase 1 AI สร้าง Bible &amp; Storyboard → Phase 2 เจนภาพล็อกหน้าตัวละครหลายมุม → Phase 3 จัดหน้ามังงะ &amp; บอลลูนคำพูด (PNG/PDF)
           </p>
         </div>
 
@@ -1637,7 +1598,17 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
           <button
             type="button"
-            onClick={() => setShowUploadModal((v) => !v)}
+            onClick={() => {
+              setShowUploadModal((v) => {
+                if (!v) {
+                  setUploadFile(null);
+                  setNovelPasteText('');
+                  setUploadTitle('');
+                  setUploadSlug('');
+                }
+                return !v;
+              });
+            }}
             className="px-3 py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-xs font-bold flex items-center space-x-1.5 transition"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -1718,7 +1689,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                   : 'text-gray-400 hover:text-white'
               }`}
             >
-              🖥️ Qwen4 Colab
+              🖥️ {connection.llmProviderMode === 'colab_local' && connection.isLlmConnected ? `Colab: ${formatColabModelLabel(connection.llmModel)}` : 'Colab LLM'}
             </button>
             <button
               type="button"
@@ -1816,8 +1787,9 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                   onChange={(e) => {
                     const f = e.target.files?.[0] || null;
                     setUploadFile(f);
-                    if (f && !uploadTitle) {
+                    if (f) {
                       setUploadTitle(f.name.replace(/\.[^.]+$/, ''));
+                      setUploadSlug('');
                     }
                   }}
                   className="hidden"
@@ -2275,7 +2247,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             )}
           </div>
 
-          {/* Cinematography / Film Directing Style Selector & Editable Preset Manager */}
+          {/* Single Emotion-Driven Cinematography Style Bar & Prompt Editor */}
           <div className="bg-studio-950/80 border border-amber-500/30 rounded-xl p-3 space-y-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
@@ -2283,40 +2255,12 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                   <Film className="w-3.5 h-3.5" />
                   <span>สไตล์การกำกับภาพยนตร์:</span>
                 </span>
-                <select
-                  value={activeCinemaStyleId}
-                  onChange={(e) => {
-                    const nextId = e.target.value;
-                    const nextStyle = cinemaStyles.find((s) => s.id === nextId);
-                    handlePatchProject({
-                      cinema_style_id: nextId,
-                      artistic_shot_ratio: nextStyle?.default_artistic_ratio ?? 0.25,
-                    });
-                  }}
-                  className="bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white max-w-[320px]"
-                >
-                  {cinemaStyles.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.director_ref})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  value={String(Math.round(activeArtisticRatio * 100))}
-                  onChange={(e) =>
-                    handlePatchProject({ artistic_shot_ratio: Number(e.target.value) / 100 })
-                  }
-                  title="สัดส่วนช็อตศิลปะ / ECU ซูมนิ้ว-มือ-ตา-ปาก / ช็อตแทรกบรรยากาศ"
-                  className="bg-studio-900 border border-amber-500/35 rounded-lg px-2 py-1.5 text-[11px] text-amber-200"
-                >
-                  <option value="20">ช็อตศิลปะ 20% (สมดุล)</option>
-                  <option value="25">ช็อตศิลปะ 25% (หนังโรง)</option>
-                  <option value="35">ช็อตศิลปะ 35% (อาร์ตกลาง)</option>
-                  <option value="40">ช็อตศิลปะ 40% (อาร์ตเด่น)</option>
-                  <option value="45">ช็อตศิลปะ 45% (หว่อง/A24)</option>
-                  <option value="50">ช็อตศิลปะ 50% (ศิลปะจัด)</option>
-                  <option value="60">ช็อตศิลปะ 60% (กวีภาพ)</option>
-                </select>
+                <span className="px-2.5 py-1 rounded-lg bg-studio-900 border border-amber-500/35 text-xs text-white font-semibold">
+                  {activeCinemaStyle?.name || '🎥 กำกับภาพยนตร์ตามอารมณ์เรื่อง'}
+                </span>
+                <span className="text-[11px] text-amber-200/80">
+                  ({activeCinemaStyle?.director_ref || 'Emotion-Driven Cinema Direction'})
+                </span>
               </div>
 
               <button
@@ -2324,7 +2268,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 onClick={() => setShowCinemaStyleEditor((v) => !v)}
                 className="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-amber-200 text-[11px] font-semibold flex items-center space-x-1 transition"
               >
-                <span>{showCinemaStyleEditor ? 'ซ่อนตัวแก้ไขสไตล์ภาพ' : 'แก้ไข / สร้างสไตล์ภาพใหม่'}</span>
+                <span>{showCinemaStyleEditor ? 'ซ่อนตัวแก้ไข' : 'แก้ไขคำสั่งกำกับภาพ'}</span>
                 {showCinemaStyleEditor ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
               </button>
             </div>
@@ -2337,52 +2281,6 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
             {showCinemaStyleEditor && cinemaStyleDraft && (
               <div className="border-t border-studio-800 pt-3 space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-[10px] text-gray-400 mb-1">ชื่อสไตล์ภาพยนตร์</label>
-                    <input
-                      type="text"
-                      value={cinemaStyleDraft.name}
-                      onChange={(e) => setCinemaStyleDraft({ ...cinemaStyleDraft, name: e.target.value })}
-                      className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-gray-400 mb-1">ผู้กำกับ / แนวอ้างอิง</label>
-                    <input
-                      type="text"
-                      value={cinemaStyleDraft.director_ref}
-                      onChange={(e) =>
-                        setCinemaStyleDraft({ ...cinemaStyleDraft, director_ref: e.target.value })
-                      }
-                      placeholder="เช่น Wong Kar-wai • Christopher Doyle"
-                      className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] text-gray-400 mb-1">
-                      สัดส่วนช็อตศิลปะเริ่มต้น:{' '}
-                      <strong className="text-amber-300">
-                        {Math.round((cinemaStyleDraft.default_artistic_ratio ?? 0.35) * 100)}%
-                      </strong>
-                    </label>
-                    <input
-                      type="range"
-                      min={0}
-                      max={0.7}
-                      step={0.05}
-                      value={cinemaStyleDraft.default_artistic_ratio ?? 0.35}
-                      onChange={(e) =>
-                        setCinemaStyleDraft({
-                          ...cinemaStyleDraft,
-                          default_artistic_ratio: Number(e.target.value),
-                        })
-                      }
-                      className="w-full accent-amber-500 mt-1"
-                    />
-                  </div>
-                </div>
-
                 <div>
                   <label className="block text-[10px] text-gray-400 mb-1">คำอธิบายสไตล์ภาพ (ภาษาไทย)</label>
                   <input
@@ -2397,30 +2295,10 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
 
                 <div>
                   <label className="block text-[10px] text-gray-400 mb-1">
-                    ช็อตแทรกประจำสไตล์ (คั่นด้วยเครื่องหมายจุลภาค , หรือขึ้นบรรทัดใหม่)
-                  </label>
-                  <input
-                    type="text"
-                    value={(cinemaStyleDraft.preferred_inserts || []).join(', ')}
-                    onChange={(e) =>
-                      setCinemaStyleDraft({
-                        ...cinemaStyleDraft,
-                        preferred_inserts: e.target.value
-                          .split(',')
-                          .map((x) => x.trim())
-                          .filter(Boolean),
-                      })
-                    }
-                    className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-xs text-gray-200"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] text-gray-400 mb-1">
                     คำสั่งไวยากรณ์ภาพยนตร์ (Shot Grammar Prompt — ส่งให้ AI ตอนแตก Storyboard &amp; Re-Prompt)
                   </label>
                   <textarea
-                    rows={5}
+                    rows={9}
                     value={cinemaStyleDraft.shot_grammar_prompt}
                     onChange={(e) =>
                       setCinemaStyleDraft({
@@ -2433,62 +2311,36 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleSaveCinemaStyle(false)}
-                      disabled={savingCinemaStyle}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5"
-                    >
-                      {savingCinemaStyle ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Save className="w-3.5 h-3.5" />
-                      )}
-                      <span>บันทึกทับสไตล์นี้</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleSaveCinemaStyle(true)}
-                      disabled={savingCinemaStyle}
-                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5"
-                    >
-                      <CopyPlus className="w-3.5 h-3.5" />
-                      <span>บันทึกเป็นสไตล์ใหม่</span>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {cinemaStyleDraft.is_builtin ? (
-                      <button
-                        type="button"
-                        onClick={handleResetCinemaStyle}
-                        disabled={savingCinemaStyle}
-                        className="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-300 text-[11px] flex items-center space-x-1"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>รีเซ็ตค่าเริ่มต้น</span>
-                      </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveCinemaStyle}
+                    disabled={savingCinemaStyle}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center space-x-1.5"
+                  >
+                    {savingCinemaStyle ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     ) : (
-                      <button
-                        type="button"
-                        onClick={handleDeleteCinemaStyle}
-                        disabled={savingCinemaStyle}
-                        className="px-2.5 py-1.5 rounded-lg bg-rose-950/70 hover:bg-rose-900 text-rose-200 text-[11px] flex items-center space-x-1"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                        <span>ลบสไตล์นี้</span>
-                      </button>
+                      <Save className="w-3.5 h-3.5" />
                     )}
-                  </div>
+                    <span>บันทึกคำสั่งกำกับภาพ</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleResetCinemaStyle}
+                    disabled={savingCinemaStyle}
+                    className="px-2.5 py-1.5 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-300 text-[11px] flex items-center space-x-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>รีเซ็ตค่าเริ่มต้น</span>
+                  </button>
                 </div>
               </div>
             )}
           </div>
 
-          {/* 3-Phase Stepper Tabs */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {/* 4-Phase Stepper Tabs */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
             {[
               {
                 id: 0 as const,
@@ -2511,6 +2363,14 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 title: 'Phase 2: Storyboard Images (Video-Ready)',
                 sub: shots.length > 0 ? `เจนภาพแล้ว ${completedPanelCount}/${shots.length} ช็อต` : 'รอแตก Storyboard',
                 done: completedPanelCount > 0,
+              },
+              {
+                id: 3 as const,
+                title: 'Phase 3: Manga Page Composer',
+                sub: currentProject.comicPages?.pages?.length
+                  ? `${currentProject.comicPages.pages.length} หน้า • บอลลูน / Pop-out / PDF`
+                  : 'จัดหน้ามังงะ • ใส่บอลลูนไทย • Export',
+                done: Boolean(currentProject.comicPages?.pages?.length),
               },
             ].map((tab) => (
               <button
@@ -3009,7 +2869,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                     </div>
                     {activeCinemaStyle && (
                       <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-[10px] text-amber-200">
-                        {activeCinemaStyle.name} • ช็อตศิลปะ {Math.round(activeArtisticRatio * 100)}%
+                        {activeCinemaStyle.name}
                       </span>
                     )}
                   </div>
@@ -3810,8 +3670,38 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                     )}
                                   </div>
                                   <div className="text-[10px] text-sky-200/80">
-                                    ขั้นตอน: AI จะดูรูปโพสก่อน → แก้บทให้ตรงภาพ → ตั้งมุมกล้องตามโพส → ใส่ตัวละคร → ใส่ฉากตอนท้าย
+                                    ขั้นตอน: AI จะเช็กบริบทช็อตก่อนหน้า–ถัดไป + สถานะชุด/เปลือย/ชุดขาดก่อน → ดูรูปโพส → ปรับบท &amp; มุมกล้อง → ใส่ตัวละครตามสภาพชุดจริง → ใส่ฉากตอนท้าย
                                   </div>
+                                  {shot.wardrobe && Object.keys(shot.wardrobe).length > 0 && (() => {
+                                    const badges = Object.entries(shot.wardrobe)
+                                      .filter(([cid]) => (shot.character_ids || []).includes(cid))
+                                      .map(([cid, raw]) => {
+                                        const cName = characters.find((c) => c.id === cid)?.name || cid;
+                                        const val = String(raw || '').toLowerCase();
+                                        const isNude = val === 'nude' || val.endsWith(':nude') || val.includes('naked');
+                                        const isPartial = val.endsWith(':partial') || val === 'partial';
+                                        return { cid, cName, isNude, isPartial };
+                                      })
+                                      .filter((b) => b.isNude || b.isPartial);
+                                    if (badges.length === 0) return null;
+                                    return (
+                                      <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                                        <span className="text-amber-300/90">👗 สถานะชุดช็อตนี้:</span>
+                                        {badges.map((b) => (
+                                          <span
+                                            key={b.cid}
+                                            className={`rounded px-1.5 py-0.5 font-medium ${
+                                              b.isNude
+                                                ? 'bg-rose-600/30 border border-rose-400/50 text-rose-200'
+                                                : 'bg-amber-600/25 border border-amber-400/50 text-amber-200'
+                                            }`}
+                                          >
+                                            {b.cName}: {b.isNude ? 'เปลือย (ไม่ใส่ชุดหลัก)' : 'ชุดเปิด/ขาด/บางส่วน'}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    );
+                                  })()}
                                 </div>
                               )}
 
@@ -4150,6 +4040,20 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                 </div>
               )}
             </div>
+          )}
+
+          {/* PHASE 3: Manga Page Composer */}
+          {phase === 3 && (
+            <MangaPageComposer
+              project={currentProject}
+              mediaUrl={mediaUrl}
+              mediaBustVersion={mediaBustVersion}
+              onNotify={onNotify}
+              onRefreshProject={async () => {
+                setMediaBustVersion((v) => v + 1);
+                await loadProjects(true);
+              }}
+            />
           )}
         </>
       )}

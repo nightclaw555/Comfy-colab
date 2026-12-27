@@ -11,6 +11,12 @@ import {
 import { DEFAULT_CINEMA_STYLES, DEFAULT_CINEMA_STYLE_ID } from '../../../../lib/cinemaStyles';
 import { NovelFramingFocus } from '../../../../types';
 import { stripThinkingAndExtractJson } from '../../../../lib/promptPlus';
+import {
+  buildActiveCharactersPayload,
+  buildSurroundingShotsContext,
+  inferCarriedClothingStates,
+  reconcileShotWardrobe,
+} from '../../../../lib/repromptContinuity';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 240;
@@ -219,7 +225,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Shot #${shotId} not found` }, { status: 404 });
     }
 
-    const prevShot = shotIdx > 0 ? sb.shots[shotIdx - 1] : null;
     const baseShot = sb.shots[shotIdx];
     const effectiveShot = {
       ...baseShot,
@@ -230,6 +235,7 @@ export async function POST(req: NextRequest) {
             character_ids: Array.isArray(shotDraft.character_ids)
               ? shotDraft.character_ids
               : baseShot.character_ids,
+            ...(shotDraft.wardrobe !== undefined ? { wardrobe: shotDraft.wardrobe } : {}),
             location_id: shotDraft.location_id ?? baseShot.location_id,
             shot_type: shotDraft.shot_type ?? baseShot.shot_type,
             camera_angle: shotDraft.camera_angle ?? baseShot.camera_angle,
@@ -253,6 +259,7 @@ export async function POST(req: NextRequest) {
 
     const allChars: any[] = Array.isArray(bible.characters) ? bible.characters : [];
     const allLocs: any[] = Array.isArray(bible.locations) ? bible.locations : [];
+    const sceneOutfits: any[] = Array.isArray(sb.scene_outfits) ? sb.scene_outfits : [];
     const charById = new Map<string, any>(allChars.map((c) => [String(c.id), c]));
     const activeCharIds: string[] = Array.isArray(effectiveShot.character_ids) ? effectiveShot.character_ids : [];
     const carriedSleepingIds = inferCarriedSleepingChars(sb.shots, shotIdx, allChars);
@@ -261,22 +268,28 @@ export async function POST(req: NextRequest) {
       return `[${cid}] (${c?.name || cid}): ASLEEP / UNCONSCIOUS — MUST keep eyes completely closed unless this shot explicitly wakes them`;
     });
 
-    const activeCharactersPayload = activeCharIds
-      .map((cid) => {
-        const c = charById.get(String(cid));
-        if (!c) return null;
-        const gender = inferGenderLabel(c.visual_anchor_en || '', c.description_th || '');
-        return {
-          id: c.id,
-          name: c.name,
-          role: c.role || 'supporting',
-          ref_mode: c.skip_ref ? 'text_only_extra' : 'master_face_ref',
-          gender,
-          visual_anchor_en: c.visual_anchor_en || '',
-          default_outfit_en: c.default_outfit_en || 'casual everyday attire',
-        };
-      })
-      .filter(Boolean);
+    const carriedClothingStates = inferCarriedClothingStates(
+      sb.shots,
+      shotIdx,
+      allChars,
+      sceneOutfits,
+      effectiveShot
+    );
+    const activeCharactersPayload = buildActiveCharactersPayload(
+      activeCharIds,
+      allChars,
+      carriedClothingStates,
+      inferGenderLabel
+    );
+    const surroundingShotsContext = buildSurroundingShotsContext(
+      sb.shots,
+      shotIdx,
+      allChars,
+      allLocs,
+      sceneOutfits,
+      effectiveShot,
+      carriedClothingStates
+    );
 
     const activeLoc = allLocs.find((l) => String(l.id) === String(effectiveShot.location_id)) || null;
 
@@ -295,8 +308,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Active Cinematography Style guidance (falls back to built-in defaults if _cinema_styles.json hasn't been created yet)
-    const cinemaStyleId = reqCinemaStyleId || String(projMeta.cinema_style_id || DEFAULT_CINEMA_STYLE_ID).trim();
+    // Single Emotion-Driven Cinematography Style (falls back to built-in default if _cinema_styles.json is missing)
     const cinemaRaw = safeReadJson(getNovelCinemaStylesPath());
     const savedCinemaList: any[] = Array.isArray(cinemaRaw?.styles)
       ? cinemaRaw.styles
@@ -304,17 +316,12 @@ export async function POST(req: NextRequest) {
       ? cinemaRaw
       : [];
     const activeCinemaStyle =
-      savedCinemaList.find((s: any) => String(s?.id) === cinemaStyleId) ||
-      DEFAULT_CINEMA_STYLES.find((s) => s.id === cinemaStyleId) ||
-      DEFAULT_CINEMA_STYLES.find((s) => s.id === DEFAULT_CINEMA_STYLE_ID) ||
+      savedCinemaList.find((s: any) => String(s?.id) === DEFAULT_CINEMA_STYLE_ID) ||
       DEFAULT_CINEMA_STYLES[0];
     const cinemaStyleBlock = activeCinemaStyle
       ? [
           `Cinematography & Directing Style (${activeCinemaStyle.name} — ${activeCinemaStyle.director_ref}):`,
           activeCinemaStyle.shot_grammar_prompt,
-          Array.isArray(activeCinemaStyle.preferred_inserts) && activeCinemaStyle.preferred_inserts.length > 0
-            ? `Signature Artistic Framings: ${activeCinemaStyle.preferred_inserts.join('; ')}`
-            : '',
         ]
           .filter(Boolean)
           .join('\n')
@@ -355,8 +362,8 @@ export async function POST(req: NextRequest) {
       '4. ONE `[char_id]` PER CHARACTER & STRICT GENDER/OUTFIT ISOLATION:',
       '   - Tag EVERY visible character with their exact `[char_id]` ONCE at introduction (NEVER repeat `[char_id]` twice and NEVER write `<image1>` or `<Picture 1>` yourself). NEVER refer to the same character using an untagged generic noun (`her son`, `the boy`, `the woman`) BEFORE introducing their `[char_id]`, or the model will spawn a duplicate person!',
       '   - Write EACH character in their OWN clearly separated sentence stating: `[char_id]` -> exact age/gender (`man`/`woman`/`boy`/`girl`) -> exact frame placement -> exact clothing / partial-undressing / nudity state -> grounded pose -> ONLY visible facial/head details.',
-      '   - Keep male and female clothing descriptions strictly isolated inside their respective character sentences. Use `default_outfit_en` as baseline when clothed unless the story beat or user instruction specifies another outfit, partial undressing, or nudity.',
-      '   - PARTIAL UNDRESSING vs FULL NUDITY & ANATOMICAL GARMENT PLACEMENT: Describe the exact clothing state directly in `keyframe_prompt_en`. If a skirt/dress is lifted up or a shirt stays on while pants are pulled down, state that exact state clearly (NEVER force completely naked when clothes stay partially on, NEVER leave a man\'s pants pulled up during sexual penetration, and NEVER place skirts/underwear on elbows or arms — lower garments only rest at waist/hips/thighs/knees/ankles/floor!). Use `flip-flop sandals` instead of `thong sandals`.',
+      '   - Keep male and female clothing descriptions strictly isolated inside their respective character sentences. STRICT CLOTHING CONTINUITY LOCK (OVERRIDES `default_outfit_en`): ALWAYS check each character\'s `wear_state`, `clothing_directive`, and the PREVIOUS & NEXT SHOTS timeline BEFORE describing any pose or clothing! If a character is already `nude` (no longer wearing clothes), NEVER put `default_outfit_en` or any clothes back on them. If their clothes were torn, ripped, unbuttoned, opened, lifted/hiked up, or pulled down (`partial`) in earlier shots, KEEP that exact disrupted/exposed clothing state (or progress further undressed if appropriate) — NEVER magically repair, re-button, or revert them to an intact `default_outfit_en`! If they changed into a scene-specific outfit (`active_outfit_en`), keep that scene outfit instead of `default_outfit_en`. Pose reference images are clothing-neutral body templates — NEVER copy clothes from a pose mannequin/reference and NEVER revert characters to `default_outfit_en` just because you are imitating a pose.',
+      '   - PARTIAL UNDRESSING vs FULL NUDITY & ANATOMICAL GARMENT PLACEMENT: Describe the exact clothing state directly in `keyframe_prompt_en` AND reflect it accurately in the returned `wardrobe` field (`"outfit_id:full"`, `"outfit_id:partial"`, or `"nude"`). If a skirt/dress is lifted up or torn/unbuttoned, or a shirt stays on while pants are pulled down, state that exact state clearly (NEVER force completely naked when clothes stay partially on, NEVER leave a man\'s pants pulled up during sexual penetration, and NEVER place skirts/underwear on elbows or arms — lower garments only rest at waist/hips/thighs/knees/ankles/floor!). Use `flip-flop sandals` instead of `thong sandals`.',
       '5. SPATIAL BLOCKING, STANCE, LIMBS & PROPORTIONS:',
       '   - State exact frame placement & depth for every character (far left, center-left, center-right, far right, foreground, midground, background — note: NEVER put spacing gaps between actively intimate partners!).',
       isGroup
@@ -373,6 +380,7 @@ export async function POST(req: NextRequest) {
       '6. NATURAL ANATOMY — NO BUST/CURVE AMPLIFICATION: NEVER use exaggerated hype words (`voluptuous`, `large breasts`, `large bust`, `prominent breasts`, `huge`, `massive`, `busty`, `oversized`). Describe natural realistic body proportions matching the character reference.',
       '7. STRICT 100% CANDID CINEMA & NATURAL 3D INTERACTION / INTIMATE BLOCKING (ZERO CAMERA STARING — NEVER CHEAT FACES OUTWARD — ZERO HIP GAP): NEVER write "facing camera", "looking at camera", "eye contact with viewer", or posed portraits. For EVERY awake visible character, explicitly specify BOTH a natural head orientation (three-quarter profile, side profile, head tilted down, three-quarter rear view) AND a concrete physical gaze target inside the scene (e.g., eyes fixed on [char_id], looking down at object in hand, gazing off-frame left) — omitting gaze direction causes portrait-ref eye contact to bleed into the render! During conversation, embrace, struggle, or intimate/sex acts, orient partners naturally TOWARD EACH OTHER in authentic 3D physical space (true side-profile two-shot, 3/4 diagonal, over-the-shoulder, or rear view) so torsos, hips, and limbs align naturally — NEVER twist both partners\' faces/chests outward toward the camera just to show both faces.',
       '7B. EXACT PELVIS/WAIST FLUSH CONTACT IN SEXUAL POSITIONS (ZERO FLOATING GAP): During active intercourse/penetration, NEVER leave an air gap between partners! Explicitly state: (a) Between-the-legs / front-facing (missionary, reclining, table-edge): the man\'s hips and waist are positioned deeply between her parted thighs with his pelvis pressed FLUSH directly against her groin/vulva (zero gap); (b) From-behind / rear-entry (doggy-style, bent over bed/table/sofa, standing behind): the man\'s waist, lower abdomen, and pelvis are pressed FLUSH and tightly sealed directly against her buttocks and rear groin (zero gap), hands gripping her hips tightly along the same 3D axis; (c) Riding / on-top: her pelvis sits FLUSH directly down onto his pelvis/groin with zero gap.',
+      '7C. REAR-VIEW / PEEKING / WATCHING-SCREEN SCENES & 3D GAZE: Whenever a character is seen from behind, peeking from behind, or watching a computer monitor / TV / window away from the camera, write "strictly seen from behind, back of head, hair, neck, and shoulders only, face completely hidden away from camera" and FORBID all eye, mouth, gaze, or facial-expression words for that character (portrait refs otherwise twist their head back toward the lens). When a visible profile character looks at an object (monitor, phone, door, person), specify BOTH horizontal turn (left/right) AND vertical pitch (head tilted slightly downward/upward) matching the target\'s exact 3D position in the frame.',
       `8. Visual Style: ${styleDir}`,
       `9. Content Tone: ${getIntensityDirective(intensity)}`,
       'Return ONLY valid JSON (no markdown fences, no commentary) matching:',
@@ -385,8 +393,9 @@ export async function POST(req: NextRequest) {
       '  "framing_focus": "full_scene | face_ecu | body_detail | object_atmosphere",',
       '  "character_ids": ["optional_updated_char_ids_e.g._empty_for_object_atmosphere"],',
       '  "character_states": {"char_id": {"consciousness": "awake | asleep | unconscious", "eyes": "open | closed", "posture": "standing | sitting | lying"}},',
-      '  "thai_story_beat": "บทบรรยายฉากภาษาไทยสั้นๆ 1-2 ประโยคที่ตรงกับภาพ/ท่าโพสใหม่",',
-      '  "summary_th": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าแก้ Prompt ตรงไหนบ้าง"',
+      '  "wardrobe": {"char_id": "outfit_id:full | outfit_id:partial | nude (MUST match the exact clothing/torn/opened/nude state written in keyframe_prompt_en)"},',
+      '  "thai_story_beat": "บทบรรยายฉากภาษาไทยสั้นๆ 1-2 ประโยคที่ตรงกับภาพ/ท่าโพสใหม่และคงบริบทเรื่องและสภาพเสื้อผ้าต่อเนื่องจากฉากก่อนหน้า",',
+      '  "summary_th": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าแก้ Prompt ตรงไหนบ้าง (รวมถึงการคงสภาพชุด/ความต่อเนื่อง)"',
       '}',
     ]
       .filter(Boolean)
@@ -455,10 +464,10 @@ export async function POST(req: NextRequest) {
       `Shot #${effectiveShot.shot_id} (${effectiveShot.shot_code || ''}) — Title: ${effectiveShot.title || ''}`,
       `REWRITE MODE: ${effectiveMode.toUpperCase()}`,
       isPoseFirst && poseDataUrl
-        ? `Selected Pose Reference (STEP 1 SOURCE — HIGHEST PRIORITY): ${effectiveShot.pose_title_th || poseIdForVision} (${poseIdForVision}, render_mode=${poseModeForVision})`
+        ? `Selected Pose Reference (POSTURE & CAMERA TEMPLATE ONLY — CLOTHING-NEUTRAL): ${effectiveShot.pose_title_th || poseIdForVision} (${poseIdForVision}, render_mode=${poseModeForVision})`
         : '',
       isPoseFirst
-        ? `Story Beat Context (EMOTIONAL INTENT ONLY — REWRITE thai_story_beat TO MATCH THE POSE IMAGE): ${effectiveShot.thai_story_beat || ''}`
+        ? `Original Current-Shot Story Beat (PRESERVE ONGOING PLOT, WHO IS DOING WHAT & CLOTHING STATE — ADAPT PHYSICAL POSTURE TO THE POSE IMAGE): ${effectiveShot.thai_story_beat || ''}`
         : isFromScratch
         ? `Original Story Beat (BACKGROUND CONTEXT ONLY — USER MANUAL DESCRIPTION BELOW HAS 100% PRIORITY): ${effectiveShot.thai_story_beat || ''}`
         : `Thai Story Beat: ${effectiveShot.thai_story_beat || ''}`,
@@ -474,26 +483,27 @@ export async function POST(req: NextRequest) {
         : isCameraChangeRequest
         ? `Previous Shot Type / Angle (TO BE DISCARDED & REPLACED): ${effectiveShot.shot_type || 'Medium Shot'} / ${effectiveShot.camera_angle || 'Eye-level'}`
         : `Current Shot Type / Angle: ${effectiveShot.shot_type || 'Medium Shot'} / ${effectiveShot.camera_angle || 'Eye-level'}`,
-      prevShot
-        ? `Previous Shot Continuity Context (#${prevShot.shot_id}): location_id="${prevShot.location_id || ''}", beat="${prevShot.thai_story_beat || ''}"`
-        : '',
+      surroundingShotsContext,
       carriedSleepingLabels.length > 0
         ? `Carried-Over Character States (STRICT CONTINUITY — OBEY UNLESS EXPLICITLY WAKING UP):\n${carriedSleepingLabels.join('\n')}`
         : '',
       `Location (PLACE AT THE END OF keyframe_prompt_en IN POSE_FIRST / FROM_SCRATCH):\n${JSON.stringify(activeLoc || { id: effectiveShot.location_id, name: 'Scene location' }, null, 2)}`,
-      `Active Characters & Baseline Outfits (STRICTLY RESPECT GENDER & KEEP EACH CHARACTER'S OUTFIT ISOLATED):\n${JSON.stringify(activeCharactersPayload, null, 2)}`,
-      !isFromScratch && !isPoseFirst
+      `Active Characters & Continuity-Locked Clothing Directives (OBEY \`wear_state\` & \`clothing_directive\` 100% — NEVER revert nude/partial/torn characters back to \`default_outfit_en\`!):\n${JSON.stringify(activeCharactersPayload, null, 2)}`,
+      isPoseFirst && effectiveShot.keyframe_prompt_en
+        ? `Original Pre-Pose Visual Context of Shot #${effectiveShot.shot_id} (USE ONLY FOR CLOTHING/UNDRESSING CONDITION, PROPS & ACTION CONTINUITY — COMPLETELY IGNORE ITS OLD POSE & OLD CAMERA ANGLE):\n${effectiveShot.keyframe_prompt_en}`
+        : !isFromScratch && !isPoseFirst
         ? `Previous (broken/weak) keyframe_prompt_en:\n${effectiveShot.keyframe_prompt_en || '(empty)'}`
         : '',
       isPoseFirst
         ? [
-            'POSE-FIRST 4-STEP PIPELINE (EXECUTE IN THIS EXACT ORDER):',
-            '1) STEP 1 — INSPECT POSE IMAGE & ADAPT THAI STORY BEAT: First visually inspect the attached pose image carefully (exact posture: standing/sitting/kneeling/lying, torso lean/twist, left/right arm & hand placement, leg & knee angles, contact points, facing & gaze direction). Rewrite `thai_story_beat` (1-2 concise natural Thai sentences) so the story action matches what actually happens in the pose image while preserving the scene\'s emotional intent.',
+            'CONTINUITY-LOCKED POSE-FIRST 5-STEP PIPELINE (EXECUTE IN THIS EXACT ORDER):',
+            '0) STEP 0 — LOCK SCENE CONTINUITY, ACTIVE CAST & CLOTHING STATE BEFORE DESCRIBING THE POSE (MANDATORY FIRST CHECK): Read PREVIOUS SHOTS, CURRENT SHOT CAST & CLOTHING CONTINUITY, NEXT SHOTS, and each character\'s `wear_state` / `clothing_directive` ABOVE. Confirm (a) which characters remain in the scene and what ongoing action bridges Previous Shot -> Current Shot -> Next Shot, and (b) EACH character\'s EXACT current clothing condition: if `nude`, they MUST remain completely unclothed (ZERO garments, NEVER put default outfit back on); if `partial` (unbuttoned, torn, ripped, pulled open, hiked up, lowered pants, exposed breasts/body from earlier shots), KEEP that exact torn/opened/partially-undressed state (or progress further undressed if the pose/scene calls for it — NEVER repair or re-button their outfit); if wearing a scene-specific `active_outfit_en`, keep THAT scene outfit rather than `default_outfit_en`. Treat the attached pose reference as a clothing-neutral body template ONLY.',
+            '1) STEP 1 — INSPECT POSE IMAGE & ADAPT THAI STORY BEAT (KEEPING CONTINUITY): Visually inspect the attached pose image carefully (exact posture: standing/sitting/kneeling/lying, torso lean/twist, left/right arm & hand placement, leg & knee angles, contact points, facing & gaze direction). Rewrite `thai_story_beat` (1-2 concise natural Thai sentences) so the physical action matches the pose image WHILE preserving the ongoing story events, emotional intensity, remaining characters, and their current clothing/undressing state (do NOT sanitize an undressed/intimate/tense beat into a generic clothed pose).',
             '2) STEP 2 — CAMERA ANGLE MATCHED TO POSE: Determine `shot_type` and `camera_angle` directly from the attached pose image\'s camera viewpoint and place that camera/framing clause as the VERY FIRST opening clause of `keyframe_prompt_en`.',
-            '3) STEP 3 — INJECT CHARACTERS INTO THE POSE: Place each active character (`[char_id]`, exact gender, age, hair, outfit/undressing state, facial expression matching the scene mood) directly into the figure slots seen in the pose image, preserving left/right/front/back layout and exact limb/contact positions.',
+            '3) STEP 3 — INJECT CHARACTERS WITH LOCKED CLOTHING STATE INTO THE POSE: Place each active character (`[char_id]`, exact gender, age, hair, EXACT carried-over clothing/torn/opened/nude state from Step 0, facial expression matching the ongoing story mood) directly into the figure slots seen in the pose image, preserving left/right/front/back layout and exact limb/contact positions. Also output the accurate `wardrobe` map (`outfit_id:full`, `outfit_id:partial`, or `nude`) matching what you wrote.',
             '4) STEP 4 — APPEND SCENE/LOCATION & LIGHTING AT THE END: Append the scene location (`activeLoc`), supporting furniture/ground surfaces compatible with the pose, `lighting_lock_en`, and visual style at the VERY END of `keyframe_prompt_en`.',
             instruction
-              ? `EXTRA USER DIRECTION (apply cleanly on top without breaking the pose geometry):\n${instruction}`
+              ? `EXTRA USER DIRECTION (apply cleanly on top without breaking the pose geometry — if the user explicitly specifies clothing changes, user direction overrides Step 0):\n${instruction}`
               : '',
           ]
             .filter(Boolean)
@@ -502,8 +512,8 @@ export async function POST(req: NextRequest) {
         ? [
             'FROM-SCRATCH MANUAL SCENE DESCRIPTION (SOLE SPECIFICATION — IGNORE ANY OLD PROMPT OR OLD IMAGE):',
             instruction || effectiveShot.thai_story_beat || 'Describe the scene cleanly based on characters and location.',
-            'Build `keyframe_prompt_en` fresh in this clean structure: (1) camera shot type & angle matching the user description, (2) each active character with their exact `[char_id]`, isolated outfit, grounded pose & gaze, (3) location environment, props, lighting lock & visual style at the end.',
-            'Also rewrite `thai_story_beat` (1-2 concise Thai sentences) so it accurately reflects this newly described scene.',
+            'Build `keyframe_prompt_en` fresh in this clean structure: (1) camera shot type & angle matching the user description, (2) each active character with their exact `[char_id]`, continuity-locked clothing/undressing state from `clothing_directive` (unless user description specifies otherwise), grounded pose & gaze, (3) location environment, props, lighting lock & visual style at the end.',
+            'Also rewrite `thai_story_beat` (1-2 concise Thai sentences) and `wardrobe` so they accurately reflect this newly described scene.',
           ].join('\n\n')
         : instruction
         ? `USER FIX INSTRUCTION (FOLLOW STRICTLY):\n${instruction}${
@@ -511,7 +521,7 @@ export async function POST(req: NextRequest) {
               ? '\n\n⚠️ CAMERA / ANGLE CHANGE DETECTED: COMPLETELY PURGE the old shot_type, camera_angle, framing, and camera perspective from both the previous prompt and the attached image. Do NOT keep any leftover camera/crop words from the previous prompt. Rebuild the entire composition from scratch around the newly requested camera view, starting `keyframe_prompt_en` with the new shot type & camera angle in the very first clause, and update `shot_type`, `camera_angle`, `framing_focus`, and `motion_prompt_en` to match.'
               : ''
           }`
-        : 'USER FIX INSTRUCTION:\nRewrite this shot prompt cleanly to fix any outfit/gender confusion, improve spatial blocking/body posture/limb placement/proportions (+30% richer physical detail), and keep every character strictly locked to their own gender-appropriate wardrobe and reference proportions.',
+        : 'USER FIX INSTRUCTION:\nRewrite this shot prompt cleanly to fix any outfit/gender confusion, obey the carried-over clothing/undressing state from PREVIOUS & NEXT SHOTS, improve spatial blocking/body posture/limb placement/proportions (+30% richer physical detail), and keep every character strictly locked to their own gender-appropriate clothing state and reference proportions.',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -546,12 +556,13 @@ export async function POST(req: NextRequest) {
       let visionNote = '';
       if (hasPose) {
         visionNote +=
-          '\n\n⚠️ ATTACHED POSE REFERENCE IMAGE (PRIMARY SOURCE FOR POSE, THAI BEAT & CAMERA ANGLE): ' +
+          '\n\n⚠️ ATTACHED POSE REFERENCE IMAGE (CLOTHING-NEUTRAL BODY POSTURE & CAMERA TEMPLATE): ' +
           `A standard pose reference image (${poseIdForVision}) is attached above. ` +
-          'Follow the 4-step order strictly: ' +
-          '(1) Inspect the EXACT posture, facing, head tilt, limb/hand/leg positions, and contact points visible in this pose image, and rewrite `thai_story_beat` (Thai) to match what happens in the pose; ' +
+          'Follow the 5-step continuity-first order strictly: ' +
+          '(0) FIRST lock each character\'s exact clothing/undressing/torn/opened/nude state and active scene role from PREVIOUS SHOTS, NEXT SHOTS, and `clothing_directive` ABOVE — NEVER put `default_outfit_en` back onto a nude, torn-clothed, or unbuttoned character, and NEVER copy clothes from the pose template; ' +
+          '(1) Inspect the EXACT posture, facing, head tilt, limb/hand/leg positions, and contact points visible in this pose image, and rewrite `thai_story_beat` (Thai) to match the pose while preserving the ongoing story context and clothing state; ' +
           '(2) Set `shot_type`, `camera_angle`, and the opening clause of `keyframe_prompt_en` to match this pose image\'s exact camera viewpoint; ' +
-          '(3) Map each real character (`[char_id]`, identity, hair, skin tone, outfit, mood expression) onto the figure slots seen in the pose (do NOT render a mannequin or blank face); ' +
+          '(3) Map each real character (`[char_id]`, identity, hair, skin tone, CONTINUITY-LOCKED clothing/undressing/nude state from Step 0, ongoing mood expression) onto the figure slots seen in the pose (do NOT render a mannequin or blank face) and output matching `wardrobe`; ' +
           '(4) Put the location environment, compatible furniture/ground surfaces, lighting lock, and visual style at the END of `keyframe_prompt_en`.' +
           (instruction ? ' Apply the extra user instruction cleanly on top where compatible.' : '');
       }
@@ -622,6 +633,7 @@ export async function POST(req: NextRequest) {
           ],
           stream: false,
           think: false,
+          keep_alive: '45s',
           format: 'json',
           options: {
             num_ctx: 16384,
@@ -677,6 +689,7 @@ export async function POST(req: NextRequest) {
       framing_focus?: string;
       character_ids?: string[];
       character_states?: Record<string, { consciousness?: string; eyes?: string; posture?: string }>;
+      wardrobe?: Record<string, string>;
       thai_story_beat?: string;
       summary_th?: string;
     }>(rawContent);
@@ -709,11 +722,28 @@ export async function POST(req: NextRequest) {
           )
         : effectiveShot.character_states;
 
+    const nextStoryBeat =
+      shouldSyncStoryBeat && parsed.thai_story_beat && parsed.thai_story_beat.trim()
+        ? parsed.thai_story_beat.trim()
+        : effectiveShot.thai_story_beat;
+
+    const reconciledWardrobe = reconcileShotWardrobe({
+      activeCharIds: nextCharIds,
+      allChars,
+      existingWardrobe: effectiveShot.wardrobe || effectiveShot.wardrobe_map,
+      llmWardrobe: parsed.wardrobe,
+      carriedStates: carriedClothingStates,
+      keyframePromptEn: parsed.keyframe_prompt_en.trim(),
+      thaiStoryBeat: nextStoryBeat,
+      dialogueTh: effectiveShot.dialogue_or_narration_th || '',
+    });
+
     // Merge updated fields back into storyboard.json and clear stale QA flags so the shot is ready for re-render & fresh QA
     const updatedShot = {
       ...effectiveShot,
       character_ids: nextCharIds,
       ...(nextCharStates ? { character_states: nextCharStates } : {}),
+      ...(Object.keys(reconciledWardrobe).length > 0 ? { wardrobe: reconciledWardrobe } : {}),
       ...(shouldSyncStoryBeat && parsed.thai_story_beat && parsed.thai_story_beat.trim()
         ? { thai_story_beat: parsed.thai_story_beat.trim() }
         : {}),

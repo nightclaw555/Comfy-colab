@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
       const parsed = safeReadJson(path.join(pdir, 'source', 'parsed_chapters.json'));
       const bible = safeReadJson(path.join(pdir, 'bible', 'novel_bible.json'));
       const storyboard = safeReadJson(path.join(pdir, 'storyboard', 'storyboard.json'));
+      const comicPages = safeReadJson(path.join(pdir, 'storyboard', 'comic_pages.json'));
 
       const refs = listFilesMap(path.join(pdir, 'bible', 'refs'), ['.png', '.jpg', '.jpeg', '.webp']);
       const locations = listFilesMap(path.join(pdir, 'bible', 'locations'), ['.png', '.jpg', '.jpeg', '.webp']);
@@ -59,6 +60,7 @@ export async function GET(req: NextRequest) {
         parsedSummary: summarizeParsedChapters(parsed, includeText),
         bible,
         storyboard,
+        comicPages,
         files: {
           refs,
           locations,

@@ -31,7 +31,15 @@ export default function LoginPage() {
       const data = await res.json();
 
       if (res.ok && data.success) {
-        router.push('/');
+        const nextParam =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('next')
+            : null;
+        const target =
+          nextParam && nextParam.startsWith('/') && !nextParam.startsWith('//')
+            ? nextParam
+            : '/';
+        router.push(target);
         router.refresh();
       } else {
         setError(data.error || 'รหัสผ่านไม่ถูกต้อง');

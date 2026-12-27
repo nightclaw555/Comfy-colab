@@ -47,3 +47,8 @@ colab/launcher_script.py
 # OS Files
 .DS_Store
 Thumbs.db
+
+# Manga Cleaner models & generated workspace data
+manga_cleaner/models/
+manga_cleaner/workspace/
+outputs/

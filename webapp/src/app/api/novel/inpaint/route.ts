@@ -7,6 +7,7 @@ import {
   writeJsonAtomic,
 } from '../../../../lib/novelServer';
 import { stripThinkingAndExtractJson } from '../../../../lib/promptPlus';
+import { inferCarriedClothingStates } from '../../../../lib/repromptContinuity';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 240;
@@ -278,14 +279,27 @@ export async function POST(req: NextRequest) {
           const bible = safeReadJson(path.join(pdir, 'bible', 'novel_bible.json')) || {};
           const sb = safeReadJson(path.join(pdir, 'storyboard', 'storyboard.json')) || {};
           const shots: any[] = Array.isArray(sb?.shots) ? sb.shots : [];
-          const shot = shots.find((s) => Number(s.shot_id) === shotId);
+          const shotIdx = shots.findIndex((s) => Number(s.shot_id) === shotId);
+          const shot = shotIdx >= 0 ? shots[shotIdx] : null;
           const allChars: any[] = Array.isArray(bible?.characters) ? bible.characters : [];
+          const sceneOutfits: any[] = Array.isArray(sb?.scene_outfits) ? sb.scene_outfits : [];
           if (shot) {
             const activeIds: string[] = Array.isArray(shot.character_ids) ? shot.character_ids.map(String) : [];
+            const carriedStates = inferCarriedClothingStates(shots, shotIdx, allChars, sceneOutfits, shot);
             const activeChars = activeIds
-              .map((id) => allChars.find((c) => String(c.id) === id))
+              .map((id) => {
+                const c = allChars.find((ch) => String(ch.id) === id);
+                if (!c) return null;
+                const st = carriedStates[id];
+                if (st?.wearState === 'nude') {
+                  return `${c.name}: COMPLETELY NUDE / UNCLOTHED (do NOT add clothes)`;
+                }
+                if (st?.wearState === 'partial') {
+                  return `${c.name}: PARTIALLY UNDRESSED / TORN / OPENED (${st.baseOutfitEn || c.default_outfit_en || ''})`;
+                }
+                return `${c.name}: ${st?.baseOutfitEn || c.default_outfit_en || ''}`;
+              })
               .filter(Boolean)
-              .map((c) => `${c.name}: ${c.default_outfit_en || ''}`)
               .join(' | ');
             shotContext = [
               `Shot #${shot.shot_id}: ${shot.title || ''}`,
@@ -306,7 +320,9 @@ export async function POST(req: NextRequest) {
         'Visually inspect ONLY the highlighted pink/magenta region and its immediate surrounding anatomy/clothing/lighting.',
         'Write a concise, crystal-clear English instruction-based edit prompt for Qwen-Image 2.1 (<image1>).',
         'CRITICAL: Because Qwen-Image 2.1 edits <image1> by instruction, ALWAYS explicitly name WHAT subject/object/limb is being removed or replaced and WHERE it is located in the frame (e.g., "Remove the woman on the right side of the frame and seamlessly fill the area with a clean, slightly out-of-focus cozy bedroom interior matching the dark warm lighting" or "Replace the computer screen on the desk with...").',
-        'Do NOT mention pink/magenta highlight marks in the prompt itself. Do NOT describe unrelated parts of the scene.',
+        'When changing gaze or head direction, visually compare the target object position against the character\'s eyes in 3D space (left/right AND above/below) and explicitly state BOTH horizontal turn AND vertical head/eye tilt (e.g., "Turn the woman\'s head on the left to face right and tilt her head slightly downward, eyes gazing down and to the right directly at the glowing computer monitor screen on the desk").',
+        'When the user asks to hide the face or show a character from behind (rear view / watching a screen from behind), write "Turn <character and position> to face completely away from the camera toward <target>, showing only the back of their head, hair, neck, and shoulders from behind, face completely hidden from view" and NEVER include eye, mouth, gaze, or facial-expression words.',
+        'Do NOT mention pink/magenta highlight marks or the phrase "masked area" in the prompt itself. Do NOT describe unrelated parts of the scene.',
         'If the user wants a person/limb/hand/foot/object removed, choose edit_mode="remove" and explicitly start with "Remove <the exact subject and position> and seamlessly fill the area with <clean background/surface/fabric>".',
         'If fixing fingers/hands/feet/face/outfit, choose edit_mode="replace" and specify exact natural anatomy (e.g. "Replace the hand on the left with a natural human hand with five well-proportioned fingers") or exact garment details.',
         'Recommend a sensible denoise strength (0.45-0.60 for subtle texture/face tweaks, 0.65-0.80 for anatomy/hand/foot/outfit replacement or removal).',
@@ -450,10 +466,18 @@ export async function POST(req: NextRequest) {
           ? 0.78
           : 0.68;
 
+      const rawNeg = String(parsed.negative_prompt || '').trim();
+      const haloGuard = 'purple glow, magenta halo, neon outline';
+      const mergedNeg = rawNeg
+        ? /purple glow|magenta halo|neon outline/i.test(rawNeg)
+          ? rawNeg
+          : `${rawNeg.replace(/,\s*$/, '')}, ${haloGuard}`
+        : haloGuard;
+
       return NextResponse.json({
         ok: true,
         prompt: parsed.prompt.trim(),
-        negative_prompt: String(parsed.negative_prompt || '').trim(),
+        negative_prompt: mergedNeg,
         edit_mode: nextEditMode,
         denoise: nextDenoise,
         used_vision: usedVision,

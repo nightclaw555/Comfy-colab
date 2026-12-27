@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Sparkles,
   Video,
@@ -27,6 +27,7 @@ import {
   ArrowRight,
   BookOpen,
   BookMarked,
+  Link2,
 } from 'lucide-react';
 import {
   PromptConfig,
@@ -43,14 +44,18 @@ import {
   VideoR2vCheckpoint,
   VideoRenderEngine,
   TelaStepCacheMode,
+  TelaAudioMode,
   SavedPromptEntry,
   LlmProviderMode,
 } from '../types';
+import { ComfyApiClient } from '../lib/comfyApi';
 import { PromptPlusPanel } from './PromptPlusPanel';
+import { snapFramesToMiniMaxGrid } from '../lib/workflowBuilder';
 import {
   AspectRatioChoice,
   cropImageToAspectRatio,
   detectTargetAspectRatio,
+  detectVideoAspectRatio,
   getImageDimensions,
   getOrientationLabel,
 } from '../lib/imageRatio';
@@ -59,6 +64,8 @@ interface PromptStudioProps {
   onAddToQueue: (config: PromptConfig | PromptConfig[], autoStart: boolean) => void;
   isConnected: boolean;
   isTelaConnected?: boolean;
+  sidecarUrl?: string;
+  isSidecarConnected?: boolean;
   gpuName?: string;
   vramTotalMb?: number;
   availableTextEncoders?: string[];
@@ -178,11 +185,16 @@ const TIKTOK_PRESETS = [
 
 const NSFW_MOTION_PRESETS = [
   {
-    name: '🔥 Motion Mimic Dance (เต้นตามคลิป)',
-    prompt:
-      'Ultra-realistic cinematic shot of a stunning character seamlessly mimicking fluid graceful dance movements from reference motion, perfect anatomical proportions, natural body physics, expressive eyes, photorealistic soft rim lighting.',
-    audio:
-      'rhythmic sensual background groove, subtle breathing and smooth atmospheric ambient acoustics',
+    name: '🔥 Motion Mimic Dance (6-Section ตามคลิป)',
+    prompt: [
+      'Subject: Use <Picture 1> as the character reference, preserving the exact face, hairstyle, skin tone, and natural body proportions.',
+      'Outfit: Keep the exact clothing, fabric texture, and accessories matching the character reference.',
+      'Setting: Realistic everyday indoor environment consistent with the reference image and video framing.',
+      'Lighting: Soft natural practical lighting with authentic shadows and ungraded neutral skin tones.',
+      'Camera: Steady framing and perspective matching the aspect ratio and shot scale of the reference video.',
+      'Motion & Performance: Follow the exact motion, choreography, posture transitions, timing, and rhythm of the attached reference video, with natural hair and cloth inertia and lifelike facial expressions.',
+    ].join('\n\n'),
+    audio: '',
   },
   {
     name: '💋 Sensual Portrait (พอร์ตเทรตธรรมชาติ)',
@@ -261,10 +273,28 @@ const NSFW_QWEN21_RESOLUTIONS = [
   { label: '🔥 2K Square Ultra (1:1)', w: 2048, h: 2048, ratio: '1:1' as const, badge: 'Native 2K' },
 ];
 
+const MINI_MAX_FRAME_OPTIONS = [
+  124, 141, 158, 175, 192, 209, 226, 243, 260, 277, 294, 311, 328, 345, 362, 481, 719,
+];
+
+const SIX_SECTION_TEMPLATE = [
+  'Subject: Use <Picture 1> as the character reference, preserving the exact face, hairstyle, skin tone, and natural body proportions.',
+  'Outfit: Keep the clothing, fit, and fabric details consistent with the reference image.',
+  'Setting: Natural everyday indoor setting matching the framing of the reference video.',
+  'Lighting: Soft practical lighting with realistic shadows and neutral natural color.',
+  'Camera: Steady framing and lens perspective matching the reference video aspect ratio.',
+  'Motion & Performance: Follow the exact motion, choreography, posture transitions, timing, and rhythm of the attached reference video, with natural hair and fabric inertia.',
+].join('\n\n');
+
+const DANCE_CONFLICT_REGEX =
+  /\b(raises?\s+(her|his|both)\s+arms?|waves?\s+(her|his)\s+hands?|spins?\s+around|twirls?|hip\s+sway|swaying\s+hips|arm\s+extensions?|steps?\s+(left|right|forward|back)|twerks?|kicks?|jumps?\s+up|hand\s+gestures?|dance\s+moves?\s+like)\b|(?:ยกแขน|โบกมือ|หมุนตัว|สะบัดผม|โยกสะโพก|ก้าวขา|กระโดด|ท่าเต้น(?:ใหม่|คือ))/i;
+
 export const PromptStudio: React.FC<PromptStudioProps> = ({
   onAddToQueue,
   isConnected,
   isTelaConnected = false,
+  sidecarUrl = '',
+  isSidecarConnected = false,
   gpuName = '',
   vramTotalMb = 0,
   availableTextEncoders = [],
@@ -308,7 +338,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   );
   const [savedOriginalThaiPrompt, setSavedOriginalThaiPrompt] = useState<string>('');
 
-  const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16' | '1:1'>('1:1');
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioChoice>('1:1');
   const [width, setWidth] = useState(4096);
   const [height, setHeight] = useState(4096);
   const [frames, setFrames] = useState(124);
@@ -327,10 +357,11 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [totalDuration, setTotalDuration] = useState<number>(5);
   const [extensionStrategy, setExtensionStrategy] = useState<ExtensionStrategy>('last_frame');
 
-  // ComfyUI v0.49.0 Optimizations & Tela Video Engine
-  const [videoRenderEngine, setVideoRenderEngine] = useState<VideoRenderEngine>('comfy_native');
+  // ComfyUI v0.49.0 Optimizations & Tela Video Engine (Default: Tela Engine on L4)
+  const [videoRenderEngine, setVideoRenderEngine] = useState<VideoRenderEngine>('tela_engine');
   const [telaStepCache, setTelaStepCache] = useState<TelaStepCacheMode>('');
-  const [enableSparkAttention, setEnableSparkAttention] = useState<boolean>(false);
+  const [telaAudioMode, setTelaAudioMode] = useState<TelaAudioMode>('generate');
+  const [enableSparkAttention, setEnableSparkAttention] = useState<boolean>(true);
   const [sparkKeepPercent, setSparkKeepPercent] = useState<number>(20);
   const [enableContextWindows, setEnableContextWindows] = useState<boolean>(false);
 
@@ -349,8 +380,25 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [isFetchingImage, setIsFetchingImage] = useState(false);
 
-  const [referenceVideoPreview, setReferenceVideoPreview] = useState<string | null>(null);
+  const [referenceVideoBase64, setReferenceVideoBase64] = useState<string | null>(null);
+  const [referenceVideoPreviewUrl, setReferenceVideoPreviewUrl] = useState<string | null>(null);
   const [referenceVideoFilename, setReferenceVideoFilename] = useState<string>('');
+  const [videoSourceMode, setVideoSourceMode] = useState<'url' | 'file'>('url');
+  const [referenceVideoUrlInput, setReferenceVideoUrlInput] = useState<string>('');
+  const [referenceVideoStartSec, setReferenceVideoStartSec] = useState<string>('0');
+  const [referenceVideoCookieSource, setReferenceVideoCookieSource] = useState<string>('');
+  const [isDownloadingVideo, setIsDownloadingVideo] = useState<boolean>(false);
+  const [referenceVideoMeta, setReferenceVideoMeta] = useState<{
+    title?: string;
+    duration?: number | null;
+    width?: number | null;
+    height?: number | null;
+    sizeMb?: number;
+    source?: 'url' | 'file';
+  } | null>(null);
+  const [referenceVideoError, setReferenceVideoError] = useState<string | null>(null);
+  const [hasStaleRefWarning, setHasStaleRefWarning] = useState<boolean>(false);
+  const prevConnectedRef = useRef<boolean>(isConnected);
 
   // Translation & UI Drawer states
   const [autoTranslate, setAutoTranslate] = useState(true);
@@ -362,6 +410,20 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     gpuName && !gpuName.toLowerCase().includes('unavailable')
       ? gpuName.replace(/^NVIDIA\s+/i, '').trim()
       : 'L4 24GB';
+
+  // Warn if ComfyUI reconnected (e.g. after Colab restart) while a URL-downloaded ref video filename is still lingering
+  useEffect(() => {
+    const wasConnected = prevConnectedRef.current;
+    prevConnectedRef.current = isConnected;
+    if (!wasConnected && isConnected) {
+      if (referenceVideoFilename && !referenceVideoBase64) {
+        setHasStaleRefWarning(true);
+      }
+      if (inputImageFilename && !imagePreview) {
+        setHasStaleRefWarning(true);
+      }
+    }
+  }, [isConnected, referenceVideoFilename, referenceVideoBase64, inputImageFilename, imagePreview]);
 
   // When user clicks "Send 4K/NSFW Image to Video I2V" in the Gallery
   useEffect(() => {
@@ -546,19 +608,53 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
   };
 
   const applyVideoResolution = (
-    ratio: '9:16' | '16:9' | '1:1',
+    ratio: AspectRatioChoice,
     profile: VideoQualityProfile
   ) => {
     const isNatural = profile === 'natural_master';
     if (ratio === '9:16') {
       setWidth(isNatural ? 704 : 576);
       setHeight(isNatural ? 1248 : 1024);
+    } else if (ratio === '3:4') {
+      setWidth(isNatural ? 768 : 576);
+      setHeight(isNatural ? 1024 : 768);
+    } else if (ratio === '4:3') {
+      setWidth(isNatural ? 1024 : 768);
+      setHeight(isNatural ? 768 : 576);
     } else if (ratio === '16:9') {
       setWidth(isNatural ? 1248 : 1024);
       setHeight(isNatural ? 704 : 576);
     } else {
       setWidth(isNatural ? 896 : 768);
       setHeight(isNatural ? 896 : 768);
+    }
+  };
+
+  const syncSettingsFromReferenceVideo = (
+    vidW?: number | null,
+    vidH?: number | null,
+    durationSec?: number | null
+  ) => {
+    setVideoRenderEngine('tela_engine');
+    setEnableSparkAttention(true);
+    setTelaAudioMode('forced');
+    setGenerationStyle('single_pass_take');
+
+    if (vidW && vidH && vidW > 0 && vidH > 0) {
+      const detected = detectVideoAspectRatio(vidW, vidH);
+      setAspectRatio(detected);
+      applyVideoResolution(detected, videoQualityProfile);
+    }
+
+    if (durationSec && durationSec > 0) {
+      const matchedFrames = snapFramesToMiniMaxGrid(Math.round(durationSec * 24));
+      setFrames(matchedFrames);
+      const approxSec = Math.max(5, Math.round(matchedFrames / 24));
+      setTotalDuration(approxSec);
+      setSinglePassDuration(approxSec);
+      if (matchedFrames > 362) {
+        setEnableContextWindows(true);
+      }
     }
   };
 
@@ -629,10 +725,16 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       return;
     }
     setRawImageSize(dims);
-    const targetRatio = autoRatioEnabled
+    const hasRefVideo =
+      targetTask !== 'image_gen' &&
+      targetTask !== 'nsfw_image' &&
+      Boolean(referenceVideoFilename);
+    const targetRatio = hasRefVideo
+      ? aspectRatio
+      : autoRatioEnabled
       ? detectTargetAspectRatio(dims.width, dims.height)
       : aspectRatio;
-    if (autoRatioEnabled) {
+    if (autoRatioEnabled && !hasRefVideo) {
       applyResolutionForRatio(targetRatio, targetTask, profile);
     }
     if (autoCropEnabled) {
@@ -643,7 +745,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     }
   };
 
-  const handleVideoAspectRatio = (ratio: '9:16' | '16:9' | '1:1') => {
+  const handleVideoAspectRatio = (ratio: AspectRatioChoice) => {
     setAspectRatio(ratio);
     applyVideoResolution(ratio, videoQualityProfile);
     if (autoCropEnabled && (rawImagePreview || imagePreview)) {
@@ -655,6 +757,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     setInputImageFilename(file.name);
+    setHasStaleRefWarning(false);
     const reader = new FileReader();
     reader.onload = (ev) => {
       const dataUrl = ev.target?.result as string;
@@ -683,6 +786,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
         throw new Error(data.error || 'ไม่สามารถดึงรูปภาพจากลิงก์นี้ได้');
       }
       setInputImageFilename(data.filename || 'remote_image.png');
+      setHasStaleRefWarning(false);
       await processIncomingReferenceImage(fetchedDataUrl, taskMode, videoQualityProfile);
       setMode(taskMode === 'image_gen' || taskMode === 'nsfw_image' ? 'i2i' : 'i2v');
     } catch (err: any) {
@@ -703,15 +807,128 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const clearReferenceVideo = () => {
+    setReferenceVideoBase64(null);
+    setReferenceVideoPreviewUrl(null);
+    setReferenceVideoFilename('');
+    setReferenceVideoMeta(null);
+    setReferenceVideoError(null);
+    setTelaAudioMode('generate');
+    setHasStaleRefWarning(false);
+  };
+
   const handleVideoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setReferenceVideoError(null);
+    setHasStaleRefWarning(false);
     setReferenceVideoFilename(file.name);
+    const baseSizeMb = Number((file.size / (1024 * 1024)).toFixed(2));
+    setReferenceVideoMeta({
+      title: file.name,
+      sizeMb: baseSizeMb,
+      source: 'file',
+    });
+
+    // Probe width, height, and duration locally so we can auto-sync Tela size, audio=forced & 17k+5 frames
+    syncSettingsFromReferenceVideo(null, null, null);
+    const probeUrl = URL.createObjectURL(file);
+    const probeVideo = document.createElement('video');
+    probeVideo.preload = 'metadata';
+    probeVideo.muted = true;
+    const cleanupProbe = () => {
+      probeVideo.onloadedmetadata = null;
+      probeVideo.onerror = null;
+      URL.revokeObjectURL(probeUrl);
+    };
+    probeVideo.onloadedmetadata = () => {
+      const vw = probeVideo.videoWidth || null;
+      const vh = probeVideo.videoHeight || null;
+      const dur =
+        Number.isFinite(probeVideo.duration) && probeVideo.duration > 0
+          ? Number(probeVideo.duration.toFixed(2))
+          : null;
+      setReferenceVideoMeta({
+        title: file.name,
+        duration: dur,
+        width: vw,
+        height: vh,
+        sizeMb: baseSizeMb,
+        source: 'file',
+      });
+      syncSettingsFromReferenceVideo(vw, vh, dur);
+      cleanupProbe();
+    };
+    probeVideo.onerror = () => {
+      cleanupProbe();
+    };
+    probeVideo.src = probeUrl;
+
     const reader = new FileReader();
     reader.onload = (ev) => {
-      setReferenceVideoPreview(ev.target?.result as string);
+      const dataUrl = ev.target?.result as string;
+      setReferenceVideoBase64(dataUrl);
+      setReferenceVideoPreviewUrl(dataUrl);
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleDownloadReferenceVideo = async () => {
+    const trimmedUrl = referenceVideoUrlInput.trim();
+    if (!trimmedUrl) {
+      setReferenceVideoError('กรุณาวางลิงก์คลิปก่อนกดดึงครับ');
+      return;
+    }
+    if (!trimmedUrl.startsWith('http://') && !trimmedUrl.startsWith('https://')) {
+      setReferenceVideoError('ลิงก์ต้องขึ้นต้นด้วย http:// หรือ https://');
+      return;
+    }
+    const cleanSidecar = (sidecarUrl || '').trim().replace(/\/+$/, '');
+    if (!cleanSidecar || !isSidecarConnected) {
+      setReferenceVideoError(
+        'ยังไม่ได้เชื่อมต่อ Local Sidecar (port 8189) กรุณาเปิด Sidecar ก่อนดึงคลิปจากลิงก์ครับ'
+      );
+      return;
+    }
+
+    const parsedStart = Number.parseFloat(referenceVideoStartSec);
+    const startSec = Number.isFinite(parsedStart) && parsedStart > 0 ? parsedStart : 0;
+
+    setIsDownloadingVideo(true);
+    setReferenceVideoError(null);
+    try {
+      const res = await ComfyApiClient.downloadReferenceVideoFromUrl(
+        cleanSidecar,
+        trimmedUrl,
+        startSec,
+        undefined,
+        referenceVideoCookieSource || undefined
+      );
+      if (!res?.success || !res.input_filename) {
+        throw new Error('Sidecar ไม่ได้ส่งชื่อไฟล์คลิปกลับมา');
+      }
+      // Do NOT set referenceVideoBase64 here: file is already saved inside ComfyUI/input/
+      setReferenceVideoBase64(null);
+      setHasStaleRefWarning(false);
+      setReferenceVideoFilename(res.input_filename);
+      const previewPath = res.preview_path || `/inputs/${encodeURIComponent(res.input_filename)}`;
+      setReferenceVideoPreviewUrl(
+        `/api/proxy?targetUrl=${encodeURIComponent(`${cleanSidecar}${previewPath}`)}`
+      );
+      setReferenceVideoMeta({
+        title: res.title || res.input_filename,
+        duration: res.duration_seconds ?? null,
+        width: res.width ?? null,
+        height: res.height ?? null,
+        sizeMb: res.size_mb,
+        source: 'url',
+      });
+      syncSettingsFromReferenceVideo(res.width ?? null, res.height ?? null, res.duration_seconds ?? null);
+    } catch (err: any) {
+      setReferenceVideoError(err?.message || 'ดาวน์โหลดคลิปจากลิงก์ไม่สำเร็จ');
+    } finally {
+      setIsDownloadingVideo(false);
+    }
   };
 
   const handleSubmit = async (autoStart: boolean) => {
@@ -767,33 +984,21 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
       videoR2vCheckpoint: !isImageTask ? videoR2vCheckpoint : undefined,
       videoRenderEngine: !isImageTask ? videoRenderEngine : undefined,
       telaStepCache: !isImageTask && videoRenderEngine === 'tela_engine' ? telaStepCache : undefined,
+      telaAudioMode: !isImageTask && videoRenderEngine === 'tela_engine' ? telaAudioMode : undefined,
       enableSparkAttention: !isImageTask ? enableSparkAttention : undefined,
       sparkKeepPercent: !isImageTask && enableSparkAttention ? sparkKeepPercent : undefined,
       enableContextWindows: !isImageTask
-        ? enableContextWindows || (generationStyle === 'single_pass_take' && singlePassDuration >= 15)
+        ? enableContextWindows || (generationStyle === 'single_pass_take' && frames > 362)
         : undefined,
       contextWindowLength: !isImageTask ? 124 : undefined,
       generationStyle,
       positivePrompt: finalVisualPrompt,
-      audioPrompt: isImageTask ? '' : finalAudioPrompt,
+      audioPrompt: isImageTask || (videoRenderEngine === 'tela_engine' && telaAudioMode !== 'generate') ? '' : finalAudioPrompt,
       negativePrompt,
       aspectRatio,
       width,
       height,
-      frames:
-        isImageTask
-          ? 1
-          : generationStyle === 'single_pass_take'
-          ? singlePassDuration >= 30
-            ? 719
-            : singlePassDuration >= 20
-            ? 481
-            : singlePassDuration >= 15
-            ? 362
-            : singlePassDuration >= 10
-            ? 243
-            : 124
-          : frames,
+      frames: isImageTask ? 1 : snapFramesToMiniMaxGrid(frames),
       steps: effectiveImageSteps,
       cfg: effectiveImageCfg,
       seed,
@@ -808,7 +1013,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
         !isImageTask && videoRefMode === 'i2v_first_frame' ? lastFramePreview || undefined : undefined,
       lastFrameImageFilename:
         !isImageTask && videoRefMode === 'i2v_first_frame' ? lastFrameFilename || undefined : undefined,
-      referenceVideoBase64: referenceVideoPreview || undefined,
+      referenceVideoBase64: referenceVideoBase64 || undefined,
       referenceVideoFilename: referenceVideoFilename || undefined,
       originalThaiPrompt,
       originalThaiAudioPrompt,
@@ -1375,6 +1580,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               negativePrompt={negativePrompt}
               imagePreview={imagePreview}
               inputImageFilename={inputImageFilename}
+              hasReferenceVideo={!isImageTask && Boolean(referenceVideoFilename)}
               onApplyExpanded={(res) => {
                 setPositivePrompt(res.expandedPrompt);
                 if (res.audioPrompt) setAudioPrompt(res.audioPrompt);
@@ -1397,7 +1603,20 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                     : 'คำบรรยายฉากและท่าทางวิดีโอ (พิมพ์ไทยหรืออังกฤษ)'}
                 </label>
 
-                <div className="flex items-center space-x-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {!isImageTask && referenceVideoFilename && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPositivePrompt(SIX_SECTION_TEMPLATE);
+                        setTelaAudioMode('forced');
+                      }}
+                      className="px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-500/40 text-[11px] font-semibold hover:bg-cyan-500/30 transition"
+                    >
+                      + เทมเพลต 6-Section (ตามคลิป)
+                    </button>
+                  )}
+
                   {!isImageTask && imagePreview && videoRefMode === 'r2v_character_ref' && (
                       <button
                         type="button"
@@ -1837,30 +2056,155 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
               )}
             </div>
 
-            {/* Reference Motion Video Uploader (Only when NSFW Motion Mimic is selected) */}
-            {taskMode === 'nsfw_motion' && (
-              <div className="bg-studio-900 border border-rose-500/30 rounded-xl p-3.5 space-y-2">
-                <span className="text-xs font-bold text-rose-300 block">
-                  💃 คลิปวิดีโอท่าทางต้นแบบ (Reference Motion Video - ตัวเลือกเสริม):
-                </span>
-                {referenceVideoPreview ? (
-                  <div className="flex items-center justify-between bg-studio-950 p-2 rounded-xl border border-rose-500/40 text-xs">
-                    <span className="text-emerald-300 truncate">
-                      ✓ แนบคลิปท่าทางแล้ว: {referenceVideoFilename}
-                    </span>
+            {/* Reference Motion Video (URL via yt-dlp or local .mp4) — available for all video modes */}
+            {!isImageTask && taskMode !== 'video_upscale_4k' && (
+              <div className="bg-studio-900 border border-rose-500/30 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-rose-300">
+                    💃 คลิปวิดีโอท่าทางต้นแบบ (Reference Motion Video - ตัวเลือกเสริม)
+                  </span>
+                  <div className="flex items-center gap-1 bg-studio-950 p-0.5 rounded-lg border border-studio-800">
                     <button
                       type="button"
-                      onClick={() => {
-                        setReferenceVideoPreview(null);
-                        setReferenceVideoFilename('');
-                      }}
-                      className="text-rose-400 hover:underline ml-2"
+                      onClick={() => setVideoSourceMode('url')}
+                      className={`px-2 py-1 rounded-md text-[11px] font-medium transition flex items-center gap-1 ${
+                        videoSourceMode === 'url'
+                          ? 'bg-rose-600/30 text-rose-200 border border-rose-500/40'
+                          : 'text-gray-400 hover:text-gray-200'
+                      }`}
                     >
-                      ลบออก
+                      <Link2 className="w-3 h-3" />
+                      <span>วางลิงก์ (FB/TT/IG/YT)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVideoSourceMode('file')}
+                      className={`px-2 py-1 rounded-md text-[11px] font-medium transition flex items-center gap-1 ${
+                        videoSourceMode === 'file'
+                          ? 'bg-rose-600/30 text-rose-200 border border-rose-500/40'
+                          : 'text-gray-400 hover:text-gray-200'
+                      }`}
+                    >
+                      <Upload className="w-3 h-3" />
+                      <span>อัปโหลด .mp4</span>
                     </button>
                   </div>
+                </div>
+
+                {referenceVideoFilename ? (
+                  <div className="bg-studio-950 p-2.5 rounded-xl border border-emerald-500/40 space-y-2">
+                    <div className="flex items-start justify-between gap-2 text-xs">
+                      <div className="min-w-0">
+                        <div className="text-emerald-300 font-medium truncate">
+                          ✓ แนบคลิปท่าทางแล้ว: {referenceVideoFilename}
+                        </div>
+                        <div className="text-[11px] text-gray-400 flex flex-wrap gap-x-2 gap-y-0.5 mt-0.5">
+                          {referenceVideoMeta?.title && (
+                            <span className="truncate max-w-[240px]">{referenceVideoMeta.title}</span>
+                          )}
+                          {referenceVideoMeta?.width && referenceVideoMeta?.height ? (
+                            <span>📐 {referenceVideoMeta.width}×{referenceVideoMeta.height}</span>
+                          ) : null}
+                          {referenceVideoMeta?.duration != null && (
+                            <span>⏱ {referenceVideoMeta.duration} วิ</span>
+                          )}
+                          {referenceVideoMeta?.sizeMb != null && (
+                            <span>💾 {referenceVideoMeta.sizeMb} MB</span>
+                          )}
+                          <span>
+                            {referenceVideoMeta?.source === 'url'
+                              ? '• ดึงเข้า input/ แล้ว'
+                              : '• ไฟล์ในเครื่อง'}
+                          </span>
+                        </div>
+                        {hasStaleRefWarning && referenceVideoMeta?.source === 'url' && (
+                          <div className="text-[11px] text-amber-300 bg-amber-950/50 border border-amber-500/40 rounded-lg px-2 py-1 mt-1">
+                            ⚠️ Colab เพิ่งเชื่อมต่อใหม่ — กรุณากดลบและดึงคลิปอ้างอิง/อัปโหลดรูปใหม่อีกครั้งเพื่อป้องกัน Node 140 error
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={clearReferenceVideo}
+                        className="text-rose-400 hover:underline shrink-0 text-[11px]"
+                      >
+                        ลบออก
+                      </button>
+                    </div>
+                    {referenceVideoPreviewUrl && (
+                      <video
+                        src={referenceVideoPreviewUrl}
+                        controls
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="w-full max-h-48 rounded-lg bg-black border border-studio-800"
+                      />
+                    )}
+                  </div>
+                ) : videoSourceMode === 'url' ? (
+                  <div className="space-y-2">
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="url"
+                        value={referenceVideoUrlInput}
+                        onChange={(e) => setReferenceVideoUrlInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleDownloadReferenceVideo();
+                          }
+                        }}
+                        placeholder="วางลิงก์ Facebook Reel / TikTok / IG / YouTube..."
+                        className="flex-1 bg-studio-950 border border-studio-800 focus:border-rose-500 rounded-xl px-3 py-2 text-xs text-white placeholder:text-gray-500"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="flex items-center gap-1.5 bg-studio-950 border border-studio-800 rounded-xl px-2.5 py-2 text-[11px] text-gray-300 whitespace-nowrap">
+                          <span>เริ่มวิ</span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={0.5}
+                            value={referenceVideoStartSec}
+                            onChange={(e) => setReferenceVideoStartSec(e.target.value)}
+                            className="w-12 bg-transparent text-white text-xs text-center focus:outline-none"
+                          />
+                        </label>
+                        <select
+                          value={referenceVideoCookieSource}
+                          onChange={(e) => setReferenceVideoCookieSource(e.target.value)}
+                          title="เลือกแหล่ง Cookie กรณีลิงก์ FB/IG ต้องล็อกอิน"
+                          className="bg-studio-950 border border-studio-800 rounded-xl px-2 py-2 text-[11px] text-gray-200 focus:outline-none focus:border-rose-500"
+                        >
+                          <option value="">ไม่ใช้ Cookie</option>
+                          <option value="cookies_file">ใช้ cookies.txt</option>
+                          <option value="firefox">Cookie: Firefox</option>
+                          <option value="edge">Cookie: Edge</option>
+                          <option value="chrome">Cookie: Chrome</option>
+                        </select>
+                        <button
+                          type="button"
+                          onClick={handleDownloadReferenceVideo}
+                          disabled={isDownloadingVideo}
+                          className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-60 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap transition"
+                        >
+                          {isDownloadingVideo ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              <span>กำลังดึง...</span>
+                            </>
+                          ) : (
+                            <span>ดึงคลิป .mp4</span>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-gray-400">
+                      ระบบจะใช้ <code className="text-rose-300">yt-dlp</code> ใน Sidecar ดาวน์โหลดเป็น .mp4 เก็บเข้า <code className="text-gray-300">ComfyUI/input/</code> ให้อัตโนมัติ (แนะนำระบุวิที่ต้องการเริ่มท่า ถ้าคลิปยาว)
+                    </p>
+                  </div>
                 ) : (
-                  <label className="block border border-dashed border-studio-700 hover:border-rose-400 rounded-xl p-3 text-center cursor-pointer bg-studio-950/60 text-xs text-gray-300">
+                  <label className="block border border-dashed border-studio-700 hover:border-rose-400 rounded-xl p-3 text-center cursor-pointer bg-studio-950/60 text-xs text-gray-300 transition">
                     📹 คลิกอัปโหลดคลิปท่าทางต้นแบบ (.mp4)
                     <input
                       type="file"
@@ -1869,6 +2213,12 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       className="hidden"
                     />
                   </label>
+                )}
+
+                {referenceVideoError && (
+                  <div className="text-[11px] text-rose-300 bg-rose-950/50 border border-rose-500/40 rounded-lg px-2.5 py-1.5 whitespace-pre-line">
+                    ⚠️ {referenceVideoError}
+                  </div>
                 )}
               </div>
             )}
@@ -2332,18 +2682,6 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setVideoRenderEngine('comfy_native')}
-                      className={`p-2 rounded-xl border text-left transition ${
-                        videoRenderEngine === 'comfy_native'
-                          ? 'bg-indigo-600/25 border-indigo-400 text-white shadow'
-                          : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
-                      }`}
-                    >
-                      <div className="text-[11px] font-bold">🧩 ComfyUI Native</div>
-                      <div className="text-[10px] text-gray-400 mt-0.5">v0.49 · เสถียรสุด</div>
-                    </button>
-                    <button
-                      type="button"
                       onClick={() => {
                         setVideoRenderEngine('tela_engine');
                         setEnableSparkAttention(true);
@@ -2355,7 +2693,7 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                       }`}
                     >
                       <div className="text-[11px] font-bold flex items-center justify-between gap-1">
-                        <span>🚀 Tela Engine</span>
+                        <span>🚀 Tela Engine (แนะนำ)</span>
                         <span
                           className={`text-[9px] px-1.5 py-0.5 rounded-full ${
                             isTelaConnected
@@ -2366,10 +2704,64 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                           {isTelaConnected ? 'Online' : 'Standby'}
                         </span>
                       </div>
-                      <div className="text-[10px] text-gray-400 mt-0.5">C++/CUDA · เร็ว ~1.5×</div>
+                      <div className="text-[10px] text-cyan-200/80 mt-0.5">L4 หลัก · C++/CUDA · รองรับ Forced Audio</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVideoRenderEngine('comfy_native')}
+                      className={`p-2 rounded-xl border text-left transition ${
+                        videoRenderEngine === 'comfy_native'
+                          ? 'bg-amber-600/25 border-amber-400 text-white shadow'
+                          : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                      }`}
+                    >
+                      <div className="text-[11px] font-bold">🧩 ComfyUI Native</div>
+                      <div className="text-[10px] text-amber-300/90 mt-0.5">⚠️ ไม่แนะนำบน L4 (NVFP4)</div>
                     </button>
                   </div>
                 </div>
+
+                {/* Tela Audio Mode Toggle */}
+                {videoRenderEngine === 'tela_engine' && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-emerald-300">
+                        🔊 โหมดเสียง Tela (`audio`):
+                      </label>
+                      {referenceVideoFilename && telaAudioMode === 'forced' && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold">
+                          ล็อกจังหวะตรงคลิป
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setTelaAudioMode('forced')}
+                        className={`p-2 rounded-xl border text-left transition ${
+                          telaAudioMode === 'forced'
+                            ? 'bg-emerald-500/20 border-emerald-400 text-white shadow'
+                            : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold">🎵 forced (แนะนำคลิปเต้น)</div>
+                        <div className="text-[10px] text-gray-400 mt-0.5">ใช้เสียงและล็อกจังหวะคลิปอ้างอิง</div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTelaAudioMode('generate')}
+                        className={`p-2 rounded-xl border text-left transition ${
+                          telaAudioMode === 'generate'
+                            ? 'bg-indigo-500/20 border-indigo-400 text-white shadow'
+                            : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
+                        }`}
+                      >
+                        <div className="text-[11px] font-bold">✨ generate (สร้างเสียงใหม่)</div>
+                        <div className="text-[10px] text-gray-400 mt-0.5">ใช้เมื่อไม่มีคลิปอ้างอิง</div>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* Video Quality & Motion Naturalism Profile Picker */}
                 <div className="space-y-1.5">
@@ -2420,45 +2812,78 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-gray-200">
-                    📐 สัดส่วนวิดีโอ (Aspect Ratio):
-                  </label>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['9:16', '16:9', '1:1'] as const).map((r) => (
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-gray-200">
+                      📐 สัดส่วนวิดีโอ (Aspect Ratio):
+                    </label>
+                    <span className="font-mono text-[11px] text-cyan-300">
+                      {width}×{height}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1">
+                    {(['9:16', '3:4', '1:1', '4:3', '16:9'] as const).map((r) => (
                       <button
                         key={r}
                         type="button"
                         onClick={() => handleVideoAspectRatio(r)}
-                        className={`py-2 rounded-xl border text-xs font-semibold transition ${
+                        className={`py-2 px-1 rounded-xl border text-[11px] font-semibold transition ${
                           aspectRatio === r
                             ? 'bg-indigo-600 text-white border-indigo-400'
-                            : 'bg-studio-900 border-studio-800 text-gray-300'
+                            : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
                         }`}
                       >
-                        {r === '9:16' ? '📱 9:16' : r === '16:9' ? '🖥️ 16:9' : '⬜ 1:1'}
+                        {r}
                       </button>
                     ))}
                   </div>
+                  {referenceVideoMeta?.width && referenceVideoMeta?.height ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        syncSettingsFromReferenceVideo(
+                          referenceVideoMeta.width,
+                          referenceVideoMeta.height,
+                          referenceVideoMeta.duration
+                        )
+                      }
+                      className="w-full py-1.5 px-2.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold transition"
+                    >
+                      🎯 ซิงก์สัดส่วน &amp; เฟรมตามคลิป ({referenceVideoMeta.width}×{referenceVideoMeta.height}
+                      {referenceVideoMeta.duration ? ` · ${referenceVideoMeta.duration}s` : ''})
+                    </button>
+                  ) : null}
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-gray-200">
-                    ⏱️ ความยาวคลิปวิดีโอ:
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-bold text-gray-200">
+                      ⏱️ ความยาวคลิป &amp; เฟรม (`17k + 5` @ 24fps):
+                    </label>
+                    <span className="font-mono text-[11px] text-emerald-300">
+                      {snapFramesToMiniMaxGrid(frames)}f ≈ {(snapFramesToMiniMaxGrid(frames) / 24).toFixed(1)}s
+                    </span>
+                  </div>
                   <div className="grid grid-cols-5 gap-1.5">
-                    {[5, 10, 15, 20, 30].map((sec) => (
+                    {[
+                      { sec: 5, f: 124 },
+                      { sec: 10, f: 243 },
+                      { sec: 15, f: 362 },
+                      { sec: 20, f: 481 },
+                      { sec: 30, f: 719 },
+                    ].map(({ sec, f }) => (
                       <button
                         key={sec}
                         type="button"
                         onClick={() => {
                           setTotalDuration(sec);
                           setSinglePassDuration(sec);
-                          if (sec >= 15) {
+                          setFrames(f);
+                          if (f > 362) {
                             setEnableContextWindows(true);
                           }
                         }}
                         className={`py-2 rounded-xl border text-xs font-semibold transition ${
-                          totalDuration === sec
+                          totalDuration === sec && Math.abs(frames - f) <= 5
                             ? 'bg-indigo-600/30 border-indigo-400 text-white shadow-sm'
                             : 'bg-studio-900 border-studio-800 text-gray-300 hover:border-studio-700'
                         }`}
@@ -2466,6 +2891,29 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                         {sec} วิ
                       </button>
                     ))}
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    <span className="text-[11px] text-gray-400 whitespace-nowrap">เลือกเฟรมละเอียด:</span>
+                    <select
+                      value={snapFramesToMiniMaxGrid(frames)}
+                      onChange={(e) => {
+                        const nextF = Number(e.target.value);
+                        setFrames(nextF);
+                        const approxSec = Math.max(5, Math.round(nextF / 24));
+                        setTotalDuration(approxSec);
+                        setSinglePassDuration(approxSec);
+                        if (nextF > 362) {
+                          setEnableContextWindows(true);
+                        }
+                      }}
+                      className="flex-1 rounded-lg bg-studio-900 border border-studio-700 px-2 py-1 text-[11px] text-emerald-200 font-mono focus:outline-none focus:border-emerald-400"
+                    >
+                      {MINI_MAX_FRAME_OPTIONS.map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt} เฟรม (≈ {(opt / 24).toFixed(1)} วินาที)
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
@@ -2828,18 +3276,8 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 <div className="flex justify-between">
                   <span className="text-gray-400">ความยาว & โหมด:</span>
                   <span className="font-bold text-emerald-300">
-                      {totalDuration <= 5
-                        ? '5 วินาที (124 เฟรม)'
-                        : generationStyle === 'single_pass_take'
-                        ? `${singlePassDuration}s คลิปเดียวต่อเนื่อง (${
-                            singlePassDuration >= 30
-                              ? '719'
-                              : singlePassDuration >= 20
-                              ? '481'
-                              : singlePassDuration >= 15
-                              ? '362'
-                              : '243'
-                          } เฟรม)`
+                      {generationStyle === 'single_pass_take'
+                        ? `${snapFramesToMiniMaxGrid(frames)}f (≈ ${(snapFramesToMiniMaxGrid(frames) / 24).toFixed(1)}s คลิปเดียว)`
                         : `${totalDuration}s (ต่อเฟรมสุดท้าย ${Math.floor(totalDuration / 5)} ช็อต → รวมอัตโนมัติ)`}
                     </span>
                   </div>
@@ -2873,6 +3311,118 @@ export const PromptStudio: React.FC<PromptStudioProps> = ({
                 </span>
               </div>
             </div>
+
+            {/* Compact 6-Point Tela Pre-Flight Checklist (Video Mode) */}
+            {!isImageTask && (() => {
+              const hasRefVid = Boolean(referenceVideoFilename);
+              const safeFrames = snapFramesToMiniMaxGrid(frames);
+              const isTelaSelected = videoRenderEngine === 'tela_engine';
+              const refMediaOk = !hasStaleRefWarning && (mode !== 'i2v' || Boolean(imagePreview || inputImageFilename));
+              const hasSixSection =
+                /Subject:/i.test(positivePrompt) &&
+                /Outfit:/i.test(positivePrompt) &&
+                /Setting:/i.test(positivePrompt) &&
+                /Motion/i.test(positivePrompt);
+              const hasDanceConflict = hasRefVid && DANCE_CONFLICT_REGEX.test(positivePrompt);
+              const promptCheckOk = !hasRefVid || (hasSixSection && !hasDanceConflict);
+              const audioCheckOk = !hasRefVid || (isTelaSelected && telaAudioMode === 'forced');
+              const expectedRatio =
+                hasRefVid && referenceVideoMeta?.width && referenceVideoMeta?.height
+                  ? detectVideoAspectRatio(referenceVideoMeta.width, referenceVideoMeta.height)
+                  : null;
+              const sizeCheckOk = !expectedRatio || aspectRatio === expectedRatio;
+              const expectedFrames =
+                hasRefVid && referenceVideoMeta?.duration && referenceVideoMeta.duration > 0
+                  ? snapFramesToMiniMaxGrid(Math.round(referenceVideoMeta.duration * 24))
+                  : null;
+              const framesCheckOk = !expectedFrames || Math.abs(safeFrames - expectedFrames) <= 17;
+
+              const checks = [
+                {
+                  ok: isTelaSelected,
+                  label: isTelaSelected ? '1. เอนจิน: Tela Engine' : '1. เอนจิน: Native (เสี่ยง NVFP4 บน L4)',
+                },
+                {
+                  ok: refMediaOk,
+                  label: hasStaleRefWarning
+                    ? '2. สื่ออ้างอิง: Colab รีสตาร์ท (กรุณาอัปโหลดใหม่)'
+                    : '2. รูป/คลิปอ้างอิง: พร้อมใช้งาน',
+                },
+                {
+                  ok: promptCheckOk,
+                  label: !hasRefVid
+                    ? '3. Prompt: โหมดปกติ (ไม่มีคลิปอ้างอิง)'
+                    : hasDanceConflict
+                    ? '3. Prompt: พบคำบรรยายท่าเต้นทับคลิป'
+                    : hasSixSection
+                    ? '3. Prompt: 6-Section ไม่ขัดกับคลิป'
+                    : '3. Prompt: แนะนำกด + เทมเพลต 6-Section',
+                },
+                {
+                  ok: audioCheckOk,
+                  label: !hasRefVid
+                    ? `4. Audio: ${telaAudioMode}`
+                    : telaAudioMode === 'forced'
+                    ? '4. Audio: forced (ล็อกตรงคลิป)'
+                    : '4. Audio: แนะนำตั้ง forced',
+                },
+                {
+                  ok: sizeCheckOk,
+                  label: expectedRatio
+                    ? sizeCheckOk
+                      ? `5. ขนาด: ${width}×${height} ตรง ${expectedRatio}`
+                      : `5. ขนาด: ${aspectRatio} ไม่ตรงคลิป (${expectedRatio})`
+                    : `5. ขนาด: ${width}×${height} (${aspectRatio})`,
+                },
+                {
+                  ok: framesCheckOk,
+                  label: expectedFrames
+                    ? framesCheckOk
+                      ? `6. เฟรม: ${safeFrames}f ตรงคลิป (~${(safeFrames / 24).toFixed(1)}s)`
+                      : `6. เฟรม: ${safeFrames}f (คลิปควรใช้ ~${expectedFrames}f)`
+                    : `6. เฟรม: ${safeFrames}f (17k+5 ≈ ${(safeFrames / 24).toFixed(1)}s)`,
+                },
+              ];
+              const passedCount = checks.filter((c) => c.ok).length;
+
+              return (
+                <div
+                  className={`p-2.5 rounded-xl border text-[11px] space-y-1.5 ${
+                    passedCount === 6
+                      ? 'bg-emerald-950/25 border-emerald-500/40'
+                      : 'bg-amber-950/25 border-amber-500/40'
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-bold">
+                    <span className={passedCount === 6 ? 'text-emerald-300' : 'text-amber-300'}>
+                      ✅ เช็กก่อนกด Generate (Tela 6 ข้อ)
+                    </span>
+                    <span
+                      className={`font-mono px-1.5 py-0.5 rounded-full text-[10px] ${
+                        passedCount === 6
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'bg-amber-500/20 text-amber-200'
+                      }`}
+                    >
+                      {passedCount}/6
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-0.5">
+                    {checks.map((c, idx) => (
+                      <div
+                        key={idx}
+                        className={`flex items-start gap-1.5 leading-snug ${
+                          c.ok ? 'text-emerald-200/90' : 'text-amber-200'
+                        }`}
+                      >
+                        <span className="shrink-0">{c.ok ? '✓' : '⚠'}</span>
+                        <span>{c.label}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Primary Launch Buttons */}
             <div className="space-y-2 pt-1">
