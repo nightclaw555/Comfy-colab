@@ -432,6 +432,18 @@ export interface NovelShot {
   thai_story_beat: string;
   character_ids: string[];
   character_states?: Record<string, { consciousness?: string; eyes?: string; posture?: string }>;
+  action_blocking?: Record<
+    string,
+    {
+      spatial_slot?: string;
+      body_facing?: string;
+      right_hand?: string;
+      left_hand?: string;
+      prop_contact?: string;
+    }
+  >;
+  needs_pose_ref?: boolean;
+  pose_hint_en?: string;
   wardrobe?: Record<string, string>;
   location_id: string;
   shot_type: string;

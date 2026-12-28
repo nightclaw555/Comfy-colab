@@ -75,6 +75,8 @@ export async function POST(req: NextRequest) {
     if (body.charId) args.push('--char-id', String(body.charId));
     if (body.locationId) args.push('--location-id', String(body.locationId));
     if (body.includeLocations) args.push('--include-locations');
+    if (body.includeAngleHeads) args.push('--include-angle-heads');
+    if (body.outfitsOnly) args.push('--outfits-only');
     if (body.useLocationRef) args.push('--use-location-ref');
     if (body.twoPassLocationReangle) args.push('--two-pass-location-reangle');
     if (body.maxPanels) args.push('--max-panels', String(body.maxPanels));

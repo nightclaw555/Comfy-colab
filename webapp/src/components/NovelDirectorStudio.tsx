@@ -408,6 +408,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [draftBible, setDraftBible] = useState<NovelBible | null>(null);
   const [savingBible, setSavingBible] = useState(false);
   const [includeLocationsOnGen, setIncludeLocationsOnGen] = useState(false);
+  const [includeAngleHeadsOnGen, setIncludeAngleHeadsOnGen] = useState(false);
   const [showLocationsSection, setShowLocationsSection] = useState(true);
 
   // Phase 2 Storyboard state
@@ -2496,6 +2497,18 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           />
                           <span>เจนรูปสถานที่ด้วย</span>
                         </label>
+                        <label
+                          className="flex items-center space-x-1.5 text-[11px] text-gray-300 cursor-pointer"
+                          title="เจนไฟล์หัวเดี่ยวแยกมุมข้าง 90° (__head_side.png) และมุมหลัง (__head_back.png) เพื่อล็อกโครงหน้า/ทรงผมทุกมุมกล้อง"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={includeAngleHeadsOnGen}
+                            onChange={(e) => setIncludeAngleHeadsOnGen(e.target.checked)}
+                            className="accent-indigo-500"
+                          />
+                          <span>เจนหัวมุมข้าง+หลังด้วย</span>
+                        </label>
                         <button
                           type="button"
                           onClick={handleSaveBible}
@@ -2508,7 +2521,10 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            saveBibleAndGenRefs({ includeLocations: includeLocationsOnGen })
+                            saveBibleAndGenRefs({
+                              includeLocations: includeLocationsOnGen,
+                              includeAngleHeads: includeAngleHeadsOnGen,
+                            })
                           }
                           disabled={activeJob?.status === 'running'}
                           className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center space-x-1.5"
@@ -2516,6 +2532,16 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                         >
                           <ImageIcon className="w-3.5 h-3.5" />
                           <span>เจนรูปตัวละคร + ทุกชุด</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => saveBibleAndGenRefs({ outfitsOnly: true })}
+                          disabled={activeJob?.status === 'running'}
+                          className="px-2.5 py-1.5 rounded-lg bg-sky-700 hover:bg-sky-600 text-white text-xs font-bold flex items-center space-x-1"
+                          title="เจนเฉพาะรูป Ref ชุดที่ยังขาดจาก Bible และ Storyboard โดยไม่แตะรูปหน้า Master"
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" />
+                          <span>เจนเฉพาะชุดที่ขาด</span>
                         </button>
                         <button
                           type="button"

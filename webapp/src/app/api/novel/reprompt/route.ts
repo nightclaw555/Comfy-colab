@@ -333,7 +333,7 @@ export async function POST(req: NextRequest) {
     const styleDir = String(bible.visual_style_prompt || getStyleDirective(visualStyle, mangaSubStyle));
     const isGroup = activeCharIds.length >= 4;
     const isMulti = activeCharIds.length >= 2;
-    const targetWordRange = isGroup ? '150-220 words' : isMulti ? '115-175 words' : '95-155 words';
+    const targetWordRange = isGroup ? '220-320 words' : isMulti ? '155-220 words' : '105-165 words';
 
     const effectiveMode: RepromptMode =
       requestedMode || (String(effectiveShot.pose_id || '').trim() ? 'pose_first' : 'patch');
@@ -367,7 +367,7 @@ export async function POST(req: NextRequest) {
       '5. SPATIAL BLOCKING, STANCE, LIMBS & PROPORTIONS:',
       '   - State exact frame placement & depth for every character (far left, center-left, center-right, far right, foreground, midground, background — note: NEVER put spacing gaps between actively intimate partners!).',
       isGroup
-        ? '   - GROUP SCENE (4+ CHARACTERS): Use wider framing (Wide Shot / Medium Wide / Ensemble) and lay out every character clearly left-to-right and foreground-to-background with clean spacing so no faces merge or overlap. Place `ref_locked` main characters in clearer focus and `text_only_extra` supporting characters naturally in their scene positions.'
+        ? '   - GROUP SCENE (4+ CHARACTERS) — SPATIAL LAYERS ORDER: Use wider framing (Wide Shot / Medium Wide / Ensemble) and organize `keyframe_prompt_en` strictly by depth layers: `[Camera & Composition] -> [Foreground Left/Right] -> [Midground Left/Center/Right] -> [Background & Extras] -> [Lighting & Atmosphere]`. Lay out every character cleanly left-to-right and foreground-to-background so no faces merge or overlap. Place `ref_locked` main characters in clearer focus and `text_only_extra` supporting characters naturally in their scene positions.'
         : '',
       '   - SEATED AT TABLES / DESKS / COUNTERS (LOWER-BODY OCCLUSION): Whenever a character sits behind a solid table, desk, or counter, NEVER describe their shoes, heels, pumps, sneakers, socks, or lower legs — describing hidden footwear forces the image model to clip/embed the character through the table or pull their legs out sideways.',
       '   - ZERO OFF-FRAME / UNSEEN HANDS: NEVER write "unseen hands from off-frame" or "off-frame arms gripping" in a Medium or Wide shot! Anyone holding, escorting, or supporting a character MUST be visibly placed inside the frame with their full body, left/right position, outfit, and arms connected to their own shoulders.',
@@ -377,6 +377,7 @@ export async function POST(req: NextRequest) {
       '   - NEVER use vague pose labels alone (`standing together`, `posing naturally`, `hugging closely`, `embracing`, `interacting`). For every visible character, explicitly anchor: (a) WEIGHT & SUPPORT (`both feet planted on floor`, `weight shifted onto left hip`, `elbow braced on mattress`, `back resting against wall/headboard`, `knees bent on edge of bed`), (b) TORSO & SPINE ANGLE (`upright`, `leaning slightly forward`, `arched back`, `twisted 3/4 toward partner`), and (c) LEFT & RIGHT HAND PLACEMENT (state what EACH visible hand rests on, grips, holds, or touches — zero floating idle arms).',
       '   - 2-CHARACTER SCENES: Explicitly state (a) layer order / overlap (who is closer to the camera or overlapping whom), (b) distance (`pressed chest-to-chest`, `arm\'s length apart`, `hips aligned`), and (c) a concrete hand-by-hand contact map (e.g., `his right hand firmly grips her left waist, her left hand rests on his right shoulder`).',
       '   - 3-CHARACTER SCENES: Arrange characters in a clean triangular or staggered depth layout (`foreground left` / `midground center` / `background right`, or `left` / `center` / `right` with distinct depth planes). Specify which two characters share active contact and keep the third character cleanly separated with unmistakable limb ownership so arms/legs never merge across bodies.',
+      '5C. STATIC GRIP GEOMETRY FOR HANDS & PROPS (`action_blocking` — ZERO VAGUE VERBS): NEVER write vague verbs like `holding a cup`, `grabbing his arm`, or `handing him the letter` without specifying exact hand geometry! First populate `action_blocking` for every visible character (`spatial_slot`, `body_facing`, `right_hand`, `left_hand`, `prop_contact` — specifying WHICH hand, exact finger/palm grip point like handle/edge/rim/stem, prop height, and resting surface), then mirror those exact details inside `keyframe_prompt_en`. Set `needs_pose_ref: true` + short English `pose_hint_en` if this shot involves tricky physical contact/posture.',
       '6. NATURAL ANATOMY — NO BUST/CURVE AMPLIFICATION: NEVER use exaggerated hype words (`voluptuous`, `large breasts`, `large bust`, `prominent breasts`, `huge`, `massive`, `busty`, `oversized`). Describe natural realistic body proportions matching the character reference.',
       '7. STRICT 100% CANDID CINEMA & NATURAL 3D INTERACTION / INTIMATE BLOCKING (ZERO CAMERA STARING — NEVER CHEAT FACES OUTWARD — ZERO HIP GAP): NEVER write "facing camera", "looking at camera", "eye contact with viewer", or posed portraits. For EVERY awake visible character, explicitly specify BOTH a natural head orientation (three-quarter profile, side profile, head tilted down, three-quarter rear view) AND a concrete physical gaze target inside the scene (e.g., eyes fixed on [char_id], looking down at object in hand, gazing off-frame left) — omitting gaze direction causes portrait-ref eye contact to bleed into the render! During conversation, embrace, struggle, or intimate/sex acts, orient partners naturally TOWARD EACH OTHER in authentic 3D physical space (true side-profile two-shot, 3/4 diagonal, over-the-shoulder, or rear view) so torsos, hips, and limbs align naturally — NEVER twist both partners\' faces/chests outward toward the camera just to show both faces.',
       '7B. EXACT PELVIS/WAIST FLUSH CONTACT IN SEXUAL POSITIONS (ZERO FLOATING GAP): During active intercourse/penetration, NEVER leave an air gap between partners! Explicitly state: (a) Between-the-legs / front-facing (missionary, reclining, table-edge): the man\'s hips and waist are positioned deeply between her parted thighs with his pelvis pressed FLUSH directly against her groin/vulva (zero gap); (b) From-behind / rear-entry (doggy-style, bent over bed/table/sofa, standing behind): the man\'s waist, lower abdomen, and pelvis are pressed FLUSH and tightly sealed directly against her buttocks and rear groin (zero gap), hands gripping her hips tightly along the same 3D axis; (c) Riding / on-top: her pelvis sits FLUSH directly down onto his pelvis/groin with zero gap.',
@@ -393,6 +394,9 @@ export async function POST(req: NextRequest) {
       '  "framing_focus": "full_scene | face_ecu | body_detail | object_atmosphere",',
       '  "character_ids": ["optional_updated_char_ids_e.g._empty_for_object_atmosphere"],',
       '  "character_states": {"char_id": {"consciousness": "awake | asleep | unconscious", "eyes": "open | closed", "posture": "standing | sitting | lying"}},',
+      '  "action_blocking": {"char_id": {"spatial_slot": "midground-left", "body_facing": "torso angled 45 deg right toward partner", "right_hand": "right fingers wrapped around mug handle lifted to chest height", "left_hand": "left palm resting flat on teak tabletop", "prop_contact": "mug clear of table; saucer centered in front"}},',
+      '  "needs_pose_ref": false,',
+      '  "pose_hint_en": "",',
       '  "wardrobe": {"char_id": "outfit_id:full | outfit_id:partial | nude (MUST match the exact clothing/torn/opened/nude state written in keyframe_prompt_en)"},',
       '  "thai_story_beat": "บทบรรยายฉากภาษาไทยสั้นๆ 1-2 ประโยคที่ตรงกับภาพ/ท่าโพสใหม่และคงบริบทเรื่องและสภาพเสื้อผ้าต่อเนื่องจากฉากก่อนหน้า",',
       '  "summary_th": "สรุปสั้นๆ ภาษาไทย 1-2 ประโยคว่าแก้ Prompt ตรงไหนบ้าง (รวมถึงการคงสภาพชุด/ความต่อเนื่อง)"',
@@ -489,6 +493,18 @@ export async function POST(req: NextRequest) {
         : '',
       `Location (PLACE AT THE END OF keyframe_prompt_en IN POSE_FIRST / FROM_SCRATCH):\n${JSON.stringify(activeLoc || { id: effectiveShot.location_id, name: 'Scene location' }, null, 2)}`,
       `Active Characters & Continuity-Locked Clothing Directives (OBEY \`wear_state\` & \`clothing_directive\` 100% — NEVER revert nude/partial/torn characters back to \`default_outfit_en\`!):\n${JSON.stringify(activeCharactersPayload, null, 2)}`,
+      sceneOutfits.length > 0
+        ? `Known Scene Outfits Catalog (REUSE exact \`outfit_id\` values — never invent duplicates):\n${JSON.stringify(
+            sceneOutfits.slice(-24).map((o: any) => ({
+              outfit_id: o.outfit_id,
+              char_id: o.char_id,
+              label_th: o.label_th,
+              outfit_prompt_en: o.outfit_prompt_en,
+            })),
+            null,
+            2
+          )}`
+        : '',
       isPoseFirst && effectiveShot.keyframe_prompt_en
         ? `Original Pre-Pose Visual Context of Shot #${effectiveShot.shot_id} (USE ONLY FOR CLOTHING/UNDRESSING CONDITION, PROPS & ACTION CONTINUITY — COMPLETELY IGNORE ITS OLD POSE & OLD CAMERA ANGLE):\n${effectiveShot.keyframe_prompt_en}`
         : !isFromScratch && !isPoseFirst
@@ -689,6 +705,12 @@ export async function POST(req: NextRequest) {
       framing_focus?: string;
       character_ids?: string[];
       character_states?: Record<string, { consciousness?: string; eyes?: string; posture?: string }>;
+      action_blocking?: Record<
+        string,
+        { spatial_slot?: string; body_facing?: string; right_hand?: string; left_hand?: string; prop_contact?: string }
+      >;
+      needs_pose_ref?: boolean;
+      pose_hint_en?: string;
       wardrobe?: Record<string, string>;
       thai_story_beat?: string;
       summary_th?: string;
@@ -722,6 +744,24 @@ export async function POST(req: NextRequest) {
           )
         : effectiveShot.character_states;
 
+    const nextActionBlocking =
+      parsed.action_blocking && typeof parsed.action_blocking === 'object'
+        ? Object.fromEntries(
+            Object.entries(parsed.action_blocking)
+              .filter(([k, v]) => validCharSet.has(String(k)) && v && typeof v === 'object')
+              .map(([k, v]: [string, any]) => [
+                k,
+                {
+                  ...(v.spatial_slot ? { spatial_slot: String(v.spatial_slot).trim().slice(0, 220) } : {}),
+                  ...(v.body_facing ? { body_facing: String(v.body_facing).trim().slice(0, 220) } : {}),
+                  ...(v.right_hand ? { right_hand: String(v.right_hand).trim().slice(0, 220) } : {}),
+                  ...(v.left_hand ? { left_hand: String(v.left_hand).trim().slice(0, 220) } : {}),
+                  ...(v.prop_contact ? { prop_contact: String(v.prop_contact).trim().slice(0, 220) } : {}),
+                },
+              ])
+          )
+        : effectiveShot.action_blocking;
+
     const nextStoryBeat =
       shouldSyncStoryBeat && parsed.thai_story_beat && parsed.thai_story_beat.trim()
         ? parsed.thai_story_beat.trim()
@@ -743,6 +783,11 @@ export async function POST(req: NextRequest) {
       ...effectiveShot,
       character_ids: nextCharIds,
       ...(nextCharStates ? { character_states: nextCharStates } : {}),
+      ...(nextActionBlocking && Object.keys(nextActionBlocking).length > 0 ? { action_blocking: nextActionBlocking } : {}),
+      ...(parsed.needs_pose_ref !== undefined ? { needs_pose_ref: Boolean(parsed.needs_pose_ref) } : {}),
+      ...(typeof parsed.pose_hint_en === 'string' && parsed.pose_hint_en.trim()
+        ? { pose_hint_en: parsed.pose_hint_en.trim().slice(0, 220) }
+        : {}),
       ...(Object.keys(reconciledWardrobe).length > 0 ? { wardrobe: reconciledWardrobe } : {}),
       ...(shouldSyncStoryBeat && parsed.thai_story_beat && parsed.thai_story_beat.trim()
         ? { thai_story_beat: parsed.thai_story_beat.trim() }

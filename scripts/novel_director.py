@@ -2377,6 +2377,47 @@ def audit_shot_physics(
                 )
             )
 
+    # 13. Vague Hand/Prop Interaction Check (requires Static Grip Geometry instead of floating verbs)
+    if framing_focus == "full_scene" and len(cids) >= 1:
+        has_prop_verb = bool(
+            re.search(
+                r"\b(?:hands?\s+(?:him|her|them)|passing|handing|reaching\s+for|picks?\s+up|picking\s+up|"
+                r"grabs?|grabbing|pouring|holds?\s+(?:a|an|the|his|her)|holding\s+(?:a|an|the|his|her)|"
+                r"carries|carrying|opens?\s+the|opening\s+the)\b|"
+                r"หยิบ|ยื่น|ส่งแก้ว|ส่งเอกสาร|ส่งซอง|ส่งจดหมาย|รับแก้ว|ถือแก้ว|ถือโทรศัพท์|ถือเอกสาร",
+                f"{kp} {bt}",
+                re.IGNORECASE,
+            )
+        )
+        has_concrete_prop = bool(
+            re.search(
+                r"\b(?:cup|mug|glass|wine\s+glass|bottle|phone|smartphone|tablet|laptop|letter|envelope|document|"
+                r"folder|paper|key|keys|knife|gun|bag|handbag|briefcase|umbrella|book|tray|plate|bowl|pen|door|"
+                r"handle|flower|bouquet|box|ring|contract|passport|card|photo|frame|notebook)\b|"
+                r"แก้ว|โทรศัพท์|มือถือ|เอกสาร|แฟ้ม|ซอง|จดหมาย|กุญแจ|มีด|กระเป๋า|ร่ม|หนังสือ|ถาด|จาน|ชาม|ปากกา|ประตู|กล่อง|แหวน|รูปถ่าย",
+                f"{kp} {bt}",
+                re.IGNORECASE,
+            )
+        )
+        has_static_grip = bool(
+            re.search(
+                r"\b(?:fingers?|thumb|knuckles?|palm|palms|wrapped\s+around|pinch(?:ed|ing)|clasp(?:ed|ing)|"
+                r"cradl(?:ed|ing)|grip(?:ped|ping)\s+(?:the\s+)?(?:handle|stem|strap|edge|neck|rim|body|corner|base)|"
+                r"by\s+the\s+(?:handle|stem|strap|edge|neck|rim|corner|sides?)|"
+                r"resting\s+(?:flat\s+)?on|pressed\s+against|tucked\s+under|lifted\s+to|"
+                r"at\s+(?:chest|waist|shoulder|chin|eye|hip)\s+height|against\s+(?:his|her|their)\s+chest)\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        if has_prop_verb and has_concrete_prop and not has_static_grip:
+            issues.append(
+                (
+                    "vague_hand_prop_interaction",
+                    "Replace vague holding/grabbing/handing verbs with Static Grip Geometry: specify WHICH hand (left/right), exact finger/palm placement on the prop (e.g. handle/edge/stem), prop height/orientation, and what the other hand rests on.",
+                )
+            )
+
     return issues
 
 
@@ -2833,6 +2874,24 @@ def build_empty_shot(
             if entry_st:
                 norm_states[ck] = entry_st
 
+    raw_blocking = raw.get("action_blocking")
+    norm_blocking: Dict[str, Dict[str, str]] = {}
+    if isinstance(raw_blocking, dict):
+        for k_cid, v_blk in raw_blocking.items():
+            ck = str(k_cid).strip()
+            if ck not in valid_char_ids or not isinstance(v_blk, dict):
+                continue
+            entry_blk: Dict[str, str] = {}
+            for fld in ("spatial_slot", "body_facing", "right_hand", "left_hand", "prop_contact"):
+                val = str(v_blk.get(fld) or "").strip()
+                if val:
+                    entry_blk[fld] = val[:220]
+            if entry_blk:
+                norm_blocking[ck] = entry_blk
+
+    needs_pose_ref = bool(raw.get("needs_pose_ref", False))
+    pose_hint_en = str(raw.get("pose_hint_en") or "").strip()[:220]
+
     shot_out: Dict[str, Any] = {
         "shot_id": shot_id,
         "shot_code": f"ch{chapter_index:02d}_sh{shot_id:03d}",
@@ -2867,7 +2926,321 @@ def build_empty_shot(
     }
     if norm_states:
         shot_out["character_states"] = norm_states
+    if norm_blocking:
+        shot_out["action_blocking"] = norm_blocking
+    if needs_pose_ref:
+        shot_out["needs_pose_ref"] = True
+    if pose_hint_en:
+        shot_out["pose_hint_en"] = pose_hint_en
     return shot_out
+
+
+def _compute_rolling_wardrobe_state(
+    shots_so_far: List[Dict[str, Any]],
+    char_lookup: Dict[str, Dict[str, Any]],
+    scene_outfits_map: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Compute persistent rolling wardrobe lock for ALL characters seen across prior shots.
+
+    Unlike reading only `last_s['wardrobe']`, this preserves each character's locked outfit even
+    when they step off-frame for 1 or more intermediate close-up/reaction shots.
+    """
+    rolling: Dict[str, Dict[str, Any]] = {}
+    outfits_map = scene_outfits_map if isinstance(scene_outfits_map, dict) else {}
+
+    def _resolve_outfit_desc(cid_k: str, base_oid: str) -> Tuple[str, str]:
+        if base_oid:
+            o_key = sanitize_slug(base_oid, fallback_prefix="outfit")
+            o_meta = outfits_map.get(o_key)
+            if isinstance(o_meta, dict) and o_meta.get("outfit_prompt_en"):
+                return str(o_meta.get("label_th") or base_oid), str(o_meta["outfit_prompt_en"]).strip()
+            c_obj = char_lookup.get(cid_k) or {}
+            variants = c_obj.get("wardrobes") or c_obj.get("wardrobe_variants") or []
+            v_hit = _lookup_variant(variants, base_oid) if isinstance(variants, list) else None
+            if v_hit and v_hit.get("outfit_en"):
+                return str(v_hit.get("label_th") or base_oid), str(v_hit["outfit_en"]).strip()
+        c_obj = char_lookup.get(cid_k) or {}
+        return "ชุดหลัก", str(c_obj.get("default_outfit_en") or "").strip()
+
+    for s in sorted(shots_so_far, key=lambda x: int(x.get("shot_id", 0) or 0)):
+        if not isinstance(s, dict):
+            continue
+        raw_w = s.get("wardrobe") if isinstance(s.get("wardrobe"), dict) else s.get("wardrobe_map")
+        if not isinstance(raw_w, dict):
+            continue
+        loc_id = str(s.get("location_id") or "").strip()
+        sid = int(s.get("shot_id", 0) or 0)
+        ch_idx = int(s.get("chapter_index", 0) or 0)
+        for wcid, wval in raw_w.items():
+            cid_s = str(wcid).strip()
+            if cid_s not in char_lookup:
+                continue
+            base_oid, wstate = parse_wardrobe_entry(str(wval or ""))
+            if not base_oid and wstate != "nude":
+                continue
+            prev_base = str((rolling.get(cid_s) or {}).get("base_outfit_id") or "").strip()
+            eff_base = base_oid or prev_base
+            label_th, desc_en = _resolve_outfit_desc(cid_s, eff_base)
+            rolling[cid_s] = {
+                "base_outfit_id": eff_base,
+                "wear_state": wstate,
+                "label_th": label_th,
+                "outfit_prompt_en": desc_en,
+                "last_shot_id": sid,
+                "location_id": loc_id,
+                "chapter_index": ch_idx,
+            }
+    return rolling
+
+
+def _format_known_scene_outfits_block(
+    scene_outfits_map: Dict[str, Dict[str, Any]],
+    char_lookup: Dict[str, Dict[str, Any]],
+    max_items: int = 20,
+) -> str:
+    """Format previously declared scene outfits so the LLM reuses exact outfit_id values."""
+    if not scene_outfits_map:
+        return ""
+    lines: List[str] = []
+    for oid_k, o_meta in list(scene_outfits_map.items())[-max_items:]:
+        if not isinstance(o_meta, dict):
+            continue
+        cid_o = str(o_meta.get("char_id") or "").strip()
+        desc_o = str(o_meta.get("outfit_prompt_en") or "").strip()
+        if not cid_o or not desc_o:
+            continue
+        lbl = str(o_meta.get("label_th") or oid_k).strip()
+        cname = str((char_lookup.get(cid_o) or {}).get("name") or cid_o)
+        lines.append(f"- [{cid_o}] ({cname}) `{oid_k}` ({lbl}): {desc_o[:200]}")
+    if not lines:
+        return ""
+    return (
+        "Known Scene Outfits Catalog (REUSE these exact `outfit_id` values & garment descriptions — "
+        "NEVER invent duplicate outfit IDs for the same clothes!):\n"
+        + "\n".join(lines)
+        + "\n\n"
+    )
+
+
+def _concise_garment_label(outfit_text: str, max_words: int = 9) -> str:
+    """Extract a crisp clothing phrase (e.g. 'pale blue silk blouse and navy skirt') for inline ref binding."""
+    txt = str(outfit_text or "").strip()
+    if not txt:
+        return ""
+    txt = _strip_outfit_anatomy_hype(txt)
+    txt = re.sub(
+        r"^(?:wearing|wears|dressed\s+in|clothed\s+in|outfit\s*:\s*)\s*",
+        "",
+        txt,
+        flags=re.IGNORECASE,
+    ).strip()
+    # Keep first sentence/segment before footwear/accessory tails
+    head = re.split(r"[.;]", txt, maxsplit=1)[0].strip()
+    head = re.sub(r"\s*,\s*(?:paired\s+with|with\s+(?:matching|delicate|gold|silver|black|brown)\s+(?:earrings|necklace|bracelet|watch|shoes|heels|sandals|boots|belt|bag)).*$", "", head, flags=re.IGNORECASE).strip()
+    words = head.split()
+    if len(words) > max_words:
+        head = " ".join(words[:max_words]).rstrip(",;")
+    return head.rstrip(",;.").strip()
+
+
+_PASS2_PROP_OR_POSE_RE = re.compile(
+    r"\b(?:hands?\s+(?:him|her|them)|passing|handing|reaching|picks?\s+up|picking\s+up|grabs?|grabbing|"
+    r"pouring|holds?|holding|carries|carrying|opens?\s+the|opening\s+the|hugs?|hugging|embrac(?:es?|ing)|"
+    r"kisses?|kissing|slaps?|slapping|pulls?|pulling|pushes?|pushing|shoves?|lifts?|lifting|drinks?|drinking|"
+    r"signs?|signing|types?|typing|cup|mug|glass|bottle|phone|letter|envelope|document|folder|key|knife|gun|bag|tray|door)\b|"
+    r"หยิบ|จับ|ยื่น|ส่ง|รับ|ถือ|เปิด|กอด|ผลัก|ดึง|ดื่ม|เซ็น|จูบ|ตบ|อุ้ม",
+    re.IGNORECASE,
+)
+
+
+def _shot_needs_pass2_expansion(shot: Dict[str, Any]) -> bool:
+    """Decide whether a shot should go through Pass 2 single-shot cinematic prompt expansion."""
+    focus = infer_framing_focus(shot)
+    cids = [str(c) for c in (shot.get("character_ids") or []) if str(c).strip()]
+    kp = str(shot.get("keyframe_prompt_en") or "").strip()
+    bt = str(shot.get("thai_story_beat") or "").strip()
+    wc = len(kp.split())
+
+    if focus == "full_scene" and len(cids) >= 2:
+        return True
+    if focus == "full_scene" and len(cids) >= 1 and not shot.get("action_blocking"):
+        return True
+    if focus == "full_scene" and _PASS2_PROP_OR_POSE_RE.search(f"{bt} {kp}"):
+        return True
+    if focus == "full_scene":
+        floor = 210 if len(cids) >= 4 else (150 if len(cids) >= 2 else 105)
+        if wc < floor:
+            return True
+    elif wc < 60:
+        return True
+    return False
+
+
+def _resolve_outfit_desc_for_shot_char(
+    cid: str,
+    shot: Dict[str, Any],
+    char_lookup: Dict[str, Dict[str, Any]],
+    scene_outfits_map: Dict[str, Dict[str, Any]],
+) -> Tuple[str, str, str]:
+    """Return (base_outfit_id, wear_state, outfit_prompt_en) for a character in a shot."""
+    c_obj = char_lookup.get(cid) or {}
+    default_desc = str(c_obj.get("default_outfit_en") or "").strip()
+    raw_w = shot.get("wardrobe") if isinstance(shot.get("wardrobe"), dict) else {}
+    raw_entry = str(raw_w.get(cid) or "").strip()
+    if not raw_entry:
+        return "default", "full", default_desc
+    base_oid, wstate = parse_wardrobe_entry(raw_entry)
+    if wstate == "nude":
+        return base_oid or "nude", "nude", "COMPLETELY NUDE — ZERO clothing on body"
+    if base_oid:
+        o_key = sanitize_slug(base_oid, fallback_prefix="outfit")
+        o_meta = scene_outfits_map.get(o_key)
+        if isinstance(o_meta, dict) and o_meta.get("outfit_prompt_en"):
+            return o_key, wstate, str(o_meta["outfit_prompt_en"]).strip()
+        variants = c_obj.get("wardrobes") or c_obj.get("wardrobe_variants") or []
+        v_hit = _lookup_variant(variants, base_oid) if isinstance(variants, list) else None
+        if v_hit and v_hit.get("outfit_en"):
+            return str(v_hit.get("id") or base_oid), wstate, str(v_hit["outfit_en"]).strip()
+    return base_oid or "default", wstate, default_desc
+
+
+def expand_shot_prompt_pass2(
+    *,
+    shot: Dict[str, Any],
+    prev_shot: Optional[Dict[str, Any]],
+    char_lookup: Dict[str, Dict[str, Any]],
+    loc_obj: Optional[Dict[str, Any]],
+    scene_outfits_map: Dict[str, Dict[str, Any]],
+    style_dir: str,
+    intensity_dir: str,
+    sleeping_char_ids: Optional[set[str]],
+    excerpt_text: str,
+    llm_url: str,
+    llm_model: str,
+    llm_api_key: Optional[str],
+    temperature: float = 0.25,
+) -> Optional[Dict[str, Any]]:
+    """Pass 2: Dedicated single-shot Cinematic Prompt & Action-Blocking Expander.
+
+    Gives the LLM full focus on ONE shot so multi-character scenes, crowd blocking,
+    locked outfits, and static hand-prop grip geometry are described richly and accurately.
+    """
+    cids = [str(c) for c in (shot.get("character_ids") or []) if str(c) in char_lookup]
+    focus = infer_framing_focus(shot)
+    if len(cids) >= 4:
+        word_target = "220-320 words"
+    elif len(cids) >= 2:
+        word_target = "160-220 words"
+    elif focus in ("body_detail", "face_ecu", "object_atmosphere"):
+        word_target = "70-130 words"
+    else:
+        word_target = "110-165 words"
+
+    sleep_set = set(sleeping_char_ids or set())
+    char_cards: List[Dict[str, Any]] = []
+    for cid in cids:
+        c_obj = char_lookup[cid]
+        base_oid, wstate, o_desc = _resolve_outfit_desc_for_shot_char(cid, shot, char_lookup, scene_outfits_map)
+        card: Dict[str, Any] = {
+            "id": cid,
+            "name": c_obj.get("name", cid),
+            "visual_anchor_en": str(c_obj.get("visual_anchor_en") or "")[:220],
+            "locked_outfit_id": f"{base_oid}:{wstate}" if wstate != "nude" else "nude",
+            "wear_state": wstate,
+            "locked_outfit_en": o_desc,
+        }
+        if cid in sleep_set:
+            card["eye_state_lock"] = "ASLEEP / UNCONSCIOUS — MUST write 'eyes completely closed'"
+        char_cards.append(card)
+
+    sys_prompt = (
+        "You are an elite Film Cinematographer, Action Blocking Coordinator & Still-Frame Prompt Expander.\n"
+        "You will expand ONE locked storyboard shot into a razor-sharp, richly detailed English still-frame prompt "
+        "plus explicit per-character `action_blocking` geometry.\n"
+        "STRICT RULES:\n"
+        f"1. TARGET LENGTH: Write `keyframe_prompt_en` in crisp concrete English ({word_target}), ZERO Thai text.\n"
+        "2. SINGLE FROZEN MOMENT: Depict ONE single physical peak instant (never chain sequential time jumps like 'then walks away' or 'moments later').\n"
+        "3. SPATIAL LAYERS STRUCTURE (CRITICAL FOR 2+ / 4+ CHARACTERS): Organize `keyframe_prompt_en` cleanly in this order:\n"
+        "   [Camera & Composition] -> [Foreground Left/Right] -> [Midground Left/Center/Right] -> [Background & Extras] -> [Lighting & Atmosphere].\n"
+        "   Write EACH visible character in their OWN clearly separated sentence starting with their exact `[char_id]` ONCE (never repeat `[char_id]`, never use an untagged alias like 'her son' or 'the woman' before `[char_id]`).\n"
+        "4. LOCKED OUTFITS (ZERO DRIFT / ZERO SWAP): Copy each character's `locked_outfit_en` faithfully inside THAT character's own sentence ONLY. "
+        "If `wear_state` is `nude`, render them completely unclothed (zero garments). If `partial`, describe both what stays on and what is torn/unbuttoned/lifted/lowered. "
+        "NEVER swap clothing colors or garments between characters!\n"
+        "5. STATIC GRIP GEOMETRY FOR HANDS & PROPS (ZERO FLOATING OBJECTS / ZERO DEFORMED HANDS): "
+        "First fill `action_blocking` for every visible character with concrete static geometry: "
+        "`spatial_slot`, `body_facing` (angle + target), `right_hand` (exact fingers/palm + grip point + height/surface), "
+        "`left_hand` (exact fingers/palm + resting surface or grip), and `prop_contact` (exact 3D contact/orientation, or 'none'). "
+        "Then mirror those exact hand/prop details inside `keyframe_prompt_en`! "
+        "NEVER write vague verbs like 'holding a cup', 'grabbing his arm', or 'handing the letter' without stating WHICH hand, finger/palm contact point, and height.\n"
+        "6. 3D CAMERA, OCCLUSION & CANDID GAZE: Obey rear-view/OTS face occlusion (never describe eyes/expression of someone seen from behind), "
+        "one-sided screens/photos, forward-facing car seats, no shoes/lower legs when seated behind solid tables, zero off-frame unseen hands in `full_scene`, "
+        "and zero camera-staring (give every awake visible character an explicit head angle + off-camera gaze target inside the scene).\n"
+        "7. NATURAL PROPORTIONS & POSE FLAG: Never use bust/curve hype words (`voluptuous`, `large breasts`, `busty`, `huge`). "
+        "Set `needs_pose_ref: true` + short English `pose_hint_en` ONLY if this shot involves tricky physical contact/posture (embrace, struggle, carrying, lifting, complex prop handoff, intimate pose).\n"
+        f"8. Visual Style: {style_dir}\n"
+        f"9. Content Tone: {intensity_dir}\n\n"
+        "Return ONLY valid JSON:\n"
+        "{\n"
+        '  "action_blocking": {\n'
+        '    "char_id": {\n'
+        '      "spatial_slot": "e.g. midground-left",\n'
+        '      "body_facing": "e.g. torso angled 45 degrees right toward partner",\n'
+        '      "right_hand": "e.g. right fingers wrapped firmly around the ceramic mug handle lifted to chest height",\n'
+        '      "left_hand": "e.g. left palm resting flat on the warm teak tabletop",\n'
+        '      "prop_contact": "e.g. mug base clear of table; saucer centered directly in front of her"\n'
+        "    }\n"
+        "  },\n"
+        '  "keyframe_prompt_en": "expanded crisp English still-frame prompt",\n'
+        '  "motion_prompt_en": "updated concise English motion choreography starting from this exact keyframe",\n'
+        '  "needs_pose_ref": false,\n'
+        '  "pose_hint_en": ""\n'
+        "}"
+    )
+
+    prev_note = ""
+    if isinstance(prev_shot, dict):
+        prev_note = (
+            f"Previous Shot #{prev_shot.get('shot_id')} ({prev_shot.get('location_id', '')}): "
+            f"{str(prev_shot.get('thai_story_beat') or '')[:180]} | "
+            f"Lighting: {str(prev_shot.get('lighting_lock_en') or '')[:120]}"
+        )
+
+    loc_summary = (
+        f"{loc_obj.get('name', '')}: {str(loc_obj.get('visual_prompt_en') or '')[:320]}"
+        if isinstance(loc_obj, dict)
+        else str(shot.get("location_id") or "")
+    )
+
+    user_prompt = (
+        f"Shot #{shot.get('shot_id')} — {shot.get('title', '')}\n"
+        f"Shot Type: {shot.get('shot_type', '')} | Camera Angle: {shot.get('camera_angle', '')} | "
+        f"Framing Focus: {focus} | Mood: {shot.get('mood', '')}\n"
+        f"Thai Story Beat: {shot.get('thai_story_beat', '')}\n"
+        f"Dialogue/Narration: {shot.get('dialogue_or_narration_th', '')}\n"
+        f"Lighting Lock: {shot.get('lighting_lock_en', '')}\n"
+        f"Location: {loc_summary}\n"
+        + (f"{prev_note}\n" if prev_note else "")
+        + f"\nLocked Characters & Outfits:\n{json.dumps(char_cards, ensure_ascii=False)}\n\n"
+        f"Draft keyframe_prompt_en (expand & sharpen without drifting outfits/plot):\n{shot.get('keyframe_prompt_en', '')}\n\n"
+        f"Relevant Novel Excerpt (for exact grounding):\n{excerpt_text[:1800]}"
+    )
+
+    try:
+        res = call_llm_json(
+            llm_url=llm_url,
+            model=llm_model,
+            messages=[
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            api_key=llm_api_key,
+            temperature=max(0.15, min(0.45, temperature)),
+            max_tokens=1600 if len(cids) >= 4 else 1200,
+        )
+        return res if isinstance(res, dict) else None
+    except Exception as exc:
+        print(f"  [Pass-2 Expander Warn] Shot #{shot.get('shot_id')} skipped ({exc}) -> keeping Pass-1 prompt.")
+        return None
 
 
 def _estimate_text_tokens(text: str) -> int:
@@ -3116,15 +3489,23 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 for scid, sdict in last_s["character_states"].items():
                     if isinstance(sdict, dict):
                         state_lines.append(f"- [{scid}] state: {json.dumps(sdict, ensure_ascii=False)}")
-            if isinstance(last_s.get("wardrobe"), dict) and last_s["wardrobe"]:
+            rolling_w = _compute_rolling_wardrobe_state(shots_so_far, char_lookup, scene_outfits_map)
+            if rolling_w:
+                last_w_keys = set((last_s.get("wardrobe") or {}).keys()) if isinstance(last_s.get("wardrobe"), dict) else set()
                 w_lines: List[str] = []
-                for wcid, wval in last_s["wardrobe"].items():
-                    base_oid, wstate = parse_wardrobe_entry(str(wval or ""))
-                    o_meta = scene_outfits_map.get(sanitize_slug(base_oid, fallback_prefix="outfit")) if base_oid else None
-                    o_desc = f" — {o_meta['outfit_prompt_en']}" if (o_meta and o_meta.get("outfit_prompt_en")) else ""
-                    w_lines.append(f"- [{wcid}] wearing `{base_oid}:{wstate}`{o_desc}")
+                for wcid, wmeta in rolling_w.items():
+                    base_oid = str(wmeta.get("base_outfit_id") or "").strip()
+                    wstate = str(wmeta.get("wear_state") or "full").strip()
+                    o_desc_raw = str(wmeta.get("outfit_prompt_en") or "").strip()
+                    o_desc = f" — {o_desc_raw}" if o_desc_raw else ""
+                    offscreen_tag = " [off-screen last shot — KEEP SAME OUTFIT if re-entering]" if wcid not in last_w_keys else ""
+                    w_label = "nude" if wstate == "nude" else f"{base_oid}:{wstate}"
+                    w_lines.append(f"- [{wcid}] wearing `{w_label}`{offscreen_tag}{o_desc}")
                 if w_lines:
-                    state_lines.append("ACTIVE WARDROBE LOCK (MUST keep EXACT same outfit_id and identical clothing description unless the excerpt explicitly changes clothes):")
+                    state_lines.append(
+                        "ACTIVE ROLLING WARDROBE LOCK (PERSISTS across ALL shots in the same scene even if a character leaves frame briefly — "
+                        "MUST keep EXACT same outfit_id and identical clothing description unless the excerpt explicitly changes clothes):"
+                    )
                     state_lines.extend(w_lines)
             state_block = (
                 "\nACTIVE CHARACTER CONTINUITY STATE:\n" + "\n".join(state_lines)
@@ -3183,8 +3564,9 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 "     (b) Tight chest-up side-window profile or exterior shot from outside the car looking toward the window/open door (clean normal car exterior, zero inverted doors).\n"
                 "     (c) SEATED AT TABLES / DESKS / COUNTERS (LOWER-BODY OCCLUSION): Whenever a character sits behind a solid table, desk, or counter, NEVER describe their shoes, pumps, sneakers, socks, stockings, or lower legs! Describing hidden footwear forces image models to clip/embed the person through the table or twist them sideways out of their chair to show the shoes.\n"
                 "     (d) ZERO OFF-FRAME / UNSEEN HANDS (PHYSICAL CONTACT = FULL VISIBLE PERSON): NEVER write 'unseen hands from off-frame', 'off-frame arms gripping', or disembodied limbs holding/supporting a character in a Medium or Wide shot! Anyone touching, escorting, or supporting a character MUST be explicitly placed inside the frame with their full visible body, left/right position, clothing, and arms connected naturally to their own shoulders.\n"
-                "3. CONCISE SPATIAL BLOCKING & ACCURATE WARDROBE/NUDITY: Write `keyframe_prompt_en` in crisp, concrete English (`95-155 words` for 1-char `full_scene`; `115-175 words` for 2-3 char `full_scene`; `150-220 words` for 4+ char `full_scene`; or `70-130 words` tight macro/poetic detail for `face_ecu` / `body_detail` / `object_atmosphere`) with ZERO Thai text:\n"
-                "   - GROUP SCENE BLOCKING (4+ CHARACTERS): MUST use wider framing (Wide Shot / Medium Wide / Ensemble) and lay non-intimate characters out left-to-right and foreground-to-background (`far left`, `center-left`, `center-right`, `far right`) with clear spacing so bodies/faces never merge (NOTE: NEVER apply spacing gaps between actively intimate partners!). Keep only 1-2 focal characters showing their faces in 3/4 or side profile; secondary/background characters can naturally be seen from behind or side profile wearing their distinct outfits so viewers still recognize them effortlessly.\n"
+                "3. CONCISE SPATIAL BLOCKING & ACCURATE WARDROBE/NUDITY: Write `keyframe_prompt_en` in crisp, concrete English (`105-165 words` for 1-char `full_scene`; `155-220 words` for 2-3 char `full_scene`; `220-320 words` for 4+ char `full_scene`; or `70-130 words` tight macro/poetic detail for `face_ecu` / `body_detail` / `object_atmosphere`) with ZERO Thai text:\n"
+                "   - SPATIAL LAYERS ORDER (MANDATORY FOR 2+ / 4+ CHARACTERS): Organize `keyframe_prompt_en` strictly in layers: `[Camera & Composition] -> [Foreground Left/Right] -> [Midground Left/Center/Right] -> [Background & Extras] -> [Lighting & Atmosphere]` with clear spacing so bodies/faces never merge (NOTE: NEVER apply spacing gaps between actively intimate partners!). Keep only 1-2 focal characters showing their faces in 3/4 or side profile; secondary/background characters can naturally be seen from behind or side profile wearing their distinct outfits so viewers still recognize them effortlessly.\n"
+                "   - STATIC GRIP GEOMETRY FOR HANDS & PROPS (ZERO VAGUE VERBS): NEVER write vague verbs like `holding a cup`, `grabbing his arm`, or `handing him the letter` without specifying static hand geometry! Populate `action_blocking` per visible character (`spatial_slot`, `body_facing`, `right_hand`, `left_hand`, `prop_contact`) specifying WHICH hand (left/right), finger/palm contact point (handle/edge/rim/stem), height/surface, and object orientation — then mirror it inside `keyframe_prompt_en`.\n"
                 "   - CLEAR SPATIAL PLACEMENT & GROUNDED POSE: For every visible character, state (a) frame position & depth, (b) grounded posture/torso orientation, (c) clear arm/hand placement without tangled overlapping limbs, and (d) relative height matching perspective.\n"
                 "   - NATURAL PROPORTIONS & NO ANATOMY AMPLIFICATION: NEVER use exaggerated bust/curve hype words (`voluptuous`, `large breasts`, `large bust`, `prominent breasts`, `huge`, `massive`, `busty`, `oversized`). Describe natural realistic proportions.\n"
                 "   - STRICT CHARACTER/GENDER/OUTFIT ISOLATION (PROMPT-DRIVEN): Write EACH character in their OWN clearly separated sentence (`[char_id]` + gender/age + position + their exact clothing/undressing/nudity state + pose) so clothing never bleeds between characters. Use `default_outfit_en` as the baseline outfit when a character is normally clothed, and keep outfits consistent within the same continuous scene unless the novel excerpt describes changing clothes, partial undressing, or nudity.\n"
@@ -3231,6 +3613,9 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 '      "character_ids": ["char_id_1"],\n'
                 '      "wardrobe": {"char_id_1": "char_id_1__outfit_01:full"},\n'
                 '      "character_states": {"char_id_1": {"consciousness": "awake | asleep | unconscious", "eyes": "open | closed", "posture": "standing | sitting | lying"}},\n'
+                '      "action_blocking": {"char_id_1": {"spatial_slot": "midground-left", "body_facing": "torso angled 45 deg right toward partner", "right_hand": "right fingers wrapped around mug handle lifted to chest height", "left_hand": "left palm resting flat on teak tabletop", "prop_contact": "mug clear of table; saucer centered in front"}},\n'
+                '      "needs_pose_ref": false,\n'
+                '      "pose_hint_en": "",\n'
                 '      "location_id": "loc_id_1",\n'
                 '      "shot_type": "Wide Establishing | Medium Shot | Medium Close-up | Close-up | Extreme Close-up (ECU) | Macro Body Detail | Symbolic Insert | Over-the-Shoulder | Frame-within-Frame | Reflection Shot | Silhouette / Shadow | Top-Down Overhead | Low-Floor / Worm\'s-Eye | POV Subjective",\n'
                 '      "camera_angle": "Eye-level | Low-angle | High-angle | Top-down overhead | Worm\'s-eye | Dutch angle",\n'
@@ -3270,10 +3655,16 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     + "\n".join(mem_lines)
                     + "\n\n"
                 )
+            known_outfits_block = _format_known_scene_outfits_block(
+                scene_outfits_map,
+                char_lookup,
+                max_items=24 if is_large_ctx_llm else 12,
+            )
             user_prompt = (
                 f"Novel Title: {bible.get('title')}\n"
                 f"Chapter {ch_idx}: {ch_title} (Part {seg_idx}/{len(segments)})\n"
                 f"Continuity from before: {prev_continuity}\n\n"
+                f"{known_outfits_block}"
                 f"{canonical_hair_block}"
                 f"{loc_memory_block}"
                 f"Master Characters:\n{compact_chars}\n\n"
@@ -3285,10 +3676,12 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 # Progressive context trimming to preserve output budget on 8192-ctx servers
                 loc_memory_block = ""
                 tight_cont = _format_recent_continuity(running_shots_for_continuity[-1:], include_recap=False)
+                tight_outfits_block = _format_known_scene_outfits_block(scene_outfits_map, char_lookup, max_items=6)
                 user_prompt = (
                     f"Novel Title: {bible.get('title')}\n"
                     f"Chapter {ch_idx}: {ch_title} (Part {seg_idx}/{len(segments)})\n"
                     f"Continuity from before: {tight_cont}\n\n"
+                    f"{tight_outfits_block}"
                     f"{canonical_hair_block}"
                     f"Master Characters:\n{compact_chars}\n\n"
                     f"Master Locations:\n{compact_locs}\n\n"
@@ -3429,12 +3822,18 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                         "lighting_lock_en": str(last_prev.get("lighting_lock_en") or "").strip(),
                         "continuity_mode": str(last_prev.get("continuity_mode") or "new_cut").strip(),
                     }
-                    last_w = last_prev.get("wardrobe") if isinstance(last_prev.get("wardrobe"), dict) else last_prev.get("wardrobe_map")
-                    if isinstance(last_w, dict):
-                        for wcid, wval in last_w.items():
-                            b_oid, w_st = parse_wardrobe_entry(str(wval or ""))
-                            if b_oid:
-                                init_w_state[str(wcid)] = {"base_outfit_id": b_oid, "wear_state": w_st}
+                    rolling_seed = _compute_rolling_wardrobe_state(
+                        running_shots_for_continuity,
+                        char_lookup,
+                        scene_outfits_map,
+                    )
+                    for wcid, wmeta in rolling_seed.items():
+                        b_oid = str(wmeta.get("base_outfit_id") or "").strip()
+                        if b_oid:
+                            init_w_state[wcid] = {
+                                "base_outfit_id": b_oid,
+                                "wear_state": str(wmeta.get("wear_state") or "full"),
+                            }
                 wardrobe_issues_map, _w_fixes = audit_storyboard_wardrobe_continuity(
                     sliced,
                     char_lookup=char_lookup,
@@ -3566,6 +3965,47 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     rem_total = sum(len(v) for v in _collect_shot_issues_map(raw_shots).values())
                     print(f"  [Physics Linter] Surgical Self-Critic Repair reduced issues: {total_issues} -> {rem_total}")
 
+            # Deterministically enforce wardrobe continuity fixes so NO invalid mid-scene outfit flip survives
+            final_init_w_state: Dict[str, Dict[str, str]] = {}
+            final_prev_meta: Optional[Dict[str, Any]] = None
+            if running_shots_for_continuity:
+                last_p = running_shots_for_continuity[-1]
+                final_prev_meta = {
+                    "location_id": str(last_p.get("location_id") or "").strip(),
+                    "lighting_lock_en": str(last_p.get("lighting_lock_en") or "").strip(),
+                    "continuity_mode": str(last_p.get("continuity_mode") or "new_cut").strip(),
+                }
+                for wcid, wmeta in _compute_rolling_wardrobe_state(
+                    running_shots_for_continuity, char_lookup, scene_outfits_map
+                ).items():
+                    if wmeta.get("base_outfit_id"):
+                        final_init_w_state[wcid] = {
+                            "base_outfit_id": str(wmeta["base_outfit_id"]),
+                            "wear_state": str(wmeta.get("wear_state") or "full"),
+                        }
+            _rem_w_issues, enforced_w_fixes = audit_storyboard_wardrobe_continuity(
+                raw_shots[:seg_shot_count],
+                char_lookup=char_lookup,
+                initial_wardrobe_state=final_init_w_state or None,
+                prev_shot_meta=final_prev_meta,
+                scene_outfits_map=scene_outfits_map,
+            )
+            if enforced_w_fixes:
+                fixed_cnt = 0
+                for idx_s, fix_map in enforced_w_fixes.items():
+                    if not (1 <= idx_s <= len(raw_shots)):
+                        continue
+                    w_dict = dict(raw_shots[idx_s - 1].get("wardrobe") or {})
+                    for f_cid, f_val in fix_map.items():
+                        w_dict[f_cid] = f_val
+                        fixed_cnt += 1
+                    raw_shots[idx_s - 1]["wardrobe"] = w_dict
+                print(
+                    f"  [Wardrobe Lock] Deterministically restored {fixed_cnt} invalid mid-scene outfit flip(s) "
+                    f"in Chapter {ch_idx} part {seg_idx}."
+                )
+
+            expand_prompts_enabled = not bool(getattr(args, "no_expand_prompts", False))
             for rs in raw_shots[:seg_shot_count]:
                 # Scrub any residual repetition or garbled Thai character loop in beat & dialogue
                 for th_field in ("thai_story_beat", "dialogue_or_narration_th"):
@@ -3623,23 +4063,107 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     valid_char_ids=valid_char_ids,
                     valid_loc_ids=valid_loc_ids,
                 )
-                # Preserve wardrobe mapping & record shot_id in scene_outfits_map[oid]["used_in_shots"]
-                if isinstance(rs.get("wardrobe"), dict) and rs["wardrobe"]:
-                    clean_wardrobe: Dict[str, str] = {}
+                # Preserve wardrobe mapping & carry forward rolling outfit lock if LLM omitted a visible character
+                rolling_now = _compute_rolling_wardrobe_state(
+                    running_shots_for_continuity, char_lookup, scene_outfits_map
+                )
+                clean_wardrobe: Dict[str, str] = {}
+                if isinstance(rs.get("wardrobe"), dict):
                     for wcid, wval in rs["wardrobe"].items():
                         if wcid not in valid_char_ids:
                             continue
                         base_oid, wstate = parse_wardrobe_entry(str(wval or ""))
-                        if not base_oid:
+                        if not base_oid and wstate != "nude":
                             continue
-                        oid_norm = sanitize_slug(base_oid, fallback_prefix=f"{wcid}_outfit")
-                        clean_wardrobe[wcid] = format_wardrobe_entry(oid_norm, wstate)
-                        if oid_norm in scene_outfits_map:
-                            used_list = scene_outfits_map[oid_norm].setdefault("used_in_shots", [])
-                            if next_shot_id not in used_list:
-                                used_list.append(next_shot_id)
-                    if clean_wardrobe:
-                        shot_obj["wardrobe"] = clean_wardrobe
+                        oid_norm = sanitize_slug(base_oid, fallback_prefix=f"{wcid}_outfit") if base_oid else ""
+                        clean_wardrobe[wcid] = format_wardrobe_entry(oid_norm, wstate) if wstate != "nude" else "nude"
+                # Fill missing visible character wardrobe entries from rolling lock (same scene)
+                prev_loc_id = str(running_shots_for_continuity[-1].get("location_id") or "") if running_shots_for_continuity else ""
+                same_loc_now = bool(prev_loc_id and shot_obj.get("location_id") == prev_loc_id)
+                for cid_vis in shot_obj.get("character_ids") or []:
+                    if cid_vis not in clean_wardrobe and cid_vis in rolling_now:
+                        rm = rolling_now[cid_vis]
+                        if same_loc_now or rm.get("location_id") == shot_obj.get("location_id"):
+                            r_base = str(rm.get("base_outfit_id") or "").strip()
+                            r_state = str(rm.get("wear_state") or "full").strip()
+                            clean_wardrobe[cid_vis] = "nude" if r_state == "nude" else format_wardrobe_entry(r_base, r_state)
+                if clean_wardrobe:
+                    shot_obj["wardrobe"] = clean_wardrobe
+                    for wcid, wval in clean_wardrobe.items():
+                        base_oid, _wst = parse_wardrobe_entry(wval)
+                        if base_oid:
+                            oid_norm = sanitize_slug(base_oid, fallback_prefix=f"{wcid}_outfit")
+                            if oid_norm in scene_outfits_map:
+                                used_list = scene_outfits_map[oid_norm].setdefault("used_in_shots", [])
+                                if next_shot_id not in used_list:
+                                    used_list.append(next_shot_id)
+
+                # Pass 2: Per-Shot Cinematic Prompt & Action-Blocking Expander (for complex/multi-char/prop shots)
+                if expand_prompts_enabled and _shot_needs_pass2_expansion(shot_obj):
+                    print(
+                        f"  [Pass-2 Expander] Expanding Shot #{next_shot_id:03d} "
+                        f"({len(shot_obj.get('character_ids') or [])} chars, {shot_obj.get('shot_type')})...",
+                        flush=True,
+                    )
+                    expanded = expand_shot_prompt_pass2(
+                        shot=shot_obj,
+                        prev_shot=running_shots_for_continuity[-1] if running_shots_for_continuity else None,
+                        char_lookup=char_lookup,
+                        loc_obj=next((l for l in locations if l.get("id") == shot_obj.get("location_id")), None),
+                        scene_outfits_map=scene_outfits_map,
+                        style_dir=style_dir,
+                        intensity_dir=intensity_dir,
+                        sleeping_char_ids=inferred_sleep_for_rs or None,
+                        excerpt_text=seg_text,
+                        llm_url=llm_url,
+                        llm_model=llm_model,
+                        llm_api_key=llm_api_key,
+                        temperature=max(0.15, persona_temp - 0.05),
+                    )
+                    if isinstance(expanded, dict) and str(expanded.get("keyframe_prompt_en") or "").strip():
+                        cand_kp = sanitize_shot_prompt_deterministic(
+                            str(expanded["keyframe_prompt_en"]).strip(),
+                            thai_story_beat=str(shot_obj.get("thai_story_beat") or ""),
+                            dialogue_th=str(shot_obj.get("dialogue_or_narration_th") or ""),
+                            sleeping_char_ids=inferred_sleep_for_rs or None,
+                            char_map=char_lookup,
+                        )
+                        cand_shot = dict(shot_obj)
+                        cand_shot["keyframe_prompt_en"] = cand_kp
+                        if isinstance(expanded.get("action_blocking"), dict):
+                            norm_blk: Dict[str, Dict[str, str]] = {}
+                            for bk, bv in expanded["action_blocking"].items():
+                                if bk in valid_char_ids and isinstance(bv, dict):
+                                    entry_b = {
+                                        fld: str(bv.get(fld) or "").strip()[:220]
+                                        for fld in ("spatial_slot", "body_facing", "right_hand", "left_hand", "prop_contact")
+                                        if str(bv.get(fld) or "").strip()
+                                    }
+                                    if entry_b:
+                                        norm_blk[bk] = entry_b
+                            if norm_blk:
+                                cand_shot["action_blocking"] = norm_blk
+                        if expanded.get("motion_prompt_en"):
+                            cand_shot["motion_prompt_en"] = str(expanded["motion_prompt_en"]).strip()
+                        if expanded.get("needs_pose_ref"):
+                            cand_shot["needs_pose_ref"] = True
+                        if expanded.get("pose_hint_en"):
+                            cand_shot["pose_hint_en"] = str(expanded["pose_hint_en"]).strip()[:220]
+
+                        before_cnt = len(
+                            audit_shot_physics(shot_obj, valid_char_ids=valid_char_ids, sleeping_char_ids=inferred_sleep_for_rs or None, char_map=char_lookup)
+                        )
+                        after_cnt = len(
+                            audit_shot_physics(cand_shot, valid_char_ids=valid_char_ids, sleeping_char_ids=inferred_sleep_for_rs or None, char_map=char_lookup)
+                        )
+                        if len(cand_kp.split()) >= len(str(shot_obj.get("keyframe_prompt_en") or "").split()) * 0.85 and after_cnt <= before_cnt:
+                            shot_obj = cand_shot
+                        else:
+                            print(
+                                f"  [Pass-2 Expander] Kept Pass-1 prompt for Shot #{next_shot_id:03d} "
+                                f"(physics issues {before_cnt}->{after_cnt})"
+                            )
+
                 existing_shots.append(shot_obj)
                 running_shots_for_continuity.append(shot_obj)
                 next_shot_id += 1
@@ -4706,6 +5230,63 @@ def build_character_head_bust_ref_prompt(
     return full_prompt, backdrop_color
 
 
+def build_character_head_angle_ref_prompt(
+    char: Dict[str, Any],
+    angle: str = "side",
+    visual_style: str = "realistic",
+    manga_sub_style: str = "webtoon_color",
+    engine: str = "qwen21",
+    has_head_ref: bool = True,
+    default_ethnicity: str = "",
+) -> Tuple[str, str]:
+    """Build a dedicated single-person 1:1 bare-shoulders side-profile or back/rear-3/4 head reference.
+
+    Always generated as a SEPARATE single-person file (`__head_side.png` or `__head_back.png`)
+    conditioned on `{cid}__head_bust.png` so multi-angle scenes stay locked without turnaround-sheet cloning.
+    """
+    ref_style_dir = get_character_ref_style_directive(visual_style, manga_sub_style)
+    g_noun, brief, _ = _extract_char_role_and_traits(char)
+    raw_base = char.get("visual_anchor_en") or char.get("portrait_prompt_en") or brief or char.get("name", "character")
+    base_prompt = (_sanitize_character_ref_text(str(raw_base)) or str(char.get("name") or "character")).rstrip(" .")
+    base_prompt = re.sub(r"\bfacing\s+(?:the\s+)?camera\b", "", base_prompt, flags=re.IGNORECASE).strip(" ,.")
+    base_prompt = _ensure_character_ethnicity_anchor(base_prompt, char, default_ethnicity)
+
+    backdrop_color = "neutral light-grey"
+    tag = "<image1>" if engine == "qwen21" else "<Picture 1>"
+    norm_angle = str(angle or "side").strip().lower()
+    if norm_angle == "back":
+        ref_lock = (
+            f"Keep the EXACT same hair color, hair length, hair texture, hairstyle, skin tone, ear shape, and head proportions from {tag} "
+            "seen cleanly from behind. "
+            if (has_head_ref and engine in ("qwen21", "minimax_h3"))
+            else ""
+        )
+        angle_clause = (
+            "strictly viewed from behind in a clean rear three-quarter / back-of-head studio shot showing the complete back hairstyle, "
+            "hair parting, crown, nape of neck, ear edge, and upper bare shoulders ONLY — face completely hidden away from camera, zero visible eyes or mouth. "
+        )
+    else:
+        ref_lock = (
+            f"Keep the EXACT same facial identity, nose bridge profile, chin/jawline, lip shape, eye shape, skin tone, ear shape, and exact hairstyle from {tag}. "
+            if (has_head_ref and engine in ("qwen21", "minimax_h3"))
+            else ""
+        )
+        angle_clause = (
+            "head turned strictly in a clean 90-degree side profile facing sideways across the frame, showing exact nose profile, brow, eyelashes, lips, "
+            "jawline contour, ear, neck, and side hairstyle with calm neutral expression gazing straight ahead to the side (NOT looking at camera). "
+        )
+
+    full_prompt = (
+        f"{ref_style_dir}. Square 1:1 studio headshot reference photograph of ONE single {g_noun} ({base_prompt}), "
+        f"{ref_lock}"
+        "framed tightly from top of head down to the collarbone and top of bare shoulders only (bare shoulders with zero shirts, collars, straps, or clothing visible in frame). "
+        f"{angle_clause}"
+        f"Isolated against a completely flat, uniform, seamless solid matte {backdrop_color} studio backdrop filling the entire background edge-to-edge, "
+        "flat even diffuse neutral white studio lighting, sharp high-resolution detail, zero text or borders."
+    )
+    return full_prompt, backdrop_color
+
+
 def build_character_master_ref_prompt(
     char: Dict[str, Any],
     visual_style: str = "realistic",
@@ -4931,6 +5512,8 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
     target_char_id = getattr(args, "char_id", None)
     target_loc_id = getattr(args, "location_id", None)
     include_locations = bool(getattr(args, "include_locations", False)) or bool(target_loc_id)
+    include_angle_heads = bool(getattr(args, "include_angle_heads", False))
+    outfits_only = bool(getattr(args, "outfits_only", False))
 
     engine, caps = resolve_image_engine(req_engine, visual_style, comfy_url, flux_url)
     print(f"[Phase 2A: GenRefs] Engine={engine}, Style={visual_style}")
@@ -5067,121 +5650,205 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
             comfy_submit_and_download(comfy_url, sidecar_url, wf, out_img_path, timeout_sec=360)
 
     if not target_loc_id:
-        for char in bible.get("characters") or []:
-            cid = char["id"]
-            if target_char_id and cid != target_char_id:
-                continue
-            if not target_char_id and char.get("skip_ref"):
-                print(f"  [Skip] {cid} ({char.get('name')}) marked as text-only extra (skip_ref=true)")
-                continue
-            refs_dir = project_dir / "bible" / "refs"
-            refs_dir.mkdir(parents=True, exist_ok=True)
-            head_bust_path = refs_dir / f"{cid}__head_bust.png"
-            master_path = refs_dir / f"{cid}.png"
-            single_head_path = refs_dir / f"{cid}__single_head.png"
-            char["head_ref_image_rel"] = f"bible/refs/{cid}__head_bust.png"
-            char["ref_image_rel"] = f"bible/refs/{cid}.png"
+        if not outfits_only:
+            for char in bible.get("characters") or []:
+                cid = char["id"]
+                if target_char_id and cid != target_char_id:
+                    continue
+                if not target_char_id and char.get("skip_ref"):
+                    print(f"  [Skip] {cid} ({char.get('name')}) marked as text-only extra (skip_ref=true)")
+                    continue
+                refs_dir = project_dir / "bible" / "refs"
+                refs_dir.mkdir(parents=True, exist_ok=True)
+                head_bust_path = refs_dir / f"{cid}__head_bust.png"
+                master_path = refs_dir / f"{cid}.png"
+                single_head_path = refs_dir / f"{cid}__single_head.png"
+                char["head_ref_image_rel"] = f"bible/refs/{cid}__head_bust.png"
+                char["ref_image_rel"] = f"bible/refs/{cid}.png"
 
-            neg_ref = (
-                "multiple people, duplicate person, twin, collage, split screen, character sheet, turnaround sheet, "
-                "blurry, deformed face, deformed anatomy, extra limbs, extra fingers, text, labels, watermark, borders, "
-                "bokeh, sunbeams, god rays, lens flare, background objects, gradient background, vignette, dramatic shadows"
-            )
-            neg_head_ref = (
-                neg_ref
-                + ", shirt, collar, straps, bra strap, jacket, sweater, dress, necklace, scarf, clothing on shoulders"
-            )
+                neg_ref = (
+                    "multiple people, duplicate person, twin, collage, split screen, character sheet, turnaround sheet, "
+                    "blurry, deformed face, deformed anatomy, extra limbs, extra fingers, text, labels, watermark, borders, "
+                    "bokeh, sunbeams, god rays, lens flare, background objects, gradient background, vignette, dramatic shadows"
+                )
+                neg_head_ref = (
+                    neg_ref
+                    + ", shirt, collar, straps, bra strap, jacket, sweater, dress, necklace, scarf, clothing on shoulders"
+                )
 
-            # Step 1: Dedicated High-Res 1:1 Square Bare-Shoulders Headshot Ref
-            if force or not (head_bust_path.is_file() and head_bust_path.stat().st_size > 5000):
-                head_prompt, head_bg = build_character_head_bust_ref_prompt(
-                    char, visual_style, manga_sub, default_ethnicity=default_ethnicity
-                )
-                print(f"  [CharRef:HeadBust] Generating 1:1 bare-shoulders headshot ref {cid} ({char.get('name')}) [backdrop: {head_bg}]...")
-                head_w, head_h = (
-                    TELA_MINIMAX_HEAD_REF_SIZE
-                    if use_local_tela_minimax
-                    else ((768, 768) if use_local_qwen_comfy else (896, 896))
-                )
-                _render_single_ref_image(
-                    ref_prompt_txt=head_prompt,
-                    neg_txt=neg_head_ref,
-                    out_img_path=head_bust_path,
-                    rw=head_w,
-                    rh=head_h,
-                    prefix_name=f"Novel_RefHead_{cid}",
-                    label_txt=f"char {cid} headshot 1:1",
-                )
-            else:
-                print(f"  [Skip] Head/bust ref exists: {head_bust_path.name}")
+                # Step 1: Dedicated High-Res 1:1 Square Bare-Shoulders Headshot Ref
+                if force or not (head_bust_path.is_file() and head_bust_path.stat().st_size > 5000):
+                    head_prompt, head_bg = build_character_head_bust_ref_prompt(
+                        char, visual_style, manga_sub, default_ethnicity=default_ethnicity
+                    )
+                    print(f"  [CharRef:HeadBust] Generating 1:1 bare-shoulders headshot ref {cid} ({char.get('name')}) [backdrop: {head_bg}]...")
+                    head_w, head_h = (
+                        TELA_MINIMAX_HEAD_REF_SIZE
+                        if use_local_tela_minimax
+                        else ((768, 768) if use_local_qwen_comfy else (896, 896))
+                    )
+                    _render_single_ref_image(
+                        ref_prompt_txt=head_prompt,
+                        neg_txt=neg_head_ref,
+                        out_img_path=head_bust_path,
+                        rw=head_w,
+                        rh=head_h,
+                        prefix_name=f"Novel_RefHead_{cid}",
+                        label_txt=f"char {cid} headshot 1:1",
+                    )
+                else:
+                    print(f"  [Skip] Head/bust ref exists: {head_bust_path.name}")
 
-            # Step 2: Full-Body Default Outfit Ref (locked to head_bust_path via <image1>/<Picture 1> or Native Ref)
-            if force or not (master_path.is_file() and master_path.stat().st_size > 5000):
-                head_ref_list: List[str] = []
-                head_ref_paths: List[Path] = []
+                # Step 1B (Optional): Separate Single-Person Angle Head Refs (side 90° + back/rear 3/4)
+                if include_angle_heads and (head_bust_path.is_file() and head_bust_path.stat().st_size > 5000):
+                    angle_w, angle_h = (
+                        TELA_MINIMAX_HEAD_REF_SIZE
+                        if use_local_tela_minimax
+                        else ((768, 768) if use_local_qwen_comfy else (896, 896))
+                    )
+                    for ang_key, rel_field in (("side", "head_side_ref_rel"), ("back", "head_back_ref_rel")):
+                        ang_path = refs_dir / f"{cid}__head_{ang_key}.png"
+                        char[rel_field] = f"bible/refs/{cid}__head_{ang_key}.png"
+                        if not force and ang_path.is_file() and ang_path.stat().st_size > 5000:
+                            print(f"  [Skip] Head {ang_key} ref exists: {ang_path.name}")
+                            continue
+                        head_ref_list_a: List[str] = []
+                        head_ref_paths_a: List[Path] = []
+                        if use_local_tela_minimax or use_local_hub_native_ref:
+                            head_ref_paths_a = [head_bust_path]
+                        elif prompt_engine in ("qwen21", "minimax_h3") and active_comfy_url:
+                            if cid not in uploaded_head_cache:
+                                uploaded_head_cache[cid] = upload_image_to_comfy(active_comfy_url, head_bust_path)
+                            head_ref_list_a = [uploaded_head_cache[cid]]
+                        ang_prompt, ang_bg = build_character_head_angle_ref_prompt(
+                            char,
+                            angle=ang_key,
+                            visual_style=visual_style,
+                            manga_sub_style=manga_sub,
+                            engine=prompt_engine,
+                            has_head_ref=bool(head_ref_list_a or head_ref_paths_a),
+                            default_ethnicity=default_ethnicity,
+                        )
+                        ang_neg = neg_head_ref + (
+                            ", visible face, visible eyes, visible mouth, looking at camera"
+                            if ang_key == "back"
+                            else ", front view, looking at camera"
+                        )
+                        print(
+                            f"  [CharRef:Head-{ang_key.title()}] Generating single-person {ang_key} head ref "
+                            f"{cid} ({char.get('name')}) [backdrop: {ang_bg}]..."
+                        )
+                        _render_single_ref_image(
+                            ref_prompt_txt=ang_prompt,
+                            neg_txt=ang_neg,
+                            out_img_path=ang_path,
+                            rw=angle_w,
+                            rh=angle_h,
+                            prefix_name=f"Novel_RefHead_{ang_key}_{cid}",
+                            label_txt=f"char {cid} head {ang_key}",
+                            ref_images_list=head_ref_list_a,
+                            ref_image_paths=head_ref_paths_a or None,
+                        )
+
+                # Step 2: Full-Body Default Outfit Ref (locked to head_bust_path via <image1>/<Picture 1> or Native Ref)
+                if force or not (master_path.is_file() and master_path.stat().st_size > 5000):
+                    head_ref_list: List[str] = []
+                    head_ref_paths: List[Path] = []
+                    if head_bust_path.is_file() and head_bust_path.stat().st_size > 5000:
+                        if use_local_tela_minimax or use_local_hub_native_ref:
+                            head_ref_paths = [head_bust_path]
+                        elif prompt_engine in ("qwen21", "minimax_h3") and active_comfy_url:
+                            if cid not in uploaded_head_cache:
+                                uploaded_head_cache[cid] = upload_image_to_comfy(active_comfy_url, head_bust_path)
+                            head_ref_list = [uploaded_head_cache[cid]]
+
+                    has_head_lock = bool(head_ref_list or head_ref_paths)
+                    ref_prompt, ref_bg = build_character_master_ref_prompt(
+                        char,
+                        visual_style,
+                        manga_sub,
+                        engine=prompt_engine,
+                        has_head_ref=has_head_lock,
+                        default_ethnicity=default_ethnicity,
+                    )
+                    print(
+                        f"  [CharRef:FullBody] Generating single-person outfit ref {cid} ({char.get('name')}) "
+                        f"[backdrop: {ref_bg}, head_lock={has_head_lock}]..."
+                    )
+                    port_w, port_h = (
+                        TELA_MINIMAX_PORTRAIT_REF_SIZE
+                        if use_local_tela_minimax
+                        else ((768, 1152) if use_local_qwen_comfy else (896, 1344))
+                    )
+                    _render_single_ref_image(
+                        ref_prompt_txt=ref_prompt,
+                        neg_txt=neg_ref,
+                        out_img_path=master_path,
+                        rw=port_w,
+                        rh=port_h,
+                        prefix_name=f"Novel_RefChar_{cid}",
+                        label_txt=f"char {cid} portrait",
+                        ref_images_list=head_ref_list,
+                        ref_image_paths=head_ref_paths or None,
+                    )
+                else:
+                    print(f"  [Skip] Character ref exists: {master_path.name}")
+
+                # Remove any stale legacy 3-view / 6-view sub-sheets so panel rendering uses the new refs
+                for stale_suffix in ("__head.png", "__body.png", "__single_body.png", "__single_back.png"):
+                    stale_file = refs_dir / f"{cid}{stale_suffix}"
+                    if stale_file.is_file():
+                        try:
+                            stale_file.unlink()
+                        except Exception:
+                            pass
+
+                # Keep __single_head.png synced with head_bust_path (or fallback crop) for backwards compatibility
                 if head_bust_path.is_file() and head_bust_path.stat().st_size > 5000:
-                    if use_local_tela_minimax or use_local_hub_native_ref:
-                        head_ref_paths = [head_bust_path]
-                    elif prompt_engine in ("qwen21", "minimax_h3") and active_comfy_url:
-                        if cid not in uploaded_head_cache:
-                            uploaded_head_cache[cid] = upload_image_to_comfy(active_comfy_url, head_bust_path)
-                        head_ref_list = [uploaded_head_cache[cid]]
+                    shutil.copy2(head_bust_path, single_head_path)
+                    print(f"  [CharRef:Done] Saved {head_bust_path.name} + {master_path.name}")
+                elif master_path.is_file() and master_path.stat().st_size > 5000:
+                    crop_head_ref_from_portrait(master_path, single_head_path)
+                    print(f"  [CharRef:Done] Saved {master_path.name} + head crop {single_head_path.name}")
+                write_json(bible_path, bible)
 
-                has_head_lock = bool(head_ref_list or head_ref_paths)
-                ref_prompt, ref_bg = build_character_master_ref_prompt(
-                    char,
-                    visual_style,
-                    manga_sub,
-                    engine=prompt_engine,
-                    has_head_ref=has_head_lock,
-                    default_ethnicity=default_ethnicity,
-                )
-                print(
-                    f"  [CharRef:FullBody] Generating single-person outfit ref {cid} ({char.get('name')}) "
-                    f"[backdrop: {ref_bg}, head_lock={has_head_lock}]..."
-                )
-                port_w, port_h = (
-                    TELA_MINIMAX_PORTRAIT_REF_SIZE
-                    if use_local_tela_minimax
-                    else ((768, 1152) if use_local_qwen_comfy else (896, 1344))
-                )
-                _render_single_ref_image(
-                    ref_prompt_txt=ref_prompt,
-                    neg_txt=neg_ref,
-                    out_img_path=master_path,
-                    rw=port_w,
-                    rh=port_h,
-                    prefix_name=f"Novel_RefChar_{cid}",
-                    label_txt=f"char {cid} portrait",
-                    ref_images_list=head_ref_list,
-                    ref_image_paths=head_ref_paths or None,
-                )
-            else:
-                print(f"  [Skip] Character ref exists: {master_path.name}")
-
-            # Remove any stale legacy 3-view / 6-view sub-sheets so panel rendering uses the new refs
-            for stale_suffix in ("__head.png", "__body.png", "__single_body.png", "__single_back.png"):
-                stale_file = refs_dir / f"{cid}{stale_suffix}"
-                if stale_file.is_file():
-                    try:
-                        stale_file.unlink()
-                    except Exception:
-                        pass
-
-            # Keep __single_head.png synced with head_bust_path (or fallback crop) for backwards compatibility
-            if head_bust_path.is_file() and head_bust_path.stat().st_size > 5000:
-                shutil.copy2(head_bust_path, single_head_path)
-                print(f"  [CharRef:Done] Saved {head_bust_path.name} + {master_path.name}")
-            elif master_path.is_file() and master_path.stat().st_size > 5000:
-                crop_head_ref_from_portrait(master_path, single_head_path)
-                print(f"  [CharRef:Done] Saved {master_path.name} + head crop {single_head_path.name}")
-            write_json(bible_path, bible)
-
-        # Step 3: Scene Outfit Refs (if storyboard.json already defines scene_outfits)
+        # Step 3: Scene & Bible Outfit Refs (merges storyboard.scene_outfits + bible.characters[].wardrobes)
         sb_path = project_dir / "storyboard" / "storyboard.json"
         sb_data = read_json(sb_path) if sb_path.is_file() else None
-        scene_outfits = (sb_data or {}).get("scene_outfits") or []
-        if scene_outfits:
+        scene_outfits: List[Dict[str, Any]] = list((sb_data or {}).get("scene_outfits") or [])
+        seen_outfit_ids = {
+            sanitize_slug(str(o.get("outfit_id") or ""), fallback_prefix="outfit")
+            for o in scene_outfits
+            if isinstance(o, dict) and o.get("outfit_id")
+        }
+        # Merge any wardrobe variants declared directly inside Character Bible
+        combined_outfits: List[Dict[str, Any]] = list(scene_outfits)
+        for c_b in bible.get("characters") or []:
+            c_bid = str(c_b.get("id") or "").strip()
+            if not c_bid:
+                continue
+            for w_var in (c_b.get("wardrobes") or c_b.get("wardrobe_variants") or []):
+                if not isinstance(w_var, dict):
+                    continue
+                raw_wid = str(w_var.get("id") or w_var.get("outfit_id") or "").strip()
+                w_en = str(w_var.get("outfit_en") or w_var.get("outfit_prompt_en") or "").strip()
+                if not raw_wid or not w_en or raw_wid.lower() == "default":
+                    continue
+                wid_norm = sanitize_slug(raw_wid, fallback_prefix=f"{c_bid}_outfit")
+                if wid_norm in seen_outfit_ids:
+                    continue
+                seen_outfit_ids.add(wid_norm)
+                combined_outfits.append(
+                    {
+                        "outfit_id": wid_norm,
+                        "char_id": c_bid,
+                        "label_th": str(w_var.get("label_th") or raw_wid).strip(),
+                        "outfit_prompt_en": w_en,
+                        "used_in_shots": [],
+                        "ref_image_rel": f"bible/outfits/{wid_norm}.png",
+                    }
+                )
+        if combined_outfits:
             char_map_refs = {c["id"]: c for c in (bible.get("characters") or []) if c.get("id")}
             outfits_dir = project_dir / "bible" / "outfits"
             outfits_dir.mkdir(parents=True, exist_ok=True)
@@ -5191,7 +5858,7 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                 "bokeh, sunbeams, god rays, lens flare, background objects, gradient background, vignette, dramatic shadows"
             )
             outfits_updated = False
-            for o_entry in scene_outfits:
+            for o_entry in combined_outfits:
                 if not isinstance(o_entry, dict):
                     continue
                 oid = sanitize_slug(str(o_entry.get("outfit_id") or ""), fallback_prefix="outfit")
@@ -5664,10 +6331,12 @@ def _inject_inline_ref_tags(
     attached_char_refs: List[Tuple[str, str]],
     char_map: Dict[str, Dict[str, Any]],
     engine: str,
+    garment_bindings: Optional[Dict[str, str]] = None,
 ) -> Tuple[str, set[str]]:
     """Bind <imageN> (or <Picture N>) tags directly inline next to each character in the English scene prompt."""
     text = raw_prompt
     bound_cids: set[str] = set()
+    g_map = garment_bindings if isinstance(garment_bindings, dict) else {}
 
     def make_tag(idx: int) -> str:
         return f"<image{idx}>" if engine == "qwen21" else f"<Picture {idx}>"
@@ -5712,7 +6381,16 @@ def _inject_inline_ref_tags(
             re.IGNORECASE,
         )
         if placeholder_re.search(text):
-            text = placeholder_with_nick_re.sub(f"the {g_noun} from {tag}", text, count=1)
+            g_hint = str(g_map.get(cid) or "").strip()
+            tag_replacement = f"the {g_noun} from {tag}"
+            if g_hint:
+                # Only append inline garment label if not already present right after the tag
+                m_first = placeholder_with_nick_re.search(text)
+                nearby = text[m_first.end() : m_first.end() + 70].lower() if m_first else ""
+                g_tokens = [tok for tok in re.findall(r"[a-z]{4,}", g_hint.lower()) if tok not in ("wearing", "with", "from", "that", "this")][:2]
+                if not (g_tokens and all(tok in nearby for tok in g_tokens)):
+                    tag_replacement = f"the {g_noun} from {tag} (wearing {g_hint})"
+            text = placeholder_with_nick_re.sub(tag_replacement, text, count=1)
             if placeholder_re.search(text):
                 text = placeholder_with_nick_re.sub(subseq_label, text)
             bound_cids.add(cid)
@@ -5847,6 +6525,55 @@ def _is_shot_using_default_outfit(
     return bool(shot_garments & default_garments)
 
 
+_TRUE_SIDE_PROFILE_RE = re.compile(
+    r"\b(?:side\s+profile|true\s+side|90[\s-]?degree\s+side|strict\s+profile|profile\s+shot|side[\s-]?view|side[\s-]?angle|from\s+the\s+side|lateral\s+profile)\b",
+    re.IGNORECASE,
+)
+
+
+def _detect_character_head_angle(
+    raw_prompt: str,
+    cid: str,
+    shot: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Detect the single best head reference angle ('back' | 'side' | 'front') for a character in a shot."""
+    if raw_prompt and cid and _is_character_face_occluded(raw_prompt, cid):
+        return "back"
+    clause = _extract_char_prompt_clause(raw_prompt, cid) if (raw_prompt and cid) else ""
+    if clause and _TRUE_SIDE_PROFILE_RE.search(clause):
+        return "side"
+    if isinstance(shot, dict):
+        meta_cam = f"{shot.get('shot_type') or ''} {shot.get('camera_angle') or ''}".strip()
+        if meta_cam and _TRUE_SIDE_PROFILE_RE.search(meta_cam):
+            cids = shot.get("character_ids") or []
+            if len(cids) <= 2:
+                return "side"
+    return "front"
+
+
+def _resolve_character_head_angle_path(
+    project_dir: Path,
+    cid: str,
+    angle: str = "front",
+) -> Optional[Path]:
+    """Return the SINGLE best existing head reference file for the requested angle (never multiple at once)."""
+    if not cid:
+        return None
+    refs_dir = project_dir / "bible" / "refs"
+    candidates: List[Path]
+    norm_angle = str(angle or "front").strip().lower()
+    if norm_angle == "back":
+        candidates = [refs_dir / f"{cid}__head_back.png", refs_dir / f"{cid}__head_bust.png"]
+    elif norm_angle == "side":
+        candidates = [refs_dir / f"{cid}__head_side.png", refs_dir / f"{cid}__head_bust.png"]
+    else:
+        candidates = [refs_dir / f"{cid}__head_bust.png"]
+    for p in candidates:
+        if p.is_file() and p.stat().st_size > 5000:
+            return p
+    return None
+
+
 def resolve_character_ref_for_shot(
     project_dir: Path,
     char_obj: Dict[str, Any],
@@ -5926,8 +6653,12 @@ def resolve_character_ref_for_shot(
         if crop:
             return crop
 
-    # Standard single-person outfit portrait ({cid}.png) + dedicated bare-shoulders head/bust ref ({cid}__head_bust.png)
-    if framing_focus == "face_ecu" or (framing_focus != "body_detail" and (not use_outfit_ref or is_undressed_or_disrupted)):
+    # Standard single-person outfit portrait ({cid}.png) + angle-aware bare-shoulders head/bust ref
+    head_angle = "back" if face_occluded else _detect_character_head_angle(effective_prompt, cid, shot=shot)
+    angle_head_path = _resolve_character_head_angle_path(project_dir, cid, angle=head_angle)
+    if framing_focus == "face_ecu" or (framing_focus != "body_detail" and (not use_outfit_ref or is_undressed_or_disrupted or face_occluded)):
+        if angle_head_path is not None:
+            return angle_head_path
         if head_bust_path is not None and head_bust_path.is_file() and head_bust_path.stat().st_size > 5000:
             return head_bust_path
         if master_path.is_file() and master_path.stat().st_size > 5000:
@@ -5947,6 +6678,8 @@ def resolve_character_ref_for_shot(
                     pass
     if master_path.is_file() and master_path.stat().st_size > 5000:
         return master_path
+    if angle_head_path is not None:
+        return angle_head_path
     if head_bust_path is not None and head_bust_path.is_file() and head_bust_path.stat().st_size > 5000:
         return head_bust_path
     return None
@@ -6164,6 +6897,7 @@ def build_panel_prompt_with_refs(
     char_ref_kinds: Optional[List[str]] = None,
     char_head_ref_indices: Optional[Dict[str, int]] = None,
     loc_ref_index: Optional[int] = None,
+    scene_outfits_map: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> str:
     has_pose_ref = pose_ref_index > 0 and engine in ("qwen21", "minimax_h3")
     raw_prompt = (shot.get("keyframe_prompt_en") or "").strip()
@@ -6535,7 +7269,47 @@ def build_panel_prompt_with_refs(
             style_snippet = ", ".join(style_clauses[:3]).rstrip(".") + ". "
 
     if engine in ("qwen21", "minimax_h3"):
-        raw_prompt, _bound_cids = _inject_inline_ref_tags(raw_prompt, attached_char_refs, char_map, engine)
+        # Precompute per-character outfit-lock flags & concise inline garment bindings for multi-character anti-swap
+        per_char_meta: Dict[str, Tuple[bool, bool, bool, str]] = {}
+        garment_bindings: Dict[str, str] = {}
+        outfits_lookup_eff = scene_outfits_map if isinstance(scene_outfits_map, dict) else {}
+        for idx_pre, (cid_pre, up_name_pre) in enumerate(attached_char_refs, start=1):
+            c_obj_pre = char_map.get(cid_pre, {})
+            explicit_k = (
+                char_ref_kinds[idx_pre - 1]
+                if (char_ref_kinds is not None and 0 <= idx_pre - 1 < len(char_ref_kinds))
+                else ""
+            )
+            if explicit_k:
+                is_head_pre = explicit_k == "head_bust"
+                is_scene_o_pre = explicit_k == "scene_outfit"
+            else:
+                is_head_pre = "__single_head" in str(up_name_pre or "") or "__head_bust" in str(up_name_pre or "")
+                is_scene_o_pre = "outfit" in str(up_name_pre or "").lower() and not is_head_pre
+            is_disr_pre = _is_char_undressed_or_disrupted(orig_raw_prompt, cid_pre, shot=shot)
+            lock_pre = (
+                framing_focus == "full_scene"
+                and not is_head_pre
+                and not is_disr_pre
+                and (is_scene_o_pre or _is_shot_using_default_outfit(orig_raw_prompt, c_obj_pre, cid_pre, shot=shot))
+            )
+            g_label = ""
+            if lock_pre and len(attached_char_refs) >= 2:
+                _b_oid, _wst, full_o_desc = _resolve_outfit_desc_for_shot_char(
+                    cid_pre, shot, char_map, outfits_lookup_eff
+                )
+                g_label = _concise_garment_label(full_o_desc, max_words=8)
+                if g_label:
+                    garment_bindings[cid_pre] = g_label
+            per_char_meta[cid_pre] = (is_head_pre, is_scene_o_pre, lock_pre, g_label)
+
+        raw_prompt, _bound_cids = _inject_inline_ref_tags(
+            raw_prompt,
+            attached_char_refs,
+            char_map,
+            engine,
+            garment_bindings=garment_bindings,
+        )
         ref_parts: List[str] = []
         any_outfit_locked = False
         locked_outfit_count = 0
@@ -6552,23 +7326,8 @@ def build_panel_prompt_with_refs(
             )
             is_occluded = _is_character_face_occluded(orig_raw_prompt, cid)
             is_sleeping_char = cid in sleeping_set
-            explicit_kind = (
-                char_ref_kinds[idx - 1]
-                if (char_ref_kinds is not None and 0 <= idx - 1 < len(char_ref_kinds))
-                else ""
-            )
-            if explicit_kind:
-                is_head_only_ref = explicit_kind == "head_bust"
-                is_scene_outfit_ref = explicit_kind == "scene_outfit"
-            else:
-                is_head_only_ref = "__single_head" in str(up_name or "") or "__head_bust" in str(up_name or "")
-                is_scene_outfit_ref = "outfit" in str(up_name or "").lower() and not is_head_only_ref
-            char_undressed_or_disrupted = _is_char_undressed_or_disrupted(orig_raw_prompt, cid, shot=shot)
-            lock_outfit = (
-                framing_focus == "full_scene"
-                and not is_head_only_ref
-                and not char_undressed_or_disrupted
-                and (is_scene_outfit_ref or _is_shot_using_default_outfit(orig_raw_prompt, c_obj, cid, shot=shot))
+            is_head_only_ref, is_scene_outfit_ref, lock_outfit, g_short_label = per_char_meta.get(
+                cid, (False, False, False, "")
             )
             if lock_outfit:
                 any_outfit_locked = True
@@ -6597,9 +7356,14 @@ def build_panel_prompt_with_refs(
             elif is_occluded:
                 # Occlusion-aware ref lock: do NOT ask for face/eyes so model won't twist heads or spawn a clone
                 outfit_clause = " and exact outfit" if lock_outfit else ""
-                ref_parts.append(
-                    f"{g_noun} (single individual STRICTLY seen from behind with face completely hidden away from camera; match ONLY hair from behind, back silhouette, natural body proportions{outfit_clause} of {tag}; DO NOT turn head toward camera or render visible face)"
-                )
+                if head_tag:
+                    ref_parts.append(
+                        f"{g_noun} (single individual STRICTLY seen from behind with face completely hidden away from camera; match ONLY rear hairstyle, back of head, and neck silhouette strictly from {head_tag}, and natural body proportions{outfit_clause} from {tag}; DO NOT turn head toward camera or render visible face)"
+                    )
+                else:
+                    ref_parts.append(
+                        f"{g_noun} (single individual STRICTLY seen from behind with face completely hidden away from camera; match ONLY hair from behind, back silhouette, natural body proportions{outfit_clause} of {tag}; DO NOT turn head toward camera or render visible face)"
+                    )
             elif lock_outfit:
                 if is_sleeping_char:
                     pose_tail = sleep_override
@@ -6609,13 +7373,14 @@ def build_panel_prompt_with_refs(
                     pose_tail = "; body and face turned naturally toward their conversation partner or scene action as described"
                 else:
                     pose_tail = "; head turned naturally in three-quarter or side profile with eyes directed sideways or downward toward their scene action"
+                outfit_tag_note = f" [{g_short_label}]" if g_short_label else ""
                 if head_tag:
                     ref_parts.append(
-                        f"{g_noun} (single unique individual; lock EXACT face, eyes, nose, lips, skin tone, and hairstyle strictly from {head_tag}, and lock exact outfit/clothing design and natural body proportions from {tag}{pose_tail})"
+                        f"{g_noun} (single unique individual; lock EXACT face, eyes, nose, lips, skin tone, and hairstyle strictly from {head_tag}, and lock exact outfit/clothing design and natural body proportions from {tag}{outfit_tag_note}{pose_tail})"
                     )
                 else:
                     ref_parts.append(
-                        f"{g_noun} (single unique individual; keep exact face, hair, skin tone, natural body proportions, AND exact outfit/clothing design from {tag}{pose_tail})"
+                        f"{g_noun} (single unique individual; keep exact face, hair, skin tone, natural body proportions, AND exact outfit/clothing design from {tag}{outfit_tag_note}{pose_tail})"
                     )
             else:
                 if is_sleeping_char:
@@ -6785,6 +7550,10 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
 
     char_map = {c["id"]: c for c in (bible.get("characters") or []) if c.get("id")}
     loc_map = {l["id"]: l for l in (bible.get("locations") or []) if l.get("id")}
+    scene_outfits_lookup: Dict[str, Dict[str, Any]] = {}
+    for _so in (sb.get("scene_outfits") or []):
+        if isinstance(_so, dict) and _so.get("outfit_id"):
+            scene_outfits_lookup[sanitize_slug(str(_so["outfit_id"]), fallback_prefix="outfit")] = _so
 
     flux_session: Optional[requests.Session] = None
     local_model = ""
@@ -7055,7 +7824,7 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                     if ref_file and ref_file.is_file():
                         if ref_file.parent.name == "outfits":
                             r_kind = "scene_outfit"
-                        elif "__head_bust" in ref_file.name or "__single_head" in ref_file.name:
+                        elif any(s in ref_file.name for s in ("__head_bust", "__head_side", "__head_back", "__single_head")):
                             r_kind = "head_bust"
                         elif "__single_body" in ref_file.name or "__single_back" in ref_file.name:
                             r_kind = "legacy_crop"
@@ -7081,12 +7850,19 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                     for idx_c, (cid, _up_n) in enumerate(attached_char_refs):
                         if len(ref_names_for_graph) >= dual_ref_cap:
                             break
-                        if occluded_map.get(cid, False):
-                            continue
                         if char_ref_kinds[idx_c] not in ("default_outfit", "scene_outfit"):
                             continue
-                        hb_path = project_dir / "bible" / "refs" / f"{cid}__head_bust.png"
-                        if hb_path.is_file() and hb_path.stat().st_size > 5000:
+                        is_occ_c = occluded_map.get(cid, False)
+                        if is_occ_c:
+                            # Only attach a rear head ref for occluded characters when dedicated __head_back.png exists
+                            hb_back = project_dir / "bible" / "refs" / f"{cid}__head_back.png"
+                            if hb_back.is_file() and hb_back.stat().st_size > 5000:
+                                _attach_ref_file(f"char_file:{hb_back.name}", hb_back)
+                                char_head_ref_indices[cid] = len(ref_names_for_graph)
+                            continue
+                        ang_c = _detect_character_head_angle(raw_kp, cid, shot=shot)
+                        hb_path = _resolve_character_head_angle_path(project_dir, cid, angle=ang_c)
+                        if hb_path is not None and hb_path.is_file() and hb_path.stat().st_size > 5000:
                             _attach_ref_file(f"char_file:{hb_path.name}", hb_path)
                             char_head_ref_indices[cid] = len(ref_names_for_graph)
 
@@ -7247,7 +8023,7 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                         ref_names_for_graph.append(ref_file.name)
                         if ref_file.parent.name == "outfits":
                             r_kind = "scene_outfit"
-                        elif "__head_bust" in ref_file.name or "__single_head" in ref_file.name:
+                        elif any(s in ref_file.name for s in ("__head_bust", "__head_side", "__head_back", "__single_head")):
                             r_kind = "head_bust"
                         elif "__single_body" in ref_file.name or "__single_back" in ref_file.name:
                             r_kind = "legacy_crop"
@@ -7324,6 +8100,7 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
             char_ref_kinds=char_ref_kinds,
             char_head_ref_indices=char_head_ref_indices,
             loc_ref_index=loc_ref_index,
+            scene_outfits_map=scene_outfits_lookup,
         )
         neg = (
             shot.get("negative_prompt_en")
@@ -9148,6 +9925,211 @@ def run_self_test() -> None:
         )
         print("[PASS] Pose transfer clothing-state guards (nude, torn/unbuttoned, mixed & clothed)")
 
+        # 20. Rolling wardrobe memory, inline garment binding, action_blocking, static grip check & Pass-2 trigger
+        roll_chars = {
+            "char_a": {
+                "id": "char_a",
+                "name": "อลิซ",
+                "visual_anchor_en": "Thai woman, long black hair",
+                "default_outfit_en": "white cotton t-shirt and jeans",
+            },
+            "char_b": {
+                "id": "char_b",
+                "name": "บอส",
+                "visual_anchor_en": "Thai man, short black hair",
+                "default_outfit_en": "charcoal tailored suit jacket and white dress shirt",
+            },
+        }
+        roll_outfits = {
+            "char_a__silk_blue": {
+                "outfit_id": "char_a__silk_blue",
+                "char_id": "char_a",
+                "label_th": "ชุดผ้าไหมสีฟ้า",
+                "outfit_prompt_en": "pale blue silk blouse and pleated navy midi skirt",
+            },
+            "char_b__navy_blazer": {
+                "outfit_id": "char_b__navy_blazer",
+                "char_id": "char_b",
+                "label_th": "สูทกรมท่า",
+                "outfit_prompt_en": "navy blazer over crisp white linen shirt",
+            },
+        }
+        roll_shots = [
+            {"shot_id": 1, "location_id": "loc_cafe", "character_ids": ["char_a"], "wardrobe": {"char_a": "char_a__silk_blue:full"}},
+            {"shot_id": 2, "location_id": "loc_cafe", "character_ids": ["char_b"], "wardrobe": {"char_b": "char_b__navy_blazer:full"}},
+        ]
+        rolled = _compute_rolling_wardrobe_state(roll_shots, roll_chars, roll_outfits)
+        assert "char_a" in rolled and rolled["char_a"]["base_outfit_id"] == "char_a__silk_blue", (
+            f"Rolling wardrobe lost off-screen char_a: {rolled}"
+        )
+        known_block = _format_known_scene_outfits_block(roll_outfits, roll_chars)
+        assert "char_a__silk_blue" in known_block and "char_b__navy_blazer" in known_block, (
+            f"Known scene outfits block missing IDs: {known_block}"
+        )
+        p_bound = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot={
+                "title": "Cafe Handoff",
+                "framing_focus": "full_scene",
+                "shot_type": "Medium Two-Shot",
+                "camera_angle": "Eye-level",
+                "character_ids": ["char_a", "char_b"],
+                "wardrobe": {"char_a": "char_a__silk_blue:full", "char_b": "char_b__navy_blazer:full"},
+                "keyframe_prompt_en": (
+                    "[char_a] stands on frame-left facing right in three-quarter profile, right fingers wrapped around the ceramic mug handle lifted to chest height; "
+                    "[char_b] stands on frame-right facing left listening attentively with left palm resting on the teak table."
+                ),
+            },
+            char_map=roll_chars,
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_a", "char_a__silk_blue.png"), ("char_b", "char_b__navy_blazer.png")],
+            has_loc_ref=False,
+            intensity="sfw",
+            char_ref_kinds=["scene_outfit", "scene_outfit"],
+            scene_outfits_map=roll_outfits,
+        )
+        assert "<image1> (wearing pale blue silk blouse" in p_bound.lower(), (
+            f"Expected inline garment binding on <image1>: {p_bound}"
+        )
+        assert "<image2> (wearing navy blazer" in p_bound.lower(), (
+            f"Expected inline garment binding on <image2>: {p_bound}"
+        )
+
+        # Static Grip Geometry lint check
+        vague_prop_issues = {
+            c for c, _ in audit_shot_physics({
+                "framing_focus": "full_scene",
+                "shot_type": "Medium Shot",
+                "character_ids": ["char_a"],
+                "thai_story_beat": "อลิซถือแก้วกาแฟและยื่นให้บอส",
+                "keyframe_prompt_en": "[char_a] stands in three-quarter profile looking down while holding a coffee mug near the cafe table in warm afternoon light.",
+            })
+        }
+        assert "vague_hand_prop_interaction" in vague_prop_issues, (
+            f"Expected vague_hand_prop_interaction flag, got {vague_prop_issues}"
+        )
+        grip_ok_issues = {
+            c for c, _ in audit_shot_physics({
+                "framing_focus": "full_scene",
+                "shot_type": "Medium Shot",
+                "character_ids": ["char_a"],
+                "thai_story_beat": "อลิซถือแก้วกาแฟ",
+                "keyframe_prompt_en": "[char_a] stands in three-quarter profile looking down at the mug, right fingers wrapped firmly around the ceramic mug handle lifted to chest height while her left palm rests flat on the teak tabletop.",
+            })
+        }
+        assert "vague_hand_prop_interaction" not in grip_ok_issues, (
+            f"Should not flag concrete static grip geometry: {grip_ok_issues}"
+        )
+
+        # Pass-2 trigger & action_blocking schema preservation
+        assert _shot_needs_pass2_expansion({"framing_focus": "full_scene", "character_ids": ["char_a", "char_b"], "keyframe_prompt_en": "word " * 180}), (
+            "Expected Pass-2 trigger for multi-char shot"
+        )
+        built_blk = build_empty_shot(
+            shot_id=99,
+            chapter_index=1,
+            chapter_title="Ch1",
+            raw={
+                "character_ids": ["char_a"],
+                "location_id": "loc_cafe",
+                "keyframe_prompt_en": "Test prompt.",
+                "action_blocking": {
+                    "char_a": {
+                        "spatial_slot": "midground-left",
+                        "body_facing": "45 deg right",
+                        "right_hand": "right fingers around mug handle",
+                        "left_hand": "left palm flat on table",
+                        "prop_contact": "mug clear of saucer",
+                    }
+                },
+                "needs_pose_ref": True,
+                "pose_hint_en": "leaning over table offering mug",
+            },
+            valid_char_ids={"char_a"},
+            valid_loc_ids={"loc_cafe"},
+        )
+        assert built_blk.get("action_blocking", {}).get("char_a", {}).get("spatial_slot") == "midground-left"
+        assert built_blk.get("needs_pose_ref") is True
+        assert built_blk.get("pose_hint_en") == "leaning over table offering mug"
+        print("[PASS] Rolling wardrobe lock, inline garment binding, static grip check & action_blocking schema")
+
+        # 21. Single-person multi-angle head refs (side/back) & automatic angle-aware selection
+        ang_side_p, ang_side_bg = build_character_head_angle_ref_prompt(
+            roll_chars["char_a"],
+            angle="side",
+            visual_style="realistic",
+            engine="qwen21",
+            has_head_ref=True,
+            default_ethnicity="Thai",
+        )
+        ang_back_p, ang_back_bg = build_character_head_angle_ref_prompt(
+            roll_chars["char_a"],
+            angle="back",
+            visual_style="realistic",
+            engine="qwen21",
+            has_head_ref=True,
+            default_ethnicity="Thai",
+        )
+        assert "90-degree side profile" in ang_side_p.lower() and "<image1>" in ang_side_p, (
+            f"Unexpected side head prompt: {ang_side_p}"
+        )
+        assert "strictly viewed from behind" in ang_back_p.lower() and "face completely hidden" in ang_back_p.lower(), (
+            f"Unexpected back head prompt: {ang_back_p}"
+        )
+        assert ang_side_bg == "neutral light-grey" and ang_back_bg == "neutral light-grey"
+
+        assert _detect_character_head_angle(
+            "Over-the-shoulder shot from behind [char_a] looking toward [char_b].", "char_a"
+        ) == "back"
+        assert _detect_character_head_angle(
+            "[char_a] stands in true side profile gazing out the cafe window.", "char_a"
+        ) == "side"
+        assert _detect_character_head_angle(
+            "[char_a] stands in natural three-quarter profile speaking softly.", "char_a"
+        ) == "front"
+
+        ang_test_dir = tmp_path / "ang_refs_test"
+        ang_refs_dir = ang_test_dir / "bible" / "refs"
+        ang_refs_dir.mkdir(parents=True, exist_ok=True)
+        for fn in ("char_a__head_bust.png", "char_a__head_side.png", "char_a__head_back.png", "char_a.png"):
+            (ang_refs_dir / fn).write_bytes(b"PNGDATA" * 1000)
+
+        assert _resolve_character_head_angle_path(ang_test_dir, "char_a", "side").name == "char_a__head_side.png"
+        assert _resolve_character_head_angle_path(ang_test_dir, "char_a", "back").name == "char_a__head_back.png"
+        assert _resolve_character_head_angle_path(ang_test_dir, "char_a", "front").name == "char_a__head_bust.png"
+
+        # Occluded Dual-Ref prompt must lock rear hairstyle/head from head_tag (NOT eyes/nose/lips)
+        p_occ_dual = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot={
+                "title": "Rear Dual Ref",
+                "framing_focus": "full_scene",
+                "shot_type": "Over-the-Shoulder",
+                "camera_angle": "Eye-level",
+                "character_ids": ["char_a", "char_b"],
+                "wardrobe": {"char_a": "char_a__silk_blue:full", "char_b": "char_b__navy_blazer:full"},
+                "keyframe_prompt_en": (
+                    "Over-the-shoulder shot from behind [char_a] (strictly seen from behind, back of head and shoulders only, face completely hidden away from camera) "
+                    "looking toward [char_b] facing left in three-quarter profile."
+                ),
+            },
+            char_map=roll_chars,
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_a", "char_a__silk_blue.png"), ("char_b", "char_b__navy_blazer.png")],
+            has_loc_ref=False,
+            intensity="sfw",
+            char_ref_kinds=["scene_outfit", "scene_outfit"],
+            char_head_ref_indices={"char_a": 3, "char_b": 4},
+            scene_outfits_map=roll_outfits,
+        )
+        assert "match only rear hairstyle, back of head, and neck silhouette strictly from <image3>" in p_occ_dual.lower(), (
+            f"Expected occluded Dual-Ref rear head lock on <image3>: {p_occ_dual}"
+        )
+        assert "lock exact face, eyes, nose, lips, skin tone, and hairstyle strictly from <image4>" in p_occ_dual.lower(), (
+            f"Expected visible Dual-Ref face lock on <image4>: {p_occ_dual}"
+        )
+        print("[PASS] Multi-angle single-person head refs (side/back) & automatic angle-aware selection")
+
     print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
 
 
@@ -9175,10 +10157,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--overlap-chars", type=int, default=180)
     parser.add_argument("--chapter", type=int, help="Target chapter index")
     parser.add_argument("--shots-per-chapter", type=int, default=6)
+    parser.add_argument("--no-expand-prompts", action="store_true", help="Skip Pass-2 single-shot prompt & action-blocking expander for faster draft generation")
     parser.add_argument("--shot-id", type=int, help="Render specific shot ID only")
     parser.add_argument("--char-id", help="Target specific character ID")
     parser.add_argument("--location-id", help="Target specific location ID")
     parser.add_argument("--include-locations", action="store_true")
+    parser.add_argument("--include-angle-heads", action="store_true", help="Also generate separate single-person side & back head refs (__head_side.png, __head_back.png)")
+    parser.add_argument("--outfits-only", action="store_true", help="Generate only scene/bible outfit refs without regenerating head/master portraits")
     parser.add_argument("--use-location-ref", action="store_true")
     parser.add_argument("--two-pass-location-reangle", action="store_true", help="Pass 1: re-render empty location from shot's new camera angle and cache before Pass 2")
     parser.add_argument("--max-panels", type=int, help="Max panels to render in this batch")
