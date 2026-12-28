@@ -152,10 +152,53 @@ export async function POST(req: NextRequest) {
       }
     }
     if (Array.isArray(body.characters)) {
-      bible.characters = body.characters;
+      const existingCharsById = new Map<string, any>();
+      for (const ec of Array.isArray(bible.characters) ? bible.characters : []) {
+        if (ec && ec.id) existingCharsById.set(String(ec.id), ec);
+      }
+      bible.characters = body.characters.map((inc: any) => {
+        if (!inc || !inc.id) return inc;
+        const prev = existingCharsById.get(String(inc.id));
+        if (!prev) return inc;
+        const merged: any = { ...inc };
+        // Never allow a stale JSON Bible save to wipe user-uploaded slot locks
+        const prevSlots: string[] = Array.isArray(prev.uploaded_slots) ? prev.uploaded_slots : [];
+        const incSlots: string[] = Array.isArray(inc.uploaded_slots) ? inc.uploaded_slots : [];
+        const mergedSlots = Array.from(new Set([...prevSlots, ...incSlots].map((s) => String(s).toLowerCase())));
+        if (mergedSlots.length > 0) {
+          merged.uploaded_slots = mergedSlots;
+        }
+        for (const relField of ['head_ref_image_rel', 'head_side_ref_rel', 'head_back_ref_rel']) {
+          if (!merged[relField] && prev[relField]) {
+            const candidate = path.resolve(pdir, String(prev[relField]));
+            if (candidate.startsWith(pdir + path.sep) && fs.existsSync(candidate)) {
+              merged[relField] = prev[relField];
+            }
+          }
+        }
+        return merged;
+      });
     }
     if (Array.isArray(body.locations)) {
-      bible.locations = body.locations;
+      const existingLocsById = new Map<string, any>();
+      for (const el of Array.isArray(bible.locations) ? bible.locations : []) {
+        if (el && el.id) existingLocsById.set(String(el.id), el);
+      }
+      bible.locations = body.locations.map((inl: any) => {
+        if (!inl || !inl.id) return inl;
+        const prev = existingLocsById.get(String(inl.id));
+        if (!prev) return inl;
+        const merged: any = { ...inl };
+        // Only explicit DELETE clears uploaded_custom on a location ref
+        if (prev.uploaded_custom) {
+          merged.uploaded_custom = true;
+        }
+        return merged;
+      });
+    }
+    if (Array.isArray(body.uploaded_outfits)) {
+      const prevOutfits: string[] = Array.isArray(bible.uploaded_outfits) ? bible.uploaded_outfits : [];
+      bible.uploaded_outfits = Array.from(new Set([...prevOutfits, ...body.uploaded_outfits.map(String)]));
     }
     if (body.character && body.character.id) {
       const chars: any[] = Array.isArray(bible.characters) ? bible.characters : [];
@@ -190,5 +233,115 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, bible });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || 'Failed to update bible' }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const body = await req.json().catch(() => ({}));
+    const slug = String(body.project || '');
+    const kind = String(body.kind || 'character').toLowerCase();
+    const slot = String(body.slot || (kind === 'location' ? 'location' : kind === 'outfit' ? 'outfit' : 'full_body')).toLowerCase();
+    const rawEntityId = String(body.entityId || '').trim();
+    const entityId = rawEntityId.replace(/[^a-zA-Z0-9_-]/g, '');
+    const entitySlug = entityId.toLowerCase();
+
+    const pdir = resolveProjectDir(slug);
+    if (!pdir || !fs.existsSync(pdir) || !entityId) {
+      return NextResponse.json({ error: 'Invalid project or entityId' }, { status: 400 });
+    }
+
+    const candidates: string[] = [];
+    if (kind === 'location' || slot === 'location') {
+      candidates.push(path.join(pdir, 'bible', 'locations', `${entityId}.png`));
+    } else if (kind === 'outfit' || slot === 'outfit') {
+      candidates.push(path.join(pdir, 'bible', 'outfits', `${entityId}.png`));
+      if (entitySlug !== entityId) {
+        candidates.push(path.join(pdir, 'bible', 'outfits', `${entitySlug}.png`));
+      }
+    } else if (slot === 'head_bust') {
+      candidates.push(path.join(pdir, 'bible', 'refs', `${entityId}__head_bust.png`));
+      candidates.push(path.join(pdir, 'bible', 'refs', `${entityId}__single_head.png`));
+    } else if (slot === 'head_side') {
+      candidates.push(path.join(pdir, 'bible', 'refs', `${entityId}__head_side.png`));
+    } else if (slot === 'head_back') {
+      candidates.push(path.join(pdir, 'bible', 'refs', `${entityId}__head_back.png`));
+    } else if (slot === 'full_body') {
+      candidates.push(path.join(pdir, 'bible', 'refs', `${entityId}.png`));
+      for (const suffix of ['__head.png', '__body.png', '__single_body.png', '__single_back.png']) {
+        candidates.push(path.join(pdir, 'bible', 'refs', `${entityId}${suffix}`));
+      }
+    } else {
+      return NextResponse.json({ error: `Unsupported slot: ${slot}` }, { status: 400 });
+    }
+
+    const deletedFiles: string[] = [];
+    for (const filePath of candidates) {
+      const resolved = path.resolve(filePath);
+      if (!resolved.startsWith(pdir + path.sep)) continue;
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+        fs.unlinkSync(resolved);
+        deletedFiles.push(path.relative(pdir, resolved).replace(/\\/g, '/'));
+      }
+    }
+
+    const now = new Date().toISOString();
+    const biblePath = path.join(pdir, 'bible', 'novel_bible.json');
+    const bible = safeReadJson(biblePath);
+
+    if (kind === 'outfit' || slot === 'outfit') {
+      const sbPath = path.join(pdir, 'storyboard', 'storyboard.json');
+      const sb = safeReadJson(sbPath);
+      if (sb && Array.isArray(sb.scene_outfits)) {
+        let sbChanged = false;
+        for (const oItem of sb.scene_outfits) {
+          const norm = String(oItem?.outfit_id || '').replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+          if (norm === entitySlug) {
+            oItem.uploaded_custom = false;
+            delete oItem.ref_image_rel;
+            sbChanged = true;
+          }
+        }
+        if (sbChanged) {
+          sb.updated_at = now;
+          writeJsonAtomic(sbPath, sb);
+        }
+      }
+      if (bible) {
+        if (Array.isArray(bible.uploaded_outfits)) {
+          bible.uploaded_outfits = bible.uploaded_outfits.filter((x: any) => {
+            const norm = String(x || '').replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
+            return norm !== entitySlug;
+          });
+        }
+        bible.updated_at = now;
+        writeJsonAtomic(biblePath, bible);
+      }
+    } else if (bible) {
+      if (kind === 'location' || slot === 'location') {
+        if (Array.isArray(bible.locations)) {
+          const loc = bible.locations.find((l: any) => l.id === entityId);
+          if (loc) {
+            loc.uploaded_custom = false;
+          }
+        }
+      } else if (Array.isArray(bible.characters)) {
+        const ch = bible.characters.find((c: any) => c.id === entityId);
+        if (ch) {
+          if (Array.isArray(ch.uploaded_slots)) {
+            ch.uploaded_slots = ch.uploaded_slots.filter((s: any) => String(s).toLowerCase() !== slot);
+          }
+          if (slot === 'head_bust') delete ch.head_ref_image_rel;
+          if (slot === 'head_side') delete ch.head_side_ref_rel;
+          if (slot === 'head_back') delete ch.head_back_ref_rel;
+        }
+      }
+      bible.updated_at = now;
+      writeJsonAtomic(biblePath, bible);
+    }
+
+    return NextResponse.json({ ok: true, deletedFiles, slot, bible });
+  } catch (err: any) {
+    return NextResponse.json({ error: err?.message || 'Failed to delete ref image' }, { status: 500 });
   }
 }

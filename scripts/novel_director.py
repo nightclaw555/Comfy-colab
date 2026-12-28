@@ -1546,14 +1546,43 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
 
     bible_path = project_dir / "bible" / "novel_bible.json"
     old_bible = read_json(bible_path, {}) or {}
-    old_chars_by_name = {str(c.get("name", "")).strip().lower(): c for c in (old_bible.get("characters") or [])}
-    old_locs_by_name = {str(l.get("name", "")).strip().lower(): l for l in (old_bible.get("locations") or [])}
+    old_chars_list = [c for c in (old_bible.get("characters") or []) if isinstance(c, dict)]
+    old_chars_by_name = {str(c.get("name", "")).strip().lower(): c for c in old_chars_list if c.get("name")}
+    old_chars_by_alias: Dict[str, Dict[str, Any]] = {}
+    for _oc in old_chars_list:
+        _oname = str(_oc.get("name") or "").strip().lower()
+        _obase = re.sub(r"\s*\([^)]*\)\s*", " ", _oname).strip()
+        if _obase and _obase not in old_chars_by_alias:
+            old_chars_by_alias[_obase] = _oc
+        for _al in (_oc.get("aliases") or []):
+            _al_k = str(_al or "").strip().lower()
+            if _al_k and _al_k not in old_chars_by_alias:
+                old_chars_by_alias[_al_k] = _oc
+    old_locs_by_name = {str(l.get("name", "")).strip().lower(): l for l in (old_bible.get("locations") or []) if isinstance(l, dict) and l.get("name")}
+
+    def _find_prev_char(raw_name: str, raw_aliases: List[Any]) -> Optional[Dict[str, Any]]:
+        nk = raw_name.strip().lower()
+        if nk in old_chars_by_name:
+            return old_chars_by_name[nk]
+        nb = re.sub(r"\s*\([^)]*\)\s*", " ", nk).strip()
+        if nb and nb in old_chars_by_name:
+            return old_chars_by_name[nb]
+        if nb and nb in old_chars_by_alias:
+            return old_chars_by_alias[nb]
+        for _a in raw_aliases or []:
+            _ak = str(_a or "").strip().lower()
+            if _ak and _ak in old_chars_by_name:
+                return old_chars_by_name[_ak]
+        return None
 
     used_char_ids: set[str] = set()
     characters_out: List[Dict[str, Any]] = []
     for c in raw_bible.get("characters") or []:
         cname = str(c.get("name") or "Character").strip()
-        prev = old_chars_by_name.get(cname.lower())
+        caliases = c.get("aliases") if isinstance(c.get("aliases"), list) else []
+        prev = _find_prev_char(cname, caliases)
+        if prev and prev.get("id") in used_char_ids:
+            prev = None
         cid = prev["id"] if prev and prev.get("id") and prev["id"] not in used_char_ids else unique_ascii_id(cname, "char", used_char_ids)
         used_char_ids.add(cid)
 
@@ -1562,21 +1591,45 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
         default_outfit_en = str(c.get("default_outfit_en") or "").strip() or "casual modern everyday attire"
         default_outfit_en = re.sub(r"\b(?:rubber\s+)?thong\s+sandals\b", "flip-flop sandals", default_outfit_en, flags=re.IGNORECASE)
 
-        characters_out.append(
-            {
-                "id": cid,
-                "name": cname,
-                "role": str(c.get("role") or "supporting"),
-                "aliases": c.get("aliases") if isinstance(c.get("aliases"), list) else [],
-                "description_th": str(c.get("description_th") or ""),
-                "visual_anchor_en": str(c.get("visual_anchor_en") or ""),
-                "portrait_prompt_en": str(c.get("portrait_prompt_en") or c.get("visual_anchor_en") or ""),
-                "default_outfit_en": default_outfit_en,
-                "voice_profile_hint": str(c.get("voice_profile_hint") or ""),
-                "ref_image_rel": ref_rel,
-                "skip_ref": bool(prev.get("skip_ref")) if prev else False,
-            }
-        )
+        char_entry: Dict[str, Any] = {
+            "id": cid,
+            "name": cname,
+            "role": str(c.get("role") or "supporting"),
+            "aliases": caliases,
+            "description_th": str(c.get("description_th") or ""),
+            "visual_anchor_en": str(c.get("visual_anchor_en") or ""),
+            "portrait_prompt_en": str(c.get("portrait_prompt_en") or c.get("visual_anchor_en") or ""),
+            "default_outfit_en": default_outfit_en,
+            "voice_profile_hint": str(c.get("voice_profile_hint") or ""),
+            "ref_image_rel": ref_rel,
+            "skip_ref": bool(prev.get("skip_ref")) if prev else False,
+        }
+        # Preserve user-uploaded lock flags & existing multi-angle head ref pointers across re-analysis
+        if prev:
+            prev_slots = [str(s).strip().lower() for s in (prev.get("uploaded_slots") or []) if str(s).strip()]
+            if prev_slots:
+                char_entry["uploaded_slots"] = list(dict.fromkeys(prev_slots))
+            for rel_key, fname in (
+                ("head_ref_image_rel", f"{cid}__head_bust.png"),
+                ("head_side_ref_rel", f"{cid}__head_side.png"),
+                ("head_back_ref_rel", f"{cid}__head_back.png"),
+            ):
+                rel_candidate = f"bible/refs/{fname}"
+                if (project_dir / rel_candidate).is_file():
+                    char_entry[rel_key] = rel_candidate
+                elif prev.get(rel_key):
+                    char_entry[rel_key] = prev[rel_key]
+        else:
+            for rel_key, fname in (
+                ("head_ref_image_rel", f"{cid}__head_bust.png"),
+                ("head_side_ref_rel", f"{cid}__head_side.png"),
+                ("head_back_ref_rel", f"{cid}__head_back.png"),
+            ):
+                rel_candidate = f"bible/refs/{fname}"
+                if (project_dir / rel_candidate).is_file():
+                    char_entry[rel_key] = rel_candidate
+
+        characters_out.append(char_entry)
 
     used_loc_ids: set[str] = set()
     locations_out: List[Dict[str, Any]] = []
@@ -1588,16 +1641,17 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
         existing_loc_ref = f"bible/locations/{lid}.png"
         loc_ref_rel = existing_loc_ref if (project_dir / existing_loc_ref).is_file() else (prev.get("ref_image_rel") if prev else existing_loc_ref)
 
-        locations_out.append(
-            {
-                "id": lid,
-                "name": lname,
-                "description_th": str(l.get("description_th") or ""),
-                "visual_prompt_en": str(l.get("visual_prompt_en") or ""),
-                "lighting_lock_en": str(l.get("lighting_lock_en") or "natural balanced cinematic lighting"),
-                "ref_image_rel": loc_ref_rel,
-            }
-        )
+        loc_entry: Dict[str, Any] = {
+            "id": lid,
+            "name": lname,
+            "description_th": str(l.get("description_th") or ""),
+            "visual_prompt_en": str(l.get("visual_prompt_en") or ""),
+            "lighting_lock_en": str(l.get("lighting_lock_en") or "natural balanced cinematic lighting"),
+            "ref_image_rel": loc_ref_rel,
+        }
+        if prev and prev.get("uploaded_custom"):
+            loc_entry["uploaded_custom"] = True
+        locations_out.append(loc_entry)
 
     raw_default_eth = str(raw_bible.get("default_ethnicity_en") or "").strip()
     inferred_title = str(raw_bible.get("title") or proj.get("title") or project_dir.name)
@@ -1634,6 +1688,8 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
         "characters": characters_out,
         "locations": locations_out,
     }
+    if old_bible.get("uploaded_outfits"):
+        bible["uploaded_outfits"] = list(dict.fromkeys(str(x) for x in old_bible["uploaded_outfits"] if str(x).strip()))
     write_json(bible_path, bible)
 
     proj["title"] = bible["title"]
@@ -1695,6 +1751,22 @@ DISHEVELED_CLOTHING_BEAT_RE = re.compile(
     r"หลุดลุ่ย|หลุดบางส่วน|ยับยู่ยี่|ไม่เรียบร้อย|สาย(?:เสื้อ|เดรส|ชุดชั้นใน|บรา)หลุด|"
     r"(?:เสื้อ|ชุด|เดรส|ผ้า)(?:หลุด|หล่น|เอียง)(?:ลง|จากไหล่|บางส่วน)?|ปลดกระดุม|ร่น(?:ขึ้น|ลง)|"
     r"\b(?:disheveled|rumpled|messy\s+(?:clothes|dress|shirt|outfit)|askew|slipped\s+off|partially\s+undone|hanging\s+loosely)\b",
+    re.IGNORECASE,
+)
+GARMENT_DISPLACEMENT_BEAT_RE = re.compile(
+    r"ร่น(?:เสื้อ|ชุด|กระโปรง|กางเกง|ผ้า)?(?:ขึ้น|ลง)|ถลก(?:กระโปรง|เสื้อ|ชุด|เดรส|ผ้าถุง)?|"
+    r"(?:เปิด|เลิก)(?:กระโปรง|ชายกระโปรง|เดรส|เสื้อ|ชุด)|"
+    r"ดึง(?:เสื้อ|ชุด|เดรส|กระโปรง|กางเกง|กกน\.?|กางเกงใน|บรา|ชุดชั้นใน)?(?:ขึ้น|ลง|ออก)|"
+    r"แหวก(?:อก|กระโปรง|ชุด|เสื้อ|กกน\.?|กางเกงใน)|"
+    r"ชุดชั้นใน|ชั้นใน|ยกทรง|บรา|กางเกงใน|กกน\.?|บ็อกเซอร์|โนบรา|"
+    r"\b(?:pulled\s+(?:up|down|aside)|hiked\s+up|lifted\s+(?:up|high)?|pushed\s+(?:up|down|aside)|"
+    r"lowered|unbuttoned|unzipped|underwear|underpants|panties|briefs|boxers|bra|braless|commando|lingerie|undershirt)\b",
+    re.IGNORECASE,
+)
+NO_UNDERWEAR_BEAT_RE = re.compile(
+    r"ไม่(?:ได้)?ใส่(?:ชุดชั้นใน|ชั้นใน|ยกทรง|บรา|กางเกงใน|กกน\.?)|โนบรา|เปลือยข้างใน|ไม่มี(?:ชุด)?ชั้นใน|"
+    r"\b(?:no\s+(?:underwear|bra|panties|briefs|underpants)|without\s+(?:a\s+)?(?:bra|panties|underwear|underpants)|"
+    r"braless|commando|unclothed\s+underneath|nothing\s+underneath)\b",
     re.IGNORECASE,
 )
 SKIN_MARKS_BEAT_RE = re.compile(
@@ -2454,6 +2526,23 @@ def audit_shot_physics(
             (
                 "anatomical_garment_misplacement",
                 "Place lower garments strictly at waist, hips, thighs, knees, ankles, or floor — never on elbows/wrists/arms.",
+            )
+        )
+
+    # 9B. Vague Garment Displacement (pulled up / hiked up / pulled down without anchor, folds, or height)
+    if re.search(
+        r"\b(?:t-?shirt|shirt|blouse|top|dress|skirt|pants|trousers|shorts|jeans|sweatpants)\s+(?:is\s+|are\s+)?(?:pulled|hiked|pushed|lifted)\s+(?:up|down)\b",
+        kp,
+        re.IGNORECASE,
+    ) and not re.search(
+        r"\b(?:bunched|gathered|folds?|hem|waist|hips?|thighs?|knees?|ankles?|floor|mid-?torso|ribcage|chest|collarbone|shoulders?|pooled|under\s+(?:her|his|the)\s+(?:bust|breasts?|chest))\b",
+        kp,
+        re.IGNORECASE,
+    ):
+        issues.append(
+            (
+                "garment_displacement_vague",
+                "State concrete garment physics: anchor point (shoulders/waist), bunched/gathered fabric folds, ONE exact height (mid-torso/under-chest/waist/hips/mid-thigh/knees/ankles/floor), exact color/fabric matching outfit, and inner layer (plain underwear/bra/panties unless text specifies no underwear).",
             )
         )
 
@@ -3524,29 +3613,282 @@ def _compute_rolling_wardrobe_state(
     return rolling
 
 
+_OUTFIT_PARTIAL_ID_RE = re.compile(
+    r"(?:_partial|_disheveled|_messy|_rumpled|_unbuttoned|_pulled_up|_pulled_down|_hiked_up|_torn|_ripped|_undressing|_slipped|_opened|_removed)$",
+    re.IGNORECASE,
+)
+_OUTFIT_PARTIAL_LABEL_RE = re.compile(
+    r"\(\s*(?:ร่นขึ้น|ร่นลง|หลุดลุ่ย|หลุดบางส่วน|กำลังถอด|ถอดออก|ปลดกระดุม|ขาด|ฉีกขาด|เปิดออก|ถลกขึ้น|ดึงลง|เปิดไหล่|partial|disheveled|messy|torn|ripped|unbuttoned|pulled\s+up|pulled\s+down|undressing)\s*\)",
+    re.IGNORECASE,
+)
+_OUTFIT_PARTIAL_DESC_RE = re.compile(
+    r"\b(?:fabric\s+pulled\s+up|pulled\s+up\s+high|being\s+pulled\s+(?:down|up|aside)|"
+    r"hiked\s+up|disheveled\s+and\s+(?:pulled\s+up|unbuttoned|messy|sweaty)|"
+    r"partially\s+(?:unbuttoned|undressed|removed|opened|slipped)|"
+    r"being\s+removed|slipped\s+off\s+(?:the\s+|one\s+)?shoulder)\b",
+    re.IGNORECASE,
+)
+_OUTFIT_STOPWORDS = frozenset({
+    "a", "an", "the", "and", "or", "with", "of", "in", "on", "at", "to", "by", "for", "from", "over",
+    "wearing", "wears", "dressed", "clothed", "outfit", "attire", "wear", "clothing", "clothes", "garment",
+    "simple", "very", "slightly", "somewhat", "looking", "soft", "light", "clean", "neat", "but", "is", "are",
+    "being", "fabric", "material", "texture", "clinging", "body", "lightweight", "revealing", "hint", "style",
+    "aesthetic", "movement", "high", "low", "waist", "natural", "proportional", "proportion", "curves", "figure",
+    "silhouette", "smooth", "fair", "skin", "tone", "tasteful", "quality", "expensive", "delicate", "gracefully",
+    "fitted", "tight", "form", "fitting", "showing", "subtle", "highlights", "highlighting", "perfect", "lounging",
+    "disheveled", "sweaty", "messy", "rumpled", "partially", "pulled", "up", "down", "hiked", "aside", "torn",
+    "ripped", "unbuttoned", "chest", "collar", "deep", "neckline", "cleavage", "flowing", "structured", "signs",
+    "age", "metallic", "accents", "worn", "out", "old", "new", "stretched", "large", "belly", "loose", "oversized",
+    "flip", "flop", "sandals", "shoes", "sneakers", "heels", "boots", "slippers", "earrings", "jewelry", "necklace",
+    "bracelet", "watch", "ring", "silver", "gold", "scratches", "left", "right", "finger", "plastic", "colorful",
+    "belt", "bag", "thai", "intricate", "patterns", "embroidery", "pure", "rich", "classic", "comfortable",
+    "short", "long", "plain", "everyday", "basic", "print", "printed", "and", "button",
+})
+_OUTFIT_GARMENT_TYPES = frozenset({
+    "tshirt", "shirt", "blouse", "top", "camisole", "tank", "sweater", "hoodie", "jacket", "coat", "blazer",
+    "dress", "gown", "robe", "loungewear", "pajamas", "sleepwear", "nightgown", "lingerie", "underwear", "bra",
+    "panties", "bikini", "swimsuit", "uniform", "suit", "tuxedo", "apron", "kimono", "yukata", "sarong",
+    "skirt", "shorts", "jeans", "trousers", "pants", "leggings", "slacks", "jumpsuit", "romper", "cardigan",
+})
+_OUTFIT_COLOR_GROUPS = {
+    "white": "white", "ivory": "white", "cream": "white", "offwhite": "white",
+    "black": "black", "charcoal": "black", "ebony": "black",
+    "red": "red", "crimson": "red", "scarlet": "red", "fiery": "red", "maroon": "red", "burgundy": "red",
+    "blue": "blue", "navy": "blue", "cobalt": "blue", "denim": "blue", "indigo": "blue",
+    "green": "green", "olive": "green", "emerald": "green", "sage": "green", "khaki": "khaki",
+    "pink": "pink", "rose": "pink", "magenta": "pink",
+    "yellow": "yellow", "gold": "yellow", "mustard": "yellow",
+    "purple": "purple", "violet": "purple", "lavender": "purple", "plum": "purple",
+    "brown": "brown", "tan": "brown", "beige": "beige", "grey": "grey", "gray": "grey",
+    "orange": "orange", "coral": "orange",
+}
+
+
+def _is_partial_outfit_variant(outfit_id: str, label_th: str, outfit_prompt_en: str) -> bool:
+    """Detect whether an outfit entry represents a disheveled/partial wear-state rather than a distinct garment."""
+    oid = str(outfit_id or "").strip()
+    lbl = str(label_th or "").strip()
+    desc = str(outfit_prompt_en or "").strip()
+    if _OUTFIT_PARTIAL_LABEL_RE.search(lbl) or _OUTFIT_PARTIAL_DESC_RE.search(desc):
+        return True
+    if _OUTFIT_PARTIAL_ID_RE.search(oid):
+        return True
+    return False
+
+
+def _normalize_outfit_tokens(outfit_text: str) -> Tuple[set[str], set[str], set[str]]:
+    """Extract (core_tokens, garment_type_tokens, color_group_tokens) for outfit dedup matching."""
+    txt = _strip_outfit_anatomy_hype(str(outfit_text or "")).lower()
+    if not txt:
+        return set(), set(), set()
+    # Normalize compound clothing tokens before stripping punctuation
+    txt = re.sub(r"\bt[\s-]+shirts?\b", "tshirt", txt)
+    txt = re.sub(r"\bflip[\s-]+flops?\b", "flipflop", txt)
+    txt = re.sub(r"\bnight[\s-]+gowns?\b", "nightgown", txt)
+    txt = re.sub(r"\boff[\s-]+white\b", "offwhite", txt)
+    txt = re.sub(r"\bworn[\s-]+out\b", "wornout", txt)
+    txt = re.sub(r"\blow[\s-]+waist\b", "lowwaist", txt)
+    txt = re.sub(r"\bbutton[\s-]+up\b", "buttonup", txt)
+    txt = re.sub(r"\bplaid\b|\bcheckered\b|\bflannel\b", "plaid", txt)
+    raw_words = re.findall(r"[a-z0-9]+", txt)
+    core: set[str] = set()
+    garments: set[str] = set()
+    colors: set[str] = set()
+    for w in raw_words:
+        if len(w) <= 1 or w.isdigit():
+            continue
+        if w in _OUTFIT_COLOR_GROUPS:
+            colors.add(_OUTFIT_COLOR_GROUPS[w])
+        if w in _OUTFIT_GARMENT_TYPES:
+            garments.add(w)
+            core.add(w)
+            continue
+        if w in _OUTFIT_STOPWORDS:
+            continue
+        core.add(w)
+    # Remove redundant "shirt" if "tshirt" is present
+    if "tshirt" in core:
+        core.discard("shirt")
+        garments.discard("shirt")
+    # Treat denim jeans vs jeans cleanly
+    if "jeans" in garments:
+        colors.discard("blue")  # blue denim implied unless explicitly contrasting
+    return core, garments, colors
+
+
+def _outfits_are_same_garment(desc_a: str, desc_b: str) -> bool:
+    """Return True when two English outfit descriptions refer to the same base garment."""
+    raw_a = re.sub(r"[^a-z0-9]+", " ", str(desc_a or "").lower()).strip()
+    raw_b = re.sub(r"[^a-z0-9]+", " ", str(desc_b or "").lower()).strip()
+    if not raw_a or not raw_b:
+        return False
+    if raw_a == raw_b:
+        return True
+    ta, ga, ca = _normalize_outfit_tokens(desc_a)
+    tb, gb, cb = _normalize_outfit_tokens(desc_b)
+    if not ta or not tb:
+        return False
+    # Reject explicit color clashes (e.g. white dress vs crimson dress, black shirt vs white ritual shirt)
+    if ca and cb and ca.isdisjoint(cb):
+        return False
+    # Reject explicit garment-type clashes (e.g. dress vs t-shirt/shorts, student uniform vs band t-shirt)
+    if ga and gb:
+        g_inter = ga & gb
+        g_union = ga | gb
+        if not g_inter:
+            return False
+        # e.g. {tshirt, skirt} vs {blouse, skirt} -> blouse vs tshirt conflict
+        if ("dress" in g_union or "robe" in g_union or "lingerie" in g_union or "loungewear" in g_union or "uniform" in g_union):
+            if g_inter != g_union and len(g_inter) / len(g_union) < 0.6:
+                return False
+        if (("tshirt" in ga and "blouse" in gb) or ("blouse" in ga and "tshirt" in gb)):
+            return False
+    inter = len(ta & tb)
+    if inter == 0:
+        return False
+    jaccard = inter / len(ta | tb)
+    min_contain = inter / min(len(ta), len(tb))
+    if jaccard >= 0.68:
+        return True
+    if min_contain >= 0.90 and inter >= 3:
+        return True
+    if min_contain == 1.0 and inter >= 2 and (not ga or ga == gb):
+        return True
+    return False
+
+
+def deduplicate_scene_outfits(
+    scene_outfits_map: Dict[str, Dict[str, Any]],
+    char_lookup: Dict[str, Dict[str, Any]],
+    shots: Optional[List[Dict[str, Any]]] = None,
+    uploaded_outfits: Optional[set[str]] = None,
+) -> Tuple[Dict[str, Dict[str, Any]], Dict[str, Tuple[str, bool]]]:
+    """Collapse scene outfits that duplicate a character's `default_outfit_en` (full-body ref)
+    or another outfit for the same character, plus partial/disheveled state variants.
+
+    User-uploaded custom outfits are always preserved untouched.
+    Returns (deduped_map, remap_table) where remap_table[old_oid] = (new_base_oid, force_partial).
+    """
+    uploaded_set = {str(x).strip().lower() for x in (uploaded_outfits or set()) if str(x).strip()}
+    remap_table: Dict[str, Tuple[str, bool]] = {}
+    deduped: Dict[str, Dict[str, Any]] = {}
+
+    # Order non-uploaded non-partial entries after uploaded ones so canonical IDs prefer uploaded/full outfits
+    def _sort_key(item: Tuple[str, Dict[str, Any]]) -> Tuple[int, int, str]:
+        oid_k, meta = item
+        is_up = bool(meta.get("uploaded_custom")) or oid_k.lower() in uploaded_set
+        is_part = _is_partial_outfit_variant(
+            oid_k,
+            str(meta.get("label_th") or ""),
+            str(meta.get("outfit_prompt_en") or ""),
+        )
+        return (0 if is_up else 1, 1 if is_part else 0, oid_k)
+
+    kept_by_char: Dict[str, List[Tuple[str, str]]] = {}
+
+    for oid_k, meta in sorted(scene_outfits_map.items(), key=_sort_key):
+        if not isinstance(meta, dict):
+            continue
+        cid = str(meta.get("char_id") or "").strip()
+        lbl = str(meta.get("label_th") or oid_k).strip()
+        desc = str(meta.get("outfit_prompt_en") or "").strip()
+        is_up = bool(meta.get("uploaded_custom")) or oid_k.lower() in uploaded_set
+        is_part = _is_partial_outfit_variant(oid_k, lbl, desc)
+
+        if is_up or not cid or not desc:
+            deduped[oid_k] = dict(meta)
+            if cid and desc:
+                kept_by_char.setdefault(cid, []).append((oid_k, desc))
+            continue
+
+        # 1) Matches character's default_outfit_en (main full-body slot `เต็มตัว+ชุด`) -> remap to 'default'
+        c_obj = char_lookup.get(cid) or {}
+        default_desc = str(c_obj.get("default_outfit_en") or "").strip()
+        if default_desc and _outfits_are_same_garment(desc, default_desc):
+            force_part = is_part and not bool(_OUTFIT_PARTIAL_DESC_RE.search(default_desc))
+            remap_table[oid_k] = ("default", force_part)
+            continue
+
+        # 2) Matches an already-kept scene outfit for the same character -> merge & remap
+        matched_oid = ""
+        matched_desc = ""
+        for prev_oid, prev_desc in kept_by_char.get(cid, []):
+            if _outfits_are_same_garment(desc, prev_desc):
+                matched_oid = prev_oid
+                matched_desc = prev_desc
+                break
+        if matched_oid:
+            force_part = is_part and not bool(_OUTFIT_PARTIAL_DESC_RE.search(matched_desc))
+            remap_table[oid_k] = (matched_oid, force_part)
+            dst_meta = deduped[matched_oid]
+            dst_used = list(dst_meta.get("used_in_shots") or [])
+            for sid in (meta.get("used_in_shots") or []):
+                if sid not in dst_used:
+                    dst_used.append(sid)
+            dst_meta["used_in_shots"] = dst_used
+            continue
+
+        deduped[oid_k] = dict(meta)
+        kept_by_char.setdefault(cid, []).append((oid_k, desc))
+
+    if shots and remap_table:
+        for s in shots:
+            if not isinstance(s, dict):
+                continue
+            w = s.get("wardrobe")
+            if not isinstance(w, dict):
+                continue
+            for wcid, wval in list(w.items()):
+                base_oid, wstate = parse_wardrobe_entry(str(wval or ""))
+                if not base_oid or wstate == "nude":
+                    continue
+                oid_norm = sanitize_slug(base_oid, fallback_prefix=f"{wcid}_outfit")
+                hit = remap_table.get(oid_norm) or remap_table.get(base_oid)
+                if hit:
+                    new_base, force_part = hit
+                    new_state = "partial" if (wstate == "partial" or force_part) else wstate
+                    w[wcid] = format_wardrobe_entry(new_base, new_state)
+                    if new_base in deduped:
+                        sid_val = s.get("shot_id")
+                        if sid_val is not None:
+                            u_list = deduped[new_base].setdefault("used_in_shots", [])
+                            if sid_val not in u_list:
+                                u_list.append(sid_val)
+
+    return deduped, remap_table
+
+
 def _format_known_scene_outfits_block(
     scene_outfits_map: Dict[str, Dict[str, Any]],
     char_lookup: Dict[str, Dict[str, Any]],
     max_items: int = 20,
 ) -> str:
     """Format previously declared scene outfits so the LLM reuses exact outfit_id values."""
-    if not scene_outfits_map:
-        return ""
     lines: List[str] = []
-    for oid_k, o_meta in list(scene_outfits_map.items())[-max_items:]:
-        if not isinstance(o_meta, dict):
-            continue
-        cid_o = str(o_meta.get("char_id") or "").strip()
-        desc_o = str(o_meta.get("outfit_prompt_en") or "").strip()
-        if not cid_o or not desc_o:
-            continue
-        lbl = str(o_meta.get("label_th") or oid_k).strip()
-        cname = str((char_lookup.get(cid_o) or {}).get("name") or cid_o)
-        lines.append(f"- [{cid_o}] ({cname}) `{oid_k}` ({lbl}): {desc_o[:200]}")
+    if scene_outfits_map:
+        for oid_k, o_meta in list(scene_outfits_map.items())[-max_items:]:
+            if not isinstance(o_meta, dict):
+                continue
+            cid_o = str(o_meta.get("char_id") or "").strip()
+            desc_o = str(o_meta.get("outfit_prompt_en") or "").strip()
+            if not cid_o or not desc_o:
+                continue
+            lbl = str(o_meta.get("label_th") or oid_k).strip()
+            cname = str((char_lookup.get(cid_o) or {}).get("name") or cid_o)
+            lines.append(f"- [{cid_o}] ({cname}) `{oid_k}` ({lbl}): {desc_o[:200]}")
+    header = (
+        "Wardrobe Deduplication Rule (STRICT):\n"
+        "- Each character's `default_outfit_en` already has its own full-body reference slot — use `\"default\"` "
+        "(or `\"default:partial\"` when disheveled/pulled up/unbuttoned/partially removed) in `wardrobe[char_id]` "
+        "and NEVER register `default_outfit_en` in `scene_outfits`!\n"
+        "- NEVER create a separate `scene_outfits` entry for a disheveled/pulled-up/torn/undressing state — "
+        "use `\"<base_outfit_id>:partial\"` or `\"nude\"` instead!\n"
+    )
     if not lines:
-        return ""
+        return header + "\n"
     return (
-        "Known Scene Outfits Catalog (REUSE these exact `outfit_id` values & garment descriptions — "
+        header
+        + "Known Non-Default Scene Outfits (REUSE these exact `outfit_id` values — "
         "NEVER invent duplicate outfit IDs for the same clothes!):\n"
         + "\n".join(lines)
         + "\n\n"
@@ -3732,6 +4074,10 @@ def expand_shot_prompt_pass2(
         "If `wear_state` is `partial`, distinguish carefully: for disheveled/partially-undone Thai terms (`หลุดลุ่ย`, `หลุดบางส่วน`, `หล่นจากไหล่`, `เอียง`, `ยับ`, `ปลดกระดุม`, `ร่นขึ้น/ลง`), describe **intact unripped fabric** worn askew, slipped off the shoulder, rumpled, unbuttoned, pulled aside, hiked up, or lowered — NEVER write `torn`, `ripped`, `shredded`, or `damaged` unless the excerpt explicitly says `ฉีก`, `ขาด`, `ขาดวิ่น`, or `ฉีกขาด`! NEVER restore a neatly dressed `default_outfit_en` or swap clothing colors between characters!\n"
         "4B. NON-BLOOD SKIN MARKS (`รอยแดง`, `จ้ำแดง`, `รอยนิ้วมือ`, `รอยมือจับ`, `รอยบีบ`, `รอยแดงคล้ำ`, `รอยดูด`, `คิสมาร์ค`, `kiss mark`, `hickey`): "
         "Unless the excerpt explicitly describes blood or an open wound (`เลือด`/`บาดแผล`), describe them as **faint, soft pinkish-red / rose-tinted / muted plum subsurface skin flush or subtle hickey/grip impressions beneath smooth, clean, dry, intact skin** (positive phrasing only in `keyframe_prompt_en` — NEVER write `dark red`, `crimson`, `blood-red`, `scarlet`, `red stains`, or `smears`, which image models render as wet blood!). Put `blood, bleeding, bloody smears, open wound, cuts, scratches, gore, red paint, lipstick smear` in `negative_prompt_en`.\n"
+        "4C. GARMENT DISPLACEMENT PHYSICS & UNDERWEAR LAYERING (REUSE `default:partial` / `outfit_id:partial`): "
+        "When clothes are pulled up, hiked up, pulled down, unbuttoned, or removed, ALWAYS state (a) exact outer garment color/fabric matching the locked outfit, (b) intact anchor point (shoulders/collar/waistband), (c) bunched/gathered/pooled fabric folds at ONE exact height (`mid-torso`, `just below the chest`, `above collarbone`, `waist/hips`, `mid-thigh`, `above knees`, `around ankles`, or `pooled on the floor` — NEVER leave skirts/shirts vague or floating; legs stay inside leg openings unless fully stepped out), and (d) what is placed aside if removed. "
+        "Normally humans wear **plain everyday underwear underneath outer clothes** — **women: 2 pieces (bra + panties); men: 1 piece only (briefs/boxers, NO bra/assumed undershirt)** — **UNLESS** the excerpt explicitly says no underwear (`ไม่ใส่ชุดชั้นใน`/`โนบรา`/`ไม่ใส่ยกทรง`/`ไม่ใส่กางเกงใน`/`braless`/`no panties`/`commando`): "
+        "hide underwear when fully clothed; lifting/unbuttoning a **woman's** top reveals her **bra** first (bare breasts ONLY if braless or bra also moved/removed), while lifting/unbuttoning a **man's** shirt reveals his **bare chest** directly (unless an undershirt is stated); hiking up a skirt or lowering pants/shorts reveals **panties** (women) or **briefs/boxers** (men) first (bare groin ONLY if no underwear or underwear also moved/removed). Keep underwear plain (not flashy lace unless described) and consistent across consecutive shots.\n"
         "5. STATIC GRIP GEOMETRY FOR HANDS & PROPS (ZERO FLOATING OBJECTS / ZERO DEFORMED HANDS): "
         "First fill `action_blocking` for every visible character with concrete static geometry: "
         "`spatial_slot`, `body_facing` (angle + target), `right_hand` (exact fingers/palm + grip point + height/surface), "
@@ -4002,12 +4348,34 @@ def _build_storyboard_sys_prompt(
         )
 
     clothing_mark_rules: List[str] = []
-    if DISHEVELED_CLOTHING_BEAT_RE.search(txt) or PARTIAL_UNDRESS_BEAT_RE.search(txt):
+    if DISHEVELED_CLOTHING_BEAT_RE.search(txt) or PARTIAL_UNDRESS_BEAT_RE.search(txt) or GARMENT_DISPLACEMENT_BEAT_RE.search(txt):
         active_packs.append("clothing_disheveled")
         clothing_mark_rules.append(
             "   - DISHEVELED / PARTIALLY-UNDONE CLOTHING vs TORN FABRIC (CRITICAL): "
             "Thai `หลุดลุ่ย`, `หลุดบางส่วน`, `หล่นจากไหล่`, `สายเสื้อหลุด`, `เอียง`, `ยับ`, `ปลดกระดุม`, `ร่นขึ้น/ลง` mean **INTACT, UNRIPPED fabric** worn askew, slipped off one shoulder, rumpled, unbuttoned, hanging loosely, pulled aside, hiked up, or lowered — NEVER translate them as `torn`, `ripped`, `shredded`, or `damaged`! "
             "Use `torn`/`ripped` ONLY when the Thai excerpt explicitly says `ฉีก`, `ขาด`, `ขาดวิ่น`, or `ฉีกขาด`! Never copy ALL-CAPS headers like `PARTIALLY UNDRESSED` into `keyframe_prompt_en`."
+        )
+        active_packs.append("garment_physics_underwear")
+        no_uw_note = (
+            " (NOTE: This excerpt explicitly indicates NO underwear/braless/commando for the mentioned character — obey strictly and render bare skin beneath the displaced outer garment!)"
+            if NO_UNDERWEAR_BEAT_RE.search(txt)
+            else ""
+        )
+        clothing_mark_rules.append(
+            "   - GARMENT DISPLACEMENT PHYSICS (reuse `default:partial`/`outfit_id:partial` — NEVER create a duplicate `scene_outfit`!): "
+            "(1) Top pulled/lifted up: collar/sleeves stay on shoulders/arms, intact hem bunched/gathered into folds at ONE explicit height (`mid-torso`, `just below the chest`, or `above collarbone`), always stating original garment color/fabric. "
+            "(2) Skirt/dress hiked/lifted up high: waistband stays anchored at waist/hips, intact fabric bunched into inverted folds around hips/waist (NEVER vanish or shred the skirt). "
+            "(3) Pants/shorts/skirt pulled down: state ONE exact waistband height (`mid-thigh`, `above knees`, `around ankles`, or `pooled on the floor around feet`), gravity-bunched folds, legs still inside leg openings unless stepped out. "
+            "(4) Removed/discarded clothing: update `wardrobe` (`nude` if all off, else `partial`) and place removed garments as concrete scene props (draped on chair / beside bed / on floor) preserving color & fabric."
+        )
+        clothing_mark_rules.append(
+            "   - UNDERWEAR LAYERING DEFAULT (CRITICAL — REAL-WORLD HUMAN CLOTHING):"
+            f"{no_uw_note} "
+            "Normally humans wear **plain everyday underwear underneath outer clothing** — **women: 2 pieces (bra + panties); men: 1 piece only (briefs/boxers, NO bra and do NOT invent an undershirt unless explicitly stated)** — **UNLESS** the novel explicitly states otherwise (`ไม่ใส่ชุดชั้นใน`/`โนบรา`/`ไม่ใส่ยกทรง`/`ไม่ใส่กางเกงใน`/`braless`/`no panties`/`commando`). "
+            "When fully clothed (`full`), keep underwear hidden underneath (unless wet/sheer fabric is explicitly stated). "
+            "When a **woman's** top is lifted/unbuttoned, reveal her **bra** first (do NOT jump straight to bare breasts unless braless or the bra is also moved/removed); when a **man's** shirt is lifted/unbuttoned, reveal his **bare chest** directly (unless an undershirt is explicitly mentioned). "
+            "When a skirt is hiked up or pants/shorts are pulled down, reveal **panties** (women) or **briefs/boxers** (men) first — do NOT jump straight to bare groin unless no underwear or the underwear is also pulled aside/down/removed. "
+            "Use plain, modest, everyday underwear (not flashy lace lingerie unless the text explicitly describes it) and keep its color/style (or `no underwear` state) consistent across consecutive shots!"
         )
     if SKIN_MARKS_BEAT_RE.search(txt) or SKIN_MARKS_EN_RE.search(txt):
         active_packs.append("skin_marks")
@@ -4042,8 +4410,8 @@ def _build_storyboard_sys_prompt(
         "3. SPATIAL BLOCKING, HANDS & WARDROBE:\n"
         "   - Write crisp English `keyframe_prompt_en` (ZERO Thai text): 105-165w (1-char), 155-220w (2-3 chars), 220-320w (4+ chars), or 70-130w (`face_ecu`/`body_detail`/`object_atmosphere`). Layer multi-char scenes `[Camera]->[FG]->[MG L/C/R]->[BG]->[Lighting]` (keep intimate partners flush, no gap).\n"
         "   - Populate `action_blocking` per visible char (`spatial_slot`, `body_facing`, `right_hand`, `left_hand`, `prop_contact`) with static grip geometry (never vague 'holding'/'grabbing') and mirror it in `keyframe_prompt_en`. Natural proportions only (no 'voluptuous'/'huge'/'massive'/'busty').\n"
-        "   - Separate each character in their OWN sentence so outfits never bleed. Use `default_outfit_en` only when unchanged; register new outfits in `scene_outfits`.\n"
-        "   - Sync `wardrobe[char_id]` AND `keyframe_prompt_en`: `\"outfit_id:full\"` (clothed; write 'flip-flop sandals'), `\"outfit_id:partial\"` (disheveled/slipped/unbuttoned/opened/lifted/lowered — use 'torn' ONLY when text says ฉีก/ขาด; keep pants down during penetration), or `\"nude\"` (all clothes off, zero conflicting clothing clauses; persist until dressed again). Lower garments only at waist/hips/thighs/knees/ankles/floor (never on elbows/arms).\n"
+        "   - Separate each character in their OWN sentence so outfits never bleed. When wearing `default_outfit_en`, set `wardrobe[char_id]` to `\"default\"` (or `\"default:partial\"`) and do NOT add it to `scene_outfits`. Only register genuinely DIFFERENT outfits in `scene_outfits` (NEVER duplicate `default_outfit_en` or create separate `_partial` entries).\n"
+        "   - Sync `wardrobe[char_id]` AND `keyframe_prompt_en`: `\"default\"` / `\"outfit_id:full\"` (clothed; write 'flip-flop sandals'), `\"default:partial\"` / `\"outfit_id:partial\"` (disheveled/slipped/unbuttoned/opened/lifted/lowered — use 'torn' ONLY when text says ฉีก/ขาด; keep pants down during penetration), or `\"nude\"` (all clothes off, zero conflicting clothing clauses; persist until dressed again). Lower garments only at waist/hips/thighs/knees/ankles/floor (never on elbows/arms).\n"
         f"{clothing_mark_text}" + ("\n" if clothing_mark_text else "") +
         f"{crowd_rule}"
         f"{gossip_rule}"
@@ -4062,7 +4430,7 @@ def _build_storyboard_sys_prompt(
         '    "title": "Short title",\n'
         '    "thai_story_beat": "สรุป 1-2 ประโยคภาษาไทย",\n'
         '    "character_ids": ["char_id_1"],\n'
-        '    "wardrobe": {"char_id_1": "char_id_1__outfit_01:full|partial|nude"},\n'
+        '    "wardrobe": {"char_id_1": "default|default:partial|char_id_1__outfit_01:full|partial|nude"},\n'
         '    "character_states": {"char_id_1": {"consciousness": "awake|asleep|unconscious", "eyes": "open|closed", "posture": "standing|sitting|lying"}},\n'
         '    "action_blocking": {"char_id_1": {"spatial_slot": "midground-left", "body_facing": "...", "right_hand": "...", "left_hand": "...", "prop_contact": "..."}},\n'
         '    "needs_pose_ref": false, "pose_hint_en": "",\n'
@@ -4167,6 +4535,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
         if lid_e and lid_e not in location_stage_memory and len(str(es.get("keyframe_prompt_en") or "")) > 60:
             location_stage_memory[lid_e] = _extract_location_stage_summary(es)
 
+    uploaded_outfits_sb = {str(x).strip().lower() for x in (bible.get("uploaded_outfits") or []) if str(x).strip()}
     scene_outfits_map: Dict[str, Dict[str, Any]] = {}
     for existing_o in (existing_sb.get("scene_outfits") or [] if isinstance(existing_sb, dict) else []):
         if isinstance(existing_o, dict) and existing_o.get("outfit_id"):
@@ -4177,8 +4546,17 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 "label_th": str(existing_o.get("label_th") or "").strip(),
                 "outfit_prompt_en": str(existing_o.get("outfit_prompt_en") or "").strip(),
                 "used_in_shots": list(existing_o.get("used_in_shots") or []),
+                "uploaded_custom": bool(existing_o.get("uploaded_custom")),
                 "ref_image_rel": str(existing_o.get("ref_image_rel") or f"bible/outfits/{oid_k}.png"),
             }
+    outfit_remap_table: Dict[str, Tuple[str, bool]] = {}
+    if scene_outfits_map:
+        scene_outfits_map, _init_remap = deduplicate_scene_outfits(
+            scene_outfits_map, char_lookup, shots=existing_shots, uploaded_outfits=uploaded_outfits_sb
+        )
+        outfit_remap_table.update(_init_remap)
+        if _init_remap:
+            print(f"  [OutfitDedup] Collapsed {len(_init_remap)} duplicate/default/partial scene outfit(s): {sorted(_init_remap.keys())}")
 
     canonical_hair_lines: List[str] = []
     for c in characters[:16]:
@@ -4512,7 +4890,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     f"after {max_shot_attempts} attempts. Last response sample: {sample}"
                 )
 
-            # Merge LLM-declared scene_outfits into persistent scene_outfits_map
+            # Merge LLM-declared scene_outfits into persistent scene_outfits_map (deduplicating against default & existing)
             raw_scene_outfits = res_json.get("scene_outfits") or []
             if isinstance(raw_scene_outfits, list):
                 for ro in raw_scene_outfits:
@@ -4521,21 +4899,49 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     raw_oid = str(ro.get("outfit_id") or "").strip()
                     raw_cid = str(ro.get("char_id") or "").strip()
                     raw_desc = str(ro.get("outfit_prompt_en") or "").strip()
+                    raw_lbl = str(ro.get("label_th") or raw_oid).strip()
                     if not raw_oid or not raw_cid or raw_cid not in valid_char_ids or not raw_desc:
                         continue
                     oid_norm = sanitize_slug(raw_oid, fallback_prefix=f"{raw_cid}_outfit")
-                    if oid_norm not in scene_outfits_map:
-                        scene_outfits_map[oid_norm] = {
-                            "outfit_id": oid_norm,
-                            "char_id": raw_cid,
-                            "label_th": str(ro.get("label_th") or raw_oid).strip(),
-                            "outfit_prompt_en": raw_desc,
-                            "used_in_shots": [],
-                            "ref_image_rel": f"bible/outfits/{oid_norm}.png",
-                        }
-                    else:
+                    if oid_norm in scene_outfits_map:
                         if not scene_outfits_map[oid_norm].get("outfit_prompt_en"):
                             scene_outfits_map[oid_norm]["outfit_prompt_en"] = raw_desc
+                        continue
+                    if oid_norm in outfit_remap_table:
+                        continue
+                    is_part = _is_partial_outfit_variant(oid_norm, raw_lbl, raw_desc)
+                    default_en = str((char_lookup.get(raw_cid) or {}).get("default_outfit_en") or "").strip()
+                    if default_en and _outfits_are_same_garment(raw_desc, default_en):
+                        force_part = is_part and not bool(_OUTFIT_PARTIAL_DESC_RE.search(default_en))
+                        outfit_remap_table[oid_norm] = ("default", force_part)
+                        continue
+                    matched_existing = ""
+                    matched_existing_desc = ""
+                    for ex_oid, ex_meta in scene_outfits_map.items():
+                        ex_d = str(ex_meta.get("outfit_prompt_en") or "")
+                        if str(ex_meta.get("char_id") or "").strip() == raw_cid and _outfits_are_same_garment(
+                            raw_desc, ex_d
+                        ):
+                            matched_existing = ex_oid
+                            matched_existing_desc = ex_d
+                            break
+                    if matched_existing:
+                        force_part = is_part and not bool(_OUTFIT_PARTIAL_DESC_RE.search(matched_existing_desc))
+                        outfit_remap_table[oid_norm] = (matched_existing, force_part)
+                        continue
+                    scene_outfits_map[oid_norm] = {
+                        "outfit_id": oid_norm,
+                        "char_id": raw_cid,
+                        "label_th": raw_lbl,
+                        "outfit_prompt_en": raw_desc,
+                        "used_in_shots": [],
+                        "uploaded_custom": False,
+                        "ref_image_rel": f"bible/outfits/{oid_norm}.png",
+                    }
+                scene_outfits_map, _new_remap = deduplicate_scene_outfits(
+                    scene_outfits_map, char_lookup, shots=existing_shots, uploaded_outfits=uploaded_outfits_sb
+                )
+                outfit_remap_table.update(_new_remap)
 
             # Run Deterministic 3D Physics, Line-of-Sight & Cinema Rhythm Linter
             def _collect_shot_issues_map(shots_list: List[Dict[str, Any]]) -> Dict[int, List[Tuple[str, str]]]:
@@ -4621,9 +5027,10 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     repair_extra_lines.append(
                         "- `tight_shot_too_many_chars`: widen to `Wide Shot`/`Medium Wide` OR trim `character_ids` to 1-2 focal chars. `grand_location_needs_wide`: use `Extreme Wide`/`Wide Establishing`."
                     )
-                if any("wardrobe" in c or "outfit" in c for c in defect_codes_all):
+                if any("wardrobe" in c or "outfit" in c or "garment" in c for c in defect_codes_all):
                     repair_extra_lines.append(
-                        "- `wardrobe_state_mismatch`: update `wardrobe[char_id]` to `'nude'`/`'outfit_id:partial'` (NEVER re-clothe undressed chars). Restore outfit ONLY if beat didn't change/tear/remove clothes."
+                        "- `wardrobe_state_mismatch`: update `wardrobe[char_id]` to `'nude'`/`'default:partial'`/`'outfit_id:partial'` (NEVER re-clothe undressed chars). Restore outfit ONLY if beat didn't change/tear/remove clothes. "
+                        "`garment_displacement_vague`: state anchor (shoulders/waist), bunched/gathered folds, ONE exact height (mid-torso/under-chest/hips/mid-thigh/knees/ankles/floor), original garment color/fabric, and plain inner underwear layer (women: 2 pieces bra+panties; men: 1 piece briefs/boxers only — bare chest under shirt unless undershirt stated; unless text explicitly says no underwear)."
                     )
                 if any("monotonous" in c for c in defect_codes_all):
                     repair_extra_lines.append(
@@ -4841,6 +5248,11 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                         if not base_oid and wstate != "nude":
                             continue
                         oid_norm = sanitize_slug(base_oid, fallback_prefix=f"{wcid}_outfit") if base_oid else ""
+                        if oid_norm and oid_norm in outfit_remap_table:
+                            remapped_base, force_part = outfit_remap_table[oid_norm]
+                            oid_norm = remapped_base
+                            if force_part and wstate == "full":
+                                wstate = "partial"
                         # Sync stale 'full' wardrobe tag with what keyframe_prompt_en / single-char beat actually shows
                         if wstate == "full":
                             kp_sync = str(shot_obj.get("keyframe_prompt_en") or "")
@@ -6004,11 +6416,14 @@ def build_character_head_bust_ref_prompt(
     visual_style: str = "realistic",
     manga_sub_style: str = "webtoon_color",
     default_ethnicity: str = "",
+    engine: str = "qwen21",
+    has_body_ref: bool = False,
 ) -> Tuple[str, str]:
     """Build a dedicated high-resolution Head & Bare-Shoulders Bust studio reference portrait.
 
     Shows head, face, neck, collarbone, and bare shoulders down to upper-mid chest (zero clothing/straps)
     so the image model gets maximum facial detail + natural upper-body/shoulder build cues with ZERO outfit bleed.
+    When has_body_ref=True, locks facial identity, age, skin tone, and hairstyle strictly to the existing full-body ref.
     """
     ref_style_dir = get_character_ref_style_directive(visual_style, manga_sub_style)
     g_noun, brief, _ = _extract_char_role_and_traits(char)
@@ -6023,8 +6438,16 @@ def build_character_head_bust_ref_prompt(
     base_prompt = _ensure_character_ethnicity_anchor(base_prompt, char, default_ethnicity)
 
     backdrop_color = "neutral light-grey"
+    tag = "<image1>" if engine == "qwen21" else "<Picture 1>"
+    body_lock = (
+        f"Keep the EXACT same person, facial identity, age, eyes, nose, lips, jawline, skin tone, ears, and exact hairstyle from {tag} "
+        f"(ignore the clothing from {tag} and crop strictly to a bare-shoulders close-up headshot above the collarbone). "
+        if (has_body_ref and engine in ("qwen21", "minimax_h3"))
+        else ""
+    )
     full_prompt = (
         f"{ref_style_dir}. Square 1:1 studio headshot portrait of ONE {g_noun} ({base_prompt}), "
+        f"{body_lock}"
         "framed tightly from top of head down to the collarbone and top of bare shoulders only (close-up headshot — chest and torso cropped out below the collarbone, "
         "bare shoulders with zero shirts, collars, straps, or clothing visible in frame). "
         "Head in clean slight three-quarter angle showing exact facial structure, eyes, nose, lips, ears, jawline, skin texture, and exact hairstyle, "
@@ -6502,13 +6925,34 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                 uploaded_slots = {str(s).strip().lower() for s in (char.get("uploaded_slots") or [])}
                 head_exists = head_bust_path.is_file() and head_bust_path.stat().st_size > 5000
                 head_is_uploaded = head_exists and ("head_bust" in uploaded_slots) and not overwrite_uploaded
+                master_exists = master_path.is_file() and master_path.stat().st_size > 5000
+                master_is_uploaded = master_exists and ("full_body" in uploaded_slots) and not overwrite_uploaded
                 if head_is_uploaded:
                     print(f"  [Skip:Uploaded] Preserving user-uploaded head_bust ref: {head_bust_path.name}")
                 elif (force and not (keep_head_ref and head_exists)) or not head_exists:
+                    # If an existing full_body photo is being preserved (user-uploaded or non-forced fill),
+                    # lock the generated head_bust to that exact person instead of inventing a stranger.
+                    lock_to_existing_body = master_exists and (master_is_uploaded or not force)
+                    body_ref_list_h: List[str] = []
+                    body_ref_paths_h: List[Path] = []
+                    if lock_to_existing_body:
+                        if use_local_tela_minimax or use_local_hub_native_ref:
+                            body_ref_paths_h = [master_path]
+                        elif prompt_engine in ("qwen21", "minimax_h3") and active_comfy_url:
+                            body_ref_list_h = [upload_image_to_comfy(active_comfy_url, master_path)]
+                    has_body_lock = bool(body_ref_list_h or body_ref_paths_h)
                     head_prompt, head_bg = build_character_head_bust_ref_prompt(
-                        char, visual_style, manga_sub, default_ethnicity=default_ethnicity
+                        char,
+                        visual_style,
+                        manga_sub,
+                        default_ethnicity=default_ethnicity,
+                        engine=prompt_engine,
+                        has_body_ref=has_body_lock,
                     )
-                    print(f"  [CharRef:HeadBust] Generating 1:1 bare-shoulders headshot ref {cid} ({char.get('name')}) [backdrop: {head_bg}]...")
+                    print(
+                        f"  [CharRef:HeadBust] Generating 1:1 bare-shoulders headshot ref {cid} ({char.get('name')}) "
+                        f"[backdrop: {head_bg}, body_lock={has_body_lock}]..."
+                    )
                     head_w, head_h = (
                         TELA_MINIMAX_HEAD_REF_SIZE
                         if use_local_tela_minimax
@@ -6522,6 +6966,8 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                         rh=head_h,
                         prefix_name=f"Novel_RefHead_{cid}",
                         label_txt=f"char {cid} headshot 1:1",
+                        ref_images_list=body_ref_list_h,
+                        ref_image_paths=body_ref_paths_h or None,
                     )
                 else:
                     print(f"  [Skip] Head/bust ref exists: {head_bust_path.name}")
@@ -6685,6 +7131,34 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                 )
         if combined_outfits:
             char_map_refs = {c["id"]: c for c in (bible.get("characters") or []) if c.get("id")}
+            # Skip generating redundant images for outfits matching default_outfit_en (full_body ref),
+            # duplicates of an earlier scene outfit, or partial/disheveled state variants (unless user-uploaded).
+            _ref_outfit_map: Dict[str, Dict[str, Any]] = {}
+            for _oe in combined_outfits:
+                if isinstance(_oe, dict) and _oe.get("outfit_id"):
+                    _ref_oid = sanitize_slug(str(_oe["outfit_id"]), fallback_prefix="outfit")
+                    _ref_outfit_map[_ref_oid] = _oe
+            _deduped_ref_map, _skipped_ref_remap = deduplicate_scene_outfits(
+                _ref_outfit_map,
+                char_map_refs,
+                shots=(sb_data or {}).get("shots") if isinstance(sb_data, dict) else None,
+                uploaded_outfits=uploaded_outfits_set,
+            )
+            if _skipped_ref_remap:
+                for _old_oid, (_new_oid, _fp) in _skipped_ref_remap.items():
+                    _state_note = ":partial" if _fp else ""
+                    print(f"  [Skip:DupOutfit] {_old_oid} -> {_new_oid}{_state_note} (uses main full-body/canonical ref)")
+                combined_outfits = list(_deduped_ref_map.values())
+                if sb_data is not None:
+                    sb_data["scene_outfits"] = [
+                        v for k, v in _deduped_ref_map.items()
+                        if any(
+                            sanitize_slug(str(orig.get("outfit_id") or ""), fallback_prefix="outfit") == k
+                            for orig in scene_outfits
+                            if isinstance(orig, dict)
+                        )
+                    ]
+                    write_json(sb_path, sb_data)
             outfits_dir = project_dir / "bible" / "outfits"
             outfits_dir.mkdir(parents=True, exist_ok=True)
             neg_outfit_ref = (
@@ -7512,7 +7986,7 @@ def resolve_character_ref_for_shot(
         and cid in shot["wardrobe"]
     ):
         base_oid, wear_state = parse_wardrobe_entry(str(shot["wardrobe"].get(cid) or ""))
-        if base_oid and wear_state == "full":
+        if base_oid and wear_state == "full" and base_oid.lower() not in ("default", f"{cid.lower()}__default"):
             oid_norm = sanitize_slug(base_oid, fallback_prefix=f"{cid}_outfit")
             outfit_ref_path = outfits_dir / f"{oid_norm}.png"
             if outfit_ref_path.is_file() and outfit_ref_path.stat().st_size > 5000:

@@ -1125,6 +1125,32 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       const res = await fetch('/api/novel/bible', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload ref failed');
+      // Optimistically sync upload lock flags into draftBible to avoid race overwrites
+      if (draftBible) {
+        if (kind === 'outfit' || slot === 'outfit') {
+          const nextUploadedOutfits = Array.from(
+            new Set([...(draftBible.uploaded_outfits || []), entityId])
+          );
+          setDraftBible({ ...draftBible, uploaded_outfits: nextUploadedOutfits });
+        } else if (kind === 'location') {
+          const nextLocs = draftBible.locations.map((l) =>
+            l.id === entityId ? { ...l, uploaded_custom: true, ref_image_rel: data.ref_image_rel || l.ref_image_rel } : l
+          );
+          setDraftBible({ ...draftBible, locations: nextLocs });
+        } else {
+          const nextChars = draftBible.characters.map((c) => {
+            if (c.id !== entityId) return c;
+            const nextSlots = Array.from(new Set([...(c.uploaded_slots || []).map((s) => s.toLowerCase()), slot]));
+            const patch: Partial<NovelCharacter> = { uploaded_slots: nextSlots };
+            if (slot === 'head_bust') patch.head_ref_image_rel = data.ref_image_rel;
+            if (slot === 'head_side') patch.head_side_ref_rel = data.ref_image_rel;
+            if (slot === 'head_back') patch.head_back_ref_rel = data.ref_image_rel;
+            if (slot === 'full_body') patch.ref_image_rel = data.ref_image_rel;
+            return { ...c, ...patch };
+          });
+          setDraftBible({ ...draftBible, characters: nextChars });
+        }
+      }
       await loadProjects();
       const slotLabelMap: Record<string, string> = {
         head_bust: 'หัว+ไหล่ (3/4)',
@@ -1135,6 +1161,43 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
       };
       const slotLabel = kind === 'location' ? 'สถานที่' : slotLabelMap[slot] || slot;
       onNotify(`อัปโหลดรูป [${slotLabel}] สำหรับ ${entityId} เรียบร้อยแล้ว`, 'success');
+    } catch (e: any) {
+      onNotify(e.message, 'warn');
+    }
+  };
+
+  const handleDeleteEntityRef = async (
+    kind: 'character' | 'location' | 'outfit',
+    entityId: string,
+    slot: 'full_body' | 'head_bust' | 'head_side' | 'head_back' | 'outfit' | 'location',
+    isLocked: boolean,
+    label: string
+  ) => {
+    if (!currentProject) return;
+    if (isLocked) {
+      const ok = window.confirm(
+        `รูปช่อง "${label}" เป็นรูปอ้างอิงที่คุณอัปโหลดและล็อกไว้\nต้องการลบรูปนี้ทิ้งจริงหรือไม่?`
+      );
+      if (!ok) return;
+    }
+    try {
+      const res = await fetch('/api/novel/bible', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: currentProject.slug,
+          kind,
+          slot,
+          entityId,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Delete ref failed');
+      if (data.bible) {
+        setDraftBible(data.bible);
+      }
+      await loadProjects(true);
+      onNotify(`ลบรูป [${label}] แล้ว — กดเจนซ่อมเฉพาะมุมที่ขาดได้เลย`, 'success');
     } catch (e: any) {
       onNotify(e.message, 'warn');
     }
@@ -2725,6 +2788,26 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                               ล็อก
                             </span>
                           )}
+                          {opts.src && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDeleteEntityRef(
+                                  'character',
+                                  char.id,
+                                  opts.slot,
+                                  isUploadedLocked,
+                                  `${char.name} — ${opts.label}`
+                                )
+                              }
+                              title={`ลบรูปช่อง ${opts.label} เพื่อเจนทับใหม่เฉพาะมุมนี้`}
+                              className={`absolute ${
+                                isUploadedLocked ? 'top-7 right-1' : 'top-1 left-1'
+                              } w-5 h-5 rounded bg-black/75 hover:bg-rose-600 text-rose-300 hover:text-white flex items-center justify-center cursor-pointer border border-rose-500/40 transition`}
+                            >
+                              <Trash2 className="w-2.5 h-2.5" />
+                            </button>
+                          )}
                           <label
                             title={`อัปโหลดรูปใส่ช่อง ${opts.label} (เมื่ออัปโหลดแล้วระบบจะไม่เจนทับ)`}
                             className="absolute top-1 right-1 w-5 h-5 rounded bg-black/75 hover:bg-indigo-600 text-gray-200 hover:text-white flex items-center justify-center cursor-pointer border border-white/15 transition"
@@ -2868,10 +2951,14 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                   }
                                   disabled={activeJob?.status === 'running'}
                                   className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-[11px] font-semibold flex items-center space-x-1"
-                                  title="ไม่ทับรูปเดิม — เจนเฉพาะมุมข้าง 90° และมุมหลัง (หรือช่องที่ยังขาด) โดยล็อกหน้าจาก หัว+ไหล่"
+                                  title="ไม่ทับรูปเดิม — เจนเฉพาะช่องที่ยังว่างหรือเพิ่งลบทิ้ง โดยล็อกหน้าจากรูปที่มีอยู่ (หัว+ไหล่ หรือ เต็มตัว+ชุด)"
                                 >
                                   <Sparkles className="w-3 h-3" />
-                                  <span>เจนหัวข้าง+หลัง</span>
+                                  <span>
+                                    {!headRefImgSrc && refImgSrc
+                                      ? 'เจนหัว+มุมจากเต็มตัวนี้'
+                                      : 'เจนหัวข้าง+หลัง'}
+                                  </span>
                                 </button>
 
                                 <button
@@ -2946,7 +3033,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           {charOutfits.length > 0 && (
                             <div className="pt-1 border-t border-studio-800/80 space-y-1.5">
                               <div className="flex items-center justify-between text-[10px] text-sky-300 font-semibold">
-                                <span>👗 ชุดฉากของ {char.name} ({charOutfits.length} ชุด)</span>
+                                <span title="ชุดหลักของตัวละครอยู่ในช่อง เต็มตัว+ชุด ด้านบน — ระบบจะแสดงเฉพาะชุดอื่นที่ต่างจากชุดหลัก และข้ามชุดซ้ำอัตโนมัติ">👗 ชุดฉากเพิ่มเติมของ {char.name} ({charOutfits.length} ชุด)</span>
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -2954,6 +3041,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                   }
                                   disabled={activeJob?.status === 'running'}
                                   className="px-2 py-0.5 rounded bg-sky-700/60 hover:bg-sky-600 text-white text-[10px]"
+                                  title="เจนเฉพาะชุดฉากที่ยังไม่มีรูป (ข้ามชุดที่ซ้ำกับ เต็มตัว+ชุด และข้ามชุดสถานะ ร่นขึ้น/หลุดลุ่ย อัตโนมัติ)"
                                 >
                                   เจนชุดที่ขาด
                                 </button>
@@ -3010,6 +3098,26 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                           >
                                             ล็อก
                                           </span>
+                                        )}
+                                        {oSrc && (
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleDeleteEntityRef(
+                                                'outfit',
+                                                o.outfit_id,
+                                                'outfit',
+                                                isOutfitLocked,
+                                                `${char.name} — ${o.label_th}`
+                                              )
+                                            }
+                                            title={`ลบรูปชุด ${o.label_th} เพื่อเจนทับใหม่`}
+                                            className={`absolute ${
+                                              isOutfitLocked ? 'top-7 right-1' : 'top-1 left-1'
+                                            } w-5 h-5 rounded bg-black/75 hover:bg-rose-600 text-rose-300 hover:text-white flex items-center justify-center cursor-pointer border border-rose-500/40 transition`}
+                                          >
+                                            <Trash2 className="w-2.5 h-2.5" />
+                                          </button>
                                         )}
                                         <label
                                           title={`อัปโหลดรูปชุด ${o.label_th}`}
@@ -3118,6 +3226,24 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                   >
                                     {locImgSrc ? 'เจนฉากใหม่' : 'เจนรูปฉาก'}
                                   </button>
+                                  {locImgSrc && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        handleDeleteEntityRef(
+                                          'location',
+                                          loc.id,
+                                          'location',
+                                          Boolean(loc.uploaded_custom),
+                                          `สถานที่ — ${loc.name}`
+                                        )
+                                      }
+                                      title={`ลบรูปสถานที่ ${loc.name} เพื่อเจนใหม่`}
+                                      className="p-1 rounded bg-studio-800 hover:bg-rose-600 text-rose-300 hover:text-white border border-rose-500/30 transition"
+                                    >
+                                      <Trash2 className="w-3 h-3" />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                               {locImgSrc && (
