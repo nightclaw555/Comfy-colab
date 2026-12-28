@@ -145,7 +145,7 @@ export async function POST(req: NextRequest) {
       locations: [],
     };
 
-    const metaFields = ['title', 'genre', 'logline_th', 'default_ethnicity_en', 'visual_style_prompt', 'global_color_palette'];
+    const metaFields = ['title', 'genre', 'logline_th', 'default_ethnicity_en', 'visual_style_prompt', 'global_color_palette', 'outfit_guidance_th'];
     for (const f of metaFields) {
       if (body[f] !== undefined) {
         bible[f] = body[f];
@@ -200,11 +200,42 @@ export async function POST(req: NextRequest) {
       const prevOutfits: string[] = Array.isArray(bible.uploaded_outfits) ? bible.uploaded_outfits : [];
       bible.uploaded_outfits = Array.from(new Set([...prevOutfits, ...body.uploaded_outfits.map(String)]));
     }
+    if (body.toggleSlotLock && body.toggleSlotLock.entityId && body.toggleSlotLock.slot) {
+      const targetId = String(body.toggleSlotLock.entityId).replace(/[^a-zA-Z0-9_-]/g, '');
+      const targetSlot = String(body.toggleSlotLock.slot).toLowerCase();
+      const locked = Boolean(body.toggleSlotLock.locked);
+      const validSlots = new Set(['head_bust', 'head_side', 'head_back', 'full_body']);
+      if (!validSlots.has(targetSlot)) {
+        return NextResponse.json({ error: `Unsupported slot: ${targetSlot}` }, { status: 400 });
+      }
+      const chars: any[] = Array.isArray(bible.characters) ? bible.characters : [];
+      const ch = chars.find((c) => c.id === targetId);
+      if (!ch) {
+        return NextResponse.json({ error: 'Character not found' }, { status: 404 });
+      }
+      const prevSlots: string[] = Array.isArray(ch.uploaded_slots)
+        ? ch.uploaded_slots.map((s: any) => String(s).toLowerCase())
+        : [];
+      ch.uploaded_slots = locked
+        ? Array.from(new Set([...prevSlots, targetSlot]))
+        : prevSlots.filter((s) => s !== targetSlot);
+      bible.characters = chars;
+      bible.updated_at = new Date().toISOString();
+      writeJsonAtomic(biblePath, bible);
+      return NextResponse.json({ ok: true, entityId: targetId, slot: targetSlot, locked, bible });
+    }
     if (body.character && body.character.id) {
       const chars: any[] = Array.isArray(bible.characters) ? bible.characters : [];
       const idx = chars.findIndex((c) => c.id === body.character.id);
       if (idx >= 0) {
-        chars[idx] = { ...chars[idx], ...body.character };
+        const prev = chars[idx];
+        const prevSlots: string[] = Array.isArray(prev.uploaded_slots) ? prev.uploaded_slots : [];
+        const incSlots: string[] = Array.isArray(body.character.uploaded_slots) ? body.character.uploaded_slots : [];
+        const mergedSlots = Array.from(new Set([...prevSlots, ...incSlots].map((s) => String(s).toLowerCase())));
+        chars[idx] = { ...prev, ...body.character };
+        if (mergedSlots.length > 0) {
+          chars[idx].uploaded_slots = mergedSlots;
+        }
       } else {
         chars.push(body.character);
       }

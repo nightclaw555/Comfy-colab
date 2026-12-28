@@ -340,6 +340,7 @@ export interface NovelCharacter {
   visual_anchor_en: string;
   portrait_prompt_en: string;
   default_outfit_en: string;
+  outfit_hint_th?: string;
   voice_profile_hint?: string;
   ref_image_rel: string;
   head_ref_image_rel?: string;
@@ -368,6 +369,7 @@ export interface NovelBible {
   manga_sub_style: MangaSubStyle;
   visual_style_prompt: string;
   global_color_palette: string;
+  outfit_guidance_th?: string;
   uploaded_outfits?: string[];
   updated_at?: string;
   characters: NovelCharacter[];

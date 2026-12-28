@@ -35,6 +35,7 @@ import {
   Languages,
   Check,
   Paintbrush,
+  Lock,
 } from 'lucide-react';
 import {
   ConnectionConfig,
@@ -1067,6 +1068,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
           logline_th: draftBible.logline_th,
           visual_style_prompt: draftBible.visual_style_prompt,
           global_color_palette: draftBible.global_color_palette,
+          outfit_guidance_th: draftBible.outfit_guidance_th || '',
           characters: draftBible.characters,
           locations: draftBible.locations,
         }),
@@ -1097,6 +1099,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             logline_th: draftBible.logline_th,
             visual_style_prompt: draftBible.visual_style_prompt,
             global_color_palette: draftBible.global_color_palette,
+            outfit_guidance_th: draftBible.outfit_guidance_th || '',
             characters: draftBible.characters,
             locations: draftBible.locations,
           }),
@@ -1160,7 +1163,50 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         outfit: 'ชุดฉาก',
       };
       const slotLabel = kind === 'location' ? 'สถานที่' : slotLabelMap[slot] || slot;
-      onNotify(`อัปโหลดรูป [${slotLabel}] สำหรับ ${entityId} เรียบร้อยแล้ว`, 'success');
+      onNotify(`อัปโหลดรูป [${slotLabel}] สำหรับ ${entityId} แล้ว (ล็อกไว้ไม่เจนทับอัตโนมัติ)`, 'success');
+    } catch (e: any) {
+      onNotify(e.message, 'warn');
+    }
+  };
+
+  const handleToggleSlotLock = async (
+    charId: string,
+    slot: 'full_body' | 'head_bust' | 'head_side' | 'head_back',
+    nextLocked: boolean,
+    label: string
+  ) => {
+    if (!currentProject) return;
+    try {
+      const res = await fetch('/api/novel/bible', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          project: currentProject.slug,
+          toggleSlotLock: { entityId: charId, slot, locked: nextLocked },
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Toggle slot lock failed');
+      if (data.bible) {
+        setDraftBible(data.bible);
+      } else if (draftBible) {
+        const nextChars = draftBible.characters.map((c) => {
+          if (c.id !== charId) return c;
+          const prevSlots = (c.uploaded_slots || []).map((s) => String(s).toLowerCase());
+          const uploaded_slots = nextLocked
+            ? Array.from(new Set([...prevSlots, slot]))
+            : prevSlots.filter((s) => s !== slot);
+          return { ...c, uploaded_slots };
+        });
+        setDraftBible({ ...draftBible, characters: nextChars });
+      }
+      await loadProjects(true);
+      onNotify(
+        nextLocked
+          ? `ล็อกรูป [${label}] แล้ว — ระบบจะไม่เจนทับช่องนี้`
+          : `ปลดล็อกรูป [${label}] แล้ว`,
+        'success'
+      );
     } catch (e: any) {
       onNotify(e.message, 'warn');
     }
@@ -2601,7 +2647,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           }
                           disabled={activeJob?.status === 'running'}
                           className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center space-x-1.5"
-                          title="เจนหน้า Master และรูปตัวแบบครบทุกชุดของทุกตัวละคร"
+                          title="เจนหน้า Master และรูปตัวแบบครบทุกชุดของทุกตัวละคร (จะข้ามช่องที่อัปโหลดหรือล็อกไว้เสมอ)"
                         >
                           <ImageIcon className="w-3.5 h-3.5" />
                           <span>เจนรูปตัวละคร + ทุกชุด</span>
@@ -2657,6 +2703,21 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           className="w-full bg-studio-900 border border-studio-700 rounded-lg px-2.5 py-1.5 text-white"
                         />
                       </div>
+                    </div>
+
+                    <div className="text-xs">
+                      <label className="block text-[10px] text-sky-300 font-semibold mb-1">
+                        👕 แนวทางชุดทั้งเรื่อง (ไทย/EN — ยึดสถานที่/กิจกรรม/อาชีพเป็นหลัก ไม่ให้ LLM เดาชุดจากนิสัย)
+                      </label>
+                      <input
+                        type="text"
+                        value={draftBible.outfit_guidance_th || ''}
+                        onChange={(e) =>
+                          setDraftBible({ ...draftBible, outfit_guidance_th: e.target.value })
+                        }
+                        placeholder="เช่น เรื่องนี้เดินป่า/แคมป์ปิ้งทั้งหมด ให้ทุกคนใส่ชุดเดินป่า เสื้อระบายอากาศ กางเกงคาร์โก้/ขาสั้นเดินป่า รองเท้าเดินป่า"
+                        className="w-full bg-studio-900 border border-sky-700/60 focus:border-sky-400 rounded-lg px-2.5 py-1.5 text-white placeholder:text-gray-500 outline-none"
+                      />
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
@@ -2781,12 +2842,39 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                             </span>
                           )}
                           {isUploadedLocked && (
-                            <span
-                              title="รูปอ้างอิงที่คุณอัปโหลด — ระบบจะล็อกไว้และไม่เจนทับ"
-                              className="absolute top-1 left-1 px-1 py-0.5 rounded bg-emerald-600/90 text-white text-[8px] font-bold leading-none pointer-events-none"
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleSlotLock(
+                                  char.id,
+                                  opts.slot,
+                                  false,
+                                  `${char.name} — ${opts.label}`
+                                )
+                              }
+                              title="ล็อกไว้เป็นรูปตั้งต้น — ระบบจะไม่เจนทับ (คลิกเพื่อปลดล็อก)"
+                              className="absolute top-1 left-1 px-1 py-0.5 rounded bg-emerald-600/95 hover:bg-emerald-500 text-white text-[8px] font-bold leading-none flex items-center gap-0.5 cursor-pointer border border-emerald-300/40 transition"
                             >
-                              ล็อก
-                            </span>
+                              <Lock className="w-2 h-2" />
+                              <span>ล็อก</span>
+                            </button>
+                          )}
+                          {opts.src && !isUploadedLocked && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleToggleSlotLock(
+                                  char.id,
+                                  opts.slot,
+                                  true,
+                                  `${char.name} — ${opts.label}`
+                                )
+                              }
+                              title={`ล็อกรูปช่อง ${opts.label} เป็นรูปตั้งต้นไม่ให้โดนเจนทับ`}
+                              className="absolute top-7 left-1 w-5 h-5 rounded bg-black/75 hover:bg-emerald-600 text-gray-300 hover:text-white flex items-center justify-center cursor-pointer border border-white/15 transition"
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                            </button>
                           )}
                           {opts.src && (
                             <button
@@ -2961,22 +3049,38 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                   </span>
                                 </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    saveBibleAndGenRefs({
-                                      charId: char.id,
-                                      force: true,
-                                      includeAngleHeads: true,
-                                    })
-                                  }
-                                  disabled={activeJob?.status === 'running'}
-                                  className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center space-x-1"
-                                  title="เจนใหม่ทั้งหมดครบทั้ง 4 ช่อง: หัว+ไหล่, มุมข้าง 90°, มุมหลัง และเต็มตัว+ชุด (จะทับรูปเดิม)"
-                                >
-                                  <RefreshCw className="w-3 h-3" />
-                                  <span>{refImgSrc ? 'เจนใหม่หมด (4 มุม)' : 'เจน Ref (4 มุม)'}</span>
-                                </button>
+                                {(() => {
+                                  const isHeadLocked = Boolean(headRefImgSrc) && uploadedSlotSet.has('head_bust');
+                                  if (isHeadLocked) return null;
+                                  const lockedOthersCount = (['head_side', 'head_back', 'full_body'] as const).filter(
+                                    (sl) => uploadedSlotSet.has(sl)
+                                  ).length;
+                                  const regenLabel = lockedOthersCount > 0
+                                    ? 'เจนเฉพาะมุมที่ยังไม่ล็อก'
+                                    : refImgSrc
+                                      ? 'เจนใหม่หมด (4 มุม)'
+                                      : 'เจน Ref (4 มุม)';
+                                  const regenTitle =
+                                    'เจนใหม่ทั้งหมดครบทั้ง 4 ช่อง: หัว+ไหล่, มุมข้าง 90°, มุมหลัง และเต็มตัว+ชุด (จะข้ามช่องที่อัปโหลดหรือล็อกไว้เสมอ)';
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        saveBibleAndGenRefs({
+                                          charId: char.id,
+                                          force: true,
+                                          includeAngleHeads: true,
+                                        })
+                                      }
+                                      disabled={activeJob?.status === 'running'}
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center space-x-1"
+                                      title={regenTitle}
+                                    >
+                                      <RefreshCw className="w-3 h-3" />
+                                      <span>{regenLabel}</span>
+                                    </button>
+                                  );
+                                })()}
 
                                 <label
                                   className="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 text-cyan-200 text-[11px] font-semibold cursor-pointer flex items-center space-x-1 border border-cyan-500/30"
@@ -3165,14 +3269,68 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                 onChange={(val) => updateChar({ portrait_prompt_en: val })}
                                 onError={(msg) => onNotify(msg, 'warn')}
                               />
-                              <BilingualPromptField
-                                label="Default Outfit (EN — แนวทางชุดพื้นฐานให้ LLM เขียนลง Prompt)"
-                                rows={2}
-                                compact
-                                value={char.default_outfit_en}
-                                onChange={(val) => updateChar({ default_outfit_en: val })}
-                                onError={(msg) => onNotify(msg, 'warn')}
-                              />
+                              <div className="space-y-1.5">
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between gap-1">
+                                    <label className="text-[10px] text-sky-300 font-semibold">
+                                      👕 แนะนำชุด (ไทย/EN — ยึดสถานที่/อาชีพ)
+                                    </label>
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const hint = String(char.outfit_hint_th || '').trim();
+                                        if (!hint) {
+                                          onNotify('กรุณาพิมพ์คำแนะนำชุดก่อนครับ', 'warn');
+                                          return;
+                                        }
+                                        try {
+                                          const hasThai = /[\u0E00-\u0E7F]/.test(hint);
+                                          let outfitEn = hint;
+                                          if (hasThai) {
+                                            const tr = await fetch('/api/translate', {
+                                              method: 'POST',
+                                              headers: { 'Content-Type': 'application/json' },
+                                              body: JSON.stringify({ text: hint, direction: 'th2en' }),
+                                            });
+                                            const td = await tr.json();
+                                            if (!tr.ok || !td.translatedText) {
+                                              throw new Error(td.error || 'แปลคำแนะนำชุดไม่สำเร็จ');
+                                            }
+                                            outfitEn = String(td.translatedText).trim();
+                                          }
+                                          updateChar({ default_outfit_en: outfitEn });
+                                          onNotify(
+                                            `อัปเดต Default Outfit ของ ${char.name} แล้ว — กด "บันทึก Bible" และ "เจนชุด+มุมจากหน้านี้" เพื่อเจนรูปชุดใหม่`,
+                                            'success'
+                                          );
+                                        } catch (err: any) {
+                                          onNotify(err?.message || 'แปลไม่สำเร็จ', 'warn');
+                                        }
+                                      }}
+                                      title="แปลคำแนะนำชุดเป็นภาษาอังกฤษและใส่ลง Default Outfit (EN) ของตัวละครนี้ทันที"
+                                      className="px-1.5 py-0.5 rounded bg-sky-700/70 hover:bg-sky-600 text-white text-[9.5px] font-semibold flex items-center gap-1 shrink-0"
+                                    >
+                                      <Languages className="w-2.5 h-2.5" />
+                                      <span>นำไปใช้เป็นชุดหลัก</span>
+                                    </button>
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={char.outfit_hint_th || ''}
+                                    onChange={(e) => updateChar({ outfit_hint_th: e.target.value })}
+                                    placeholder="เช่น ชุดเดินป่า เสื้อแขนยาวสีเขียวขี้ม้า กางเกงคาร์โก้ รองเท้าบูทเดินป่า"
+                                    className="w-full bg-studio-900 border border-sky-700/50 focus:border-sky-400 rounded-lg px-2 py-1 text-[11px] text-white placeholder:text-gray-500 outline-none"
+                                  />
+                                </div>
+                                <BilingualPromptField
+                                  label="Default Outfit (EN — แนวทางชุดพื้นฐานให้ LLM เขียนลง Prompt)"
+                                  rows={2}
+                                  compact
+                                  value={char.default_outfit_en}
+                                  onChange={(val) => updateChar({ default_outfit_en: val })}
+                                  onError={(msg) => onNotify(msg, 'warn')}
+                                />
+                              </div>
                             </div>
                           </div>
                         </div>

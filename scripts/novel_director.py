@@ -1275,7 +1275,7 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
                 '      "aliases": ["ชื่อเรียกอื่นหรือฉายา"],\n'
                 '      "role": "protagonist | supporting | antagonist",\n'
                 '      "physical_traits": "เชื้อชาติ/สัญชาติ (ถ้าเรื่องระบุหรือเป็นบริบทไทย), อายุ, รูปร่าง, ใบหน้า, สีผม, ทรงผม, ดวงตา, ตำหนิ/จุดเด่น (ระบุตามที่นิยายบอก)",\n'
-                '      "outfits": ["ชุดหรือเครื่องแต่งกายที่ปรากฏในช่วงนี้"],\n'
+                '      "outfits": ["ชุดหรือเครื่องแต่งกายที่ปรากฏในช่วงนี้ (ระบุบริบทสถานที่/กิจกรรม/อาชีพ เช่น เดินป่า แคมป์ปิ้ง ออฟฟิศ โรงเรียน)"],\n'
                 '      "personality": "บุคลิก/น้ำเสียงสั้นๆ"\n'
                 "    }\n"
                 "  ],\n"
@@ -1481,6 +1481,24 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
         else ""
     )
 
+    bible_path = project_dir / "bible" / "novel_bible.json"
+    old_bible = read_json(bible_path, {}) or {}
+    saved_outfit_guidance = str(old_bible.get("outfit_guidance_th") or "").strip()
+    old_chars_for_hints = [c for c in (old_bible.get("characters") or []) if isinstance(c, dict) and c.get("name")]
+    char_hint_lines = [
+        f"- {c['name']}: {str(c.get('outfit_hint_th')).strip()}"
+        for c in old_chars_for_hints
+        if str(c.get("outfit_hint_th") or "").strip()
+    ]
+    user_outfit_guidance_block = ""
+    if saved_outfit_guidance or char_hint_lines:
+        ug_parts = ["\n\nUSER-SPECIFIED OUTFIT GUIDANCE (HIGHEST PRIORITY — OBEY STRICTLY):"]
+        if saved_outfit_guidance:
+            ug_parts.append(f"- Story-wide outfit / setting wardrobe: {saved_outfit_guidance}")
+        if char_hint_lines:
+            ug_parts.append("- Per-character outfit instructions:\n" + "\n".join(char_hint_lines))
+        user_outfit_guidance_block = "\n".join(ug_parts)
+
     bible_sys = (
         "You are an elite Visual Director & Character Designer.\n"
         "Merge the extracted chapter notes into a single unified Master Character & Location Bible.\n"
@@ -1489,7 +1507,13 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
         f"{writer_sheet_rule}"
         f"1. Merge duplicate character entries/aliases/nicknames into ONE canonical character entry. Include at most the TOP {max_bible_chars} most important characters and TOP 10 recurring locations so the JSON stays concise and never truncates.\n"
         "2. All visual prompts (`visual_anchor_en`, `portrait_prompt_en`, `default_outfit_en`, `visual_prompt_en`, `lighting_lock_en`) MUST be concise, concrete English ready for image generation (max 1-2 sentences per field).\n"
-        "   - `default_outfit_en`: Describe the character's primary everyday outfit concisely (top, bottom, colors, fabric, footwear — use 'flip-flop sandals' instead of 'thong sandals', NEVER include floor/ground surfaces or exaggerated anatomy words). Outfits/undressing per shot are written directly in each shot's `keyframe_prompt_en`.\n"
+        "   - `default_outfit_en`: Describe the character's primary practical outfit concisely (top, bottom, colors, fabric, footwear — use 'flip-flop sandals' instead of 'thong sandals', NEVER include floor/ground surfaces or exaggerated anatomy words).\n"
+        "   - OUTFIT PRIORITY RULE (CRITICAL — SETTING & OCCUPATION OVER PERSONALITY): Determine `default_outfit_en` in this STRICT order: "
+        "(1) USER-SPECIFIED OUTFIT GUIDANCE (if provided), "
+        "(2) explicit garments stated in the novel text, "
+        "(3) the story's primary SETTING / ENVIRONMENT / ACTIVITY (e.g., hiking/camping/jungle/mountain -> breathable trekking shirt, cargo pants/outdoor shorts, hiking boots/trail shoes, daypack; beach -> resort/swimwear; school -> uniform; office -> business attire; hospital -> scrubs/uniform/patient gown; rural farm/work -> durable workwear), "
+        "(4) the character's OCCUPATION / practical role in the scene (e.g., guide, camper, doctor, police, servant, student). "
+        "NEVER pick impractical, fetishized, or random clothes solely from personality adjectives like 'เย้ายวน'/'เซ็กซี่'/'ขี้อาย'/'seductive'/'flirtatious' (e.g., NEVER put a character in a thin button-up shirt and short skirt on a mountain hiking trip unless the text explicitly says she wore a skirt while hiking!). Outfits/undressing per shot are written directly in each shot's `keyframe_prompt_en`.\n"
         "3. `portrait_prompt_en` must describe ONLY the character's clean head-and-shoulders facial features, hair, skin tone, and expression facing camera (NEVER describe background scenery, sunbeams, god-rays, bokeh, rim lights, or background colors — the pipeline automatically assigns a clean flat single-color contrasting studio backdrop).\n"
         "4. `visual_anchor_en` must be a tight 35-55 word English physical anchor (ethnicity/age, approximate height & realistic grounded body build/proportions e.g. tall lean athletic vs slender natural proportions, face shape, eyes, hair style & color, skin tone, signature marks) to paste consistently into every storyboard shot so multi-character height and body scale stay accurate. NEVER use exaggerated NSFW/glamour body inflation words ('huge breasts', 'massive bust', 'hyper-voluptuous', 'oversized curves') — keep anatomy natural and proportional.\n"
         "4B. ETHNICITY & CULTURAL IDENTITY LOCK (CRITICAL): Infer the story's cultural setting from the novel language, character names, and locations. "
@@ -1536,7 +1560,10 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
             {"role": "system", "content": bible_sys},
             {
                 "role": "user",
-                "content": f"Novel Title: {proj.get('title', project_dir.name)}\n\nExtracted Notes:\n" + "\n".join(condensed_lines),
+                "content": (
+                    f"Novel Title: {proj.get('title', project_dir.name)}\n\n"
+                    f"Extracted Notes:\n" + "\n".join(condensed_lines) + user_outfit_guidance_block
+                ),
             },
         ],
         api_key=llm_api_key,
@@ -1544,8 +1571,6 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
         max_tokens=5200,
     )
 
-    bible_path = project_dir / "bible" / "novel_bible.json"
-    old_bible = read_json(bible_path, {}) or {}
     old_chars_list = [c for c in (old_bible.get("characters") or []) if isinstance(c, dict)]
     old_chars_by_name = {str(c.get("name", "")).strip().lower(): c for c in old_chars_list if c.get("name")}
     old_chars_by_alias: Dict[str, Dict[str, Any]] = {}
@@ -1604,8 +1629,10 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
             "ref_image_rel": ref_rel,
             "skip_ref": bool(prev.get("skip_ref")) if prev else False,
         }
-        # Preserve user-uploaded lock flags & existing multi-angle head ref pointers across re-analysis
+        # Preserve user-uploaded lock flags, outfit hints & existing multi-angle head ref pointers across re-analysis
         if prev:
+            if str(prev.get("outfit_hint_th") or "").strip():
+                char_entry["outfit_hint_th"] = str(prev["outfit_hint_th"]).strip()
             prev_slots = [str(s).strip().lower() for s in (prev.get("uploaded_slots") or []) if str(s).strip()]
             if prev_slots:
                 char_entry["uploaded_slots"] = list(dict.fromkeys(prev_slots))
@@ -1688,6 +1715,8 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
         "characters": characters_out,
         "locations": locations_out,
     }
+    if saved_outfit_guidance:
+        bible["outfit_guidance_th"] = saved_outfit_guidance
     if old_bible.get("uploaded_outfits"):
         bible["uploaded_outfits"] = list(dict.fromkeys(str(x) for x in old_bible["uploaded_outfits"] if str(x).strip()))
     write_json(bible_path, bible)
@@ -3862,6 +3891,7 @@ def _format_known_scene_outfits_block(
     scene_outfits_map: Dict[str, Dict[str, Any]],
     char_lookup: Dict[str, Dict[str, Any]],
     max_items: int = 20,
+    outfit_guidance_th: str = "",
 ) -> str:
     """Format previously declared scene outfits so the LLM reuses exact outfit_id values."""
     lines: List[str] = []
@@ -3876,8 +3906,23 @@ def _format_known_scene_outfits_block(
             lbl = str(o_meta.get("label_th") or oid_k).strip()
             cname = str((char_lookup.get(cid_o) or {}).get("name") or cid_o)
             lines.append(f"- [{cid_o}] ({cname}) `{oid_k}` ({lbl}): {desc_o[:200]}")
+    guidance_lines: List[str] = []
+    if str(outfit_guidance_th or "").strip():
+        guidance_lines.append(f"- Story-wide wardrobe / setting guidance: {str(outfit_guidance_th).strip()}")
+    for cid_g, c_g in (char_lookup or {}).items():
+        hint_g = str((c_g or {}).get("outfit_hint_th") or "").strip()
+        if hint_g:
+            guidance_lines.append(f"- [{cid_g}] ({c_g.get('name', cid_g)}) user outfit hint: {hint_g}")
+    guidance_block = (
+        "User-Specified Wardrobe & Setting Guidance (HIGHEST PRIORITY — match setting & occupation, never personality tropes):\n"
+        + "\n".join(guidance_lines)
+        + "\n"
+        if guidance_lines
+        else ""
+    )
     header = (
-        "Wardrobe Deduplication Rule (STRICT):\n"
+        guidance_block
+        + "Wardrobe Deduplication Rule (STRICT):\n"
         "- Each character's `default_outfit_en` already has its own full-body reference slot — use `\"default\"` "
         "(or `\"default:partial\"` when disheveled/pulled up/unbuttoned/partially removed) in `wardrobe[char_id]` "
         "and NEVER register `default_outfit_en` in `scene_outfits`!\n"
@@ -4410,7 +4455,7 @@ def _build_storyboard_sys_prompt(
         "3. SPATIAL BLOCKING, HANDS & WARDROBE:\n"
         "   - Write crisp English `keyframe_prompt_en` (ZERO Thai text): 105-165w (1-char), 155-220w (2-3 chars), 220-320w (4+ chars), or 70-130w (`face_ecu`/`body_detail`/`object_atmosphere`). Layer multi-char scenes `[Camera]->[FG]->[MG L/C/R]->[BG]->[Lighting]` (keep intimate partners flush, no gap).\n"
         "   - Populate `action_blocking` per visible char (`spatial_slot`, `body_facing`, `right_hand`, `left_hand`, `prop_contact`) with static grip geometry (never vague 'holding'/'grabbing') and mirror it in `keyframe_prompt_en`. Natural proportions only (no 'voluptuous'/'huge'/'massive'/'busty').\n"
-        "   - Separate each character in their OWN sentence so outfits never bleed. When wearing `default_outfit_en`, set `wardrobe[char_id]` to `\"default\"` (or `\"default:partial\"`) and do NOT add it to `scene_outfits`. Only register genuinely DIFFERENT outfits in `scene_outfits` (NEVER duplicate `default_outfit_en` or create separate `_partial` entries).\n"
+        "   - Separate each character in their OWN sentence so outfits never bleed. When wearing `default_outfit_en`, set `wardrobe[char_id]` to `\"default\"` (or `\"default:partial\"`) and do NOT add it to `scene_outfits`. Only register genuinely DIFFERENT outfits in `scene_outfits` (NEVER duplicate `default_outfit_en` or create separate `_partial` entries). Any new outfit MUST fit the **location/activity & character's occupation/role** (NOT personality adjectives like 'seductive' — e.g., hiking clothes on a trail, not short skirts).\n"
         "   - Sync `wardrobe[char_id]` AND `keyframe_prompt_en`: `\"default\"` / `\"outfit_id:full\"` (clothed; write 'flip-flop sandals'), `\"default:partial\"` / `\"outfit_id:partial\"` (disheveled/slipped/unbuttoned/opened/lifted/lowered — use 'torn' ONLY when text says ฉีก/ขาด; keep pants down during penetration), or `\"nude\"` (all clothes off, zero conflicting clothing clauses; persist until dressed again). Lower garments only at waist/hips/thighs/knees/ankles/floor (never on elbows/arms).\n"
         f"{clothing_mark_text}" + ("\n" if clothing_mark_text else "") +
         f"{crowd_rule}"
@@ -4782,6 +4827,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 scene_outfits_map,
                 char_lookup,
                 max_items=24 if is_large_ctx_llm else 12,
+                outfit_guidance_th=str(bible.get("outfit_guidance_th") or ""),
             )
             user_prompt = (
                 f"Novel Title: {bible.get('title')}\n"
