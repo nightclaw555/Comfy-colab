@@ -156,6 +156,7 @@ DEFAULT_CINEMA_STYLES: List[Dict[str, Any]] = [
             "Directing Style: Emotion-Driven Cinema Direction (Every camera distance and angle MUST be motivated by the novel's emotional beat and character power dynamics — NEVER randomize angles).\n"
             "- WIDE / EXTREME WIDE (มุมกว้าง / เปิดฉาก): Use ONLY when establishing a new location, revealing architectural/landscape grandeur, framing 4+ characters together, or visually emphasizing loneliness, emotional distance, or a small vulnerable figure dwarfed by their surroundings.\n"
             "- MEDIUM / TWO-SHOT / OVER-THE-SHOULDER (มุมกลาง / ข้ามไหล่): Use for natural physical actions, grounded movement, and back-and-forth dialogue where spatial relationship and eye-line between characters carry the scene.\n"
+            "- FRAME-WITHIN-FRAME / CONCEALED PEEKING (แอบมอง / แอบซ่อนหลังเสา-ประตู-ม่าน): Use whenever a character hides, peeks, eavesdrops, or observes secretly behind a pillar, wall corner, doorway, curtain, blinds, or foliage. Place the blocking obstacle in the CLOSE FOREGROUND (dark/out-of-focus vertical edge filling 35-50% of one side, or both sides for a slit/gap) so it physically cuts across and hides half the character's torso/shoulder/face; NEVER start with an unobstructed shot saying only \"hidden behind\".\n"
             "- CLOSE-UP / EXTREME CLOSE-UP (ECU) / MACRO DETAIL (ซูมใกล้ / เจาะตา-ปาก-มือ): Use ONLY at genuine emotional peaks, quiet realizations, hidden tension, shock, heartbreak, intimacy, or a decisive micro-gesture/key prop explicitly described in the novel (e.g., trembling fingers, welling tears, clenched fist, whispered line). NEVER zoom in randomly during neutral exposition.\n"
             "- HIGH-ANGLE / TOP-DOWN OVERHEAD (มุมกด / มุมเพดานมองลง): Use ONLY when a character is vulnerable, powerless, trapped, overwhelmed, defeated, judged, lying exhausted/helpless on a bed or floor, or when an overhead view meaningfully reveals spatial isolation or geometry.\n"
             "- LOW-ANGLE / WORM'S-EYE (มุมเสย / งัดขึ้น): Use ONLY when a character asserts dominance, authority, intimidation, menace, heroic resolve, or emotional triumph — looking UP at them to make them feel imposing or towering.\n"
@@ -2418,6 +2419,260 @@ def audit_shot_physics(
                 )
             )
 
+    # 14. Concealed Peeking / Hiding Z-Depth Occlusion Check (prevents unobstructed character standing IN FRONT of pillar/wall)
+    if framing_focus == "full_scene" and len(cids) >= 1:
+        combined_peek_text = f"{kp} {bt}"
+        has_peek_intent = bool(
+            re.search(
+                r"\b(?:peek(?:s|ing)?|sp(?:y|ying)|eavesdrop(?:s|ping)?|peer(?:s|ing)\s+(?:cautiously|secretly|around|past|from\s+behind)|"
+                r"(?:partially|half)\s+hidden\s+behind|hid(?:e|es|ing)\s+behind|concealed\s+behind|duck(?:s|ing)?\s+behind)\b|"
+                r"แอบดู|แอบมอง|แอบซ่อน|แอบฟัง|ชะโงก(?:หน้า)?(?:มอง|ดู)|ซ่อนตัว(?:อยู่)?หลัง|หลบ(?:อยู่)?หลัง",
+                combined_peek_text,
+                re.IGNORECASE,
+            )
+        )
+        has_cover_obstacle = bool(
+            re.search(
+                r"\b(?:pillar|column|wall|corner|door(?:way|frame)?|curtain|drape|blinds|slats|fence|tree|bush|foliage|"
+                r"cabinet|wardrobe|closet|partition|shelf|window\s+frame|archway|beam|post|crate|car\s+door)\b|"
+                r"เสา|กำแพง|มุมตึก|ประตู|กรอบประตู|ม่าน|ผ้าม่าน|มู่ลี่|หน้าต่าง|พุ่มไม้|ต้นไม้|ตู้|ชั้นวาง|ผนัง|ฉากกั้น",
+                combined_peek_text,
+                re.IGNORECASE,
+            )
+        )
+        if has_peek_intent and has_cover_obstacle:
+            is_rear_ots_peek = bool(
+                re.search(
+                    r"\b(?:over[\s-]?the[\s-]?shoulder|\bots\b|from\s+behind)\b",
+                    f"{st} {ca} {kp[:220]}",
+                    re.IGNORECASE,
+                )
+            ) and bool(
+                re.search(
+                    r"\b(?:back\s+of\s+(?:his|her|their)\s+head|seen\s+from\s+behind|rear\s+view)\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            has_fg_blocker = bool(
+                re.search(
+                    r"\b(?:foreground|closest\s+to\s+(?:the\s+)?(?:lens|camera)|near\s+(?:the\s+)?(?:lens|camera)|"
+                    r"frame[\s-]?within[\s-]?frame|aperture|narrow\s+(?:gap|slit)|cracked\s+door|"
+                    r"blocking\s+the\s+(?:left|right)|occupying\s+(?:the\s+)?(?:left|right|\d+%)|"
+                    r"vertical\s+(?:edge|slats?)|dark\s+(?:edge|silhouette)\s+(?:on|blocking|framing)|"
+                    r"looking\s+past\s+the|between\s+the\s+camera\s+and)\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            has_occluded_body_cut = bool(
+                re.search(
+                    r"\b(?:cut\s+off|physically\s+(?:blocked|occluded|concealed)|occluded\s+(?:by|behind)|"
+                    r"obscured\s+by|blocked\s+(?:by|behind)|(?:left|right)\s+half\s+of\s+(?:his|her|their)\s+(?:face|body|torso)|"
+                    r"only\s+(?:one\s+eye|the\s+(?:left|right)\s+(?:half|side)|half\s+(?:of\s+)?(?:his|her|their)\s+face)|"
+                    r"leaning\s+(?:cautiously\s+|slightly\s+)?(?:out\s+)?past\s+the)\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            if not is_rear_ots_peek and not (has_fg_blocker and has_occluded_body_cut):
+                issues.append(
+                    (
+                        "peeking_missing_foreground_occlusion",
+                        "For peeking/hiding scenes, set shot_type to 'Frame-within-Frame' and start keyframe_prompt_en with the FOREGROUND BLOCKER closest to the lens (dark/blurred pillar, wall edge, doorframe, curtain, or slats filling 35-50% of one edge). Then place the character deeper in the midground behind that edge, explicitly stating which shoulder/half of torso/side of face is physically cut off and blocked behind the obstacle — NEVER write only 'partially hidden behind'.",
+                    )
+                )
+            if not is_rear_ots_peek and re.search(
+                r"\b(?:hands?\s+(?:are\s+)?(?:clenched|resting|hanging|balled|tucked)\s+(?:tightly\s+)?at\s+(?:his|her|their)\s+sides|"
+                r"full\s+body\s+(?:is\s+)?visible)\b",
+                kp,
+                re.IGNORECASE,
+            ):
+                issues.append(
+                    (
+                        "peeking_exposes_hidden_limbs",
+                        "In a concealed peeking close/medium shot, NEVER describe hidden hands/arms hanging at both sides or a full visible body — that pulls the character out in front of the cover. Describe ONLY the exposed half of the face/eye/shoulder leaning past the foreground edge.",
+                    )
+                )
+
+    # 15. Motorcycle / Scooter / Moped & Pillion Passenger Tandem Geometry Check
+    # Prevents side-by-side sofa-style seating, dead-on front Z-depth collapse, and unspecified female pillion posture (straddle vs sidesaddle).
+    if framing_focus == "full_scene" and len(cids) >= 2:
+        combined_moto_text = f"{kp} {bt}"
+        has_motorcycle = bool(
+            re.search(
+                r"\b(?:motorcycles?|motorbikes?|scooters?|mopeds?|big\s*bikes?|vespas?|pillion)\b|"
+                r"มอเตอร์ไซค์|จักรยานยนต์|วินมอเตอร์ไซค์|สกู๊ตเตอร์|บิ๊กไบค์|ซ้อนท้าย",
+                combined_moto_text,
+                re.IGNORECASE,
+            )
+        )
+        has_strong_pillion = bool(
+            re.search(
+                r"\b(?:pillion|handlebars?|straddl(?:e|es|ing)|sidesaddle|side[- ]saddle)\b|"
+                r"ซ้อนท้าย|ซ้อน(?:รถ)?มอเตอร์ไซค์|ขึ้นซ้อน|นั่งซ้อน|คนซ้อน|ซ้อน(?:พี่)?วิน|นั่งคร่อม|นั่งไพล่ข้าง|นั่งหันข้าง",
+                combined_moto_text,
+                re.IGNORECASE,
+            )
+        )
+        has_pillion_intent = has_strong_pillion or bool(
+            re.search(
+                r"\b(?:passenger|rid(?:e|es|ing)\s+(?:behind|on|together|the|a)|"
+                r"driv(?:e|es|ing)\s+(?:the|a)\s+(?:motorcycle|motorbike|scooter|moped)|"
+                r"(?:sit(?:s|ting)?|seated)\s+(?:behind|on)\s+(?:the\s+|a\s+)?(?:motorcycle|motorbike|scooter|moped|bike|pillion|rear\s+seat))\b|"
+                r"ขี่มอเตอร์ไซค์|ขับมอเตอร์ไซค์",
+                combined_moto_text,
+                re.IGNORECASE,
+            )
+        )
+        has_standing_only_moto = bool(
+            re.search(
+                r"\b(?:standing\s+(?:beside|next\s+to|near|by)|walks?\s+past|walking\s+past|leaning\s+against)\s+"
+                r"(?:a|the|his|her)?\s*(?:parked\s+)?(?:motorcycle|motorbike|scooter|moped|big\s*bike|vespa)\b|"
+                r"ยืน(?:ข้าง|คุยข้าง|รอข้าง|พิง)(?:รถ)?(?:มอเตอร์ไซค์|จักรยานยนต์)|เดินผ่าน(?:รถ)?(?:มอเตอร์ไซค์|จักรยานยนต์)",
+                combined_moto_text,
+                re.IGNORECASE,
+            )
+        )
+        if has_motorcycle and has_pillion_intent and not (has_standing_only_moto and not has_strong_pillion):
+            has_side_by_side_wording = bool(
+                re.search(
+                    r"\b(?:side[- ]by[- ]side|shoulder[- ]to[- ]shoulder|parallel\s+(?:to|with)|"
+                    r"(?:beside|next\s+to)\s+(?:him|her|his\s+(?:left|right)?\s*shoulder|her\s+(?:left|right)?\s*shoulder|the\s+rider|the\s+driver|\[char_[a-z0-9_]+\]))\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            has_tandem_order = bool(
+                re.search(
+                    r"\b(?:directly\s+behind|seated\s+behind|sitting\s+behind|sits?\s+behind|staggered\s+behind|"
+                    r"behind\s+(?:him|her|the\s+rider|the\s+driver|\[char_[a-z0-9_]+\])|"
+                    r"(?:rear|back)\s+(?:pillion\s+)?seat|pillion\s+seat|tandem|single[- ]file\s+centerline|"
+                    r"in\s+front\s+of\s+(?:him|her|the\s+passenger|\[char_[a-z0-9_]+\]))\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            if has_side_by_side_wording or not has_tandem_order:
+                issues.append(
+                    (
+                        "motorcycle_pillion_side_by_side",
+                        "A motorcycle has a single narrow inline seat — NEVER place the passenger side-by-side or beside the rider's shoulder! Place the rider at the FRONT gripping both handlebars facing forward, and place the passenger DIRECTLY BEHIND the rider along the single-file centerline on the rear pillion seat (explicitly write 'directly behind [rider] on the rear pillion seat').",
+                    )
+                )
+
+            # Inspect passenger-scoped sentences so the rider "straddling the front seat" neither hides a missing
+            # passenger posture nor falsely conflicts with a passenger "sitting sidesaddle" on the rear pillion seat.
+            kp_sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", kp) if s.strip()]
+            passenger_sents = [
+                s for s in kp_sentences
+                if re.search(
+                    r"\b(?:pillion|passenger|rear\s+seat|back\s+seat|sidesaddle|side[- ]saddle|"
+                    r"directly\s+behind|seated\s+behind|sitting\s+behind|sits?\s+behind|staggered\s+behind|"
+                    r"behind\s+(?:him|her|the\s+rider|the\s+driver|\[char_[a-z0-9_]+\]))\b",
+                    s,
+                    re.IGNORECASE,
+                )
+            ]
+            # Split multi-rider single sentences at the passenger marker if possible
+            passenger_clauses: List[str] = []
+            for s in passenger_sents:
+                m_p = re.search(
+                    r"(?:\[char_[a-z0-9_]+\]|the\s+passenger|the\s+woman|the\s+girl|she)\b[^.]{0,180}"
+                    r"(?:behind|pillion|rear\s+seat|sidesaddle|side[- ]saddle|straddl)",
+                    s,
+                    re.IGNORECASE,
+                )
+                if m_p:
+                    passenger_clauses.append(s[m_p.start():])
+                else:
+                    passenger_clauses.append(s)
+            passenger_scope = " ".join(passenger_clauses) if passenger_clauses else kp
+
+            _straddle_re = re.compile(
+                r"\b(?:straddl(?:e|es|ing)|one\s+leg\s+on\s+each\s+side|legs?\s+(?:on|astride)\s+(?:either|both)\s+sides?|"
+                r"both\s+rear\s+footpegs?|left\s+and\s+right\s+(?:rear\s+)?footpegs?)\b",
+                re.IGNORECASE,
+            )
+            _sidesaddle_re = re.compile(
+                r"\b(?:sidesaddle|side[- ]saddle|"
+                r"both\s+legs?\s+(?:pressed\s+|neatly\s+|tucked\s+|draped\s+|dangling\s+|resting\s+|hanging\s+|swung\s+){0,3}(?:to|on|over|off)\s+(?:the\s+)?(?:same|left|right)\s+side|"
+                r"knees?\s+(?:pressed\s+|neatly\s+)?together\s+(?:facing|to|on|draped\s+to)\s+(?:the\s+)?(?:left|right|same)\s+side)\b",
+                re.IGNORECASE,
+            )
+            has_straddle = bool(_straddle_re.search(passenger_scope))
+            has_sidesaddle = bool(_sidesaddle_re.search(passenger_scope))
+            has_same_clause_conflict = any(
+                bool(_straddle_re.search(c)) and bool(_sidesaddle_re.search(c))
+                for c in (passenger_clauses if passenger_clauses else [kp])
+            )
+            is_tight_upper_only = bool(
+                re.search(r"\b(?:extreme\s+close[- ]?up|ecu|close[- ]?up|closeup|choker)\b", st, re.IGNORECASE)
+            ) and not bool(
+                re.search(
+                    r"\b(?:legs?|knees?|footpegs?|straddl|sidesaddle|side[- ]saddle|skirt|dress|sarong|pha[- ]?thung|seat)\b|"
+                    r"นั่งคร่อม|ไพล่ข้าง|หันข้าง|กระโปรง|เดรส|ผ้าถุง",
+                    combined_moto_text,
+                    re.IGNORECASE,
+                )
+            )
+            if has_same_clause_conflict:
+                issues.append(
+                    (
+                        "motorcycle_pillion_conflicting_posture",
+                        "Choose ONLY ONE pillion posture per shot — NEVER mix 'straddling' and 'sidesaddle' for the same passenger.",
+                    )
+                )
+            elif not is_tight_upper_only and not (has_straddle or has_sidesaddle):
+                prefers_sidesaddle = bool(
+                    re.search(
+                        r"\b(?:sidesaddle|side[- ]saddle|skirt|pencil\s+skirt|dress|sarong|pha[- ]?thung|saree)\b|"
+                        r"ไพล่ข้าง|หันข้าง|กระโปรง|ทรงเอ|เดรส|ผ้าถุง|ซ้อน(?:พี่)?วิน",
+                        combined_moto_text,
+                        re.IGNORECASE,
+                    )
+                )
+                if prefers_sidesaddle:
+                    issues.append(
+                        (
+                            "motorcycle_pillion_missing_posture",
+                            "Explicitly describe Type 2 female pillion posture (SIDESADDLE): torso rotated ~90 degrees sideways on the rear pillion seat (typically facing the LEFT side of the bike in Thailand, away from the right-side exhaust pipe and oncoming traffic), both knees pressed neatly together and both legs draped off the SAME left side with both feet resting on the left rear footpeg; inside right hand grips the rider's waist/shirt/shoulder, outside left hand grips the rear grab rail or bag.",
+                        )
+                    )
+                else:
+                    issues.append(
+                        (
+                            "motorcycle_pillion_missing_posture",
+                            "Explicitly specify ONE of the two pillion postures on the rear pillion seat: (1) STRADDLE (facing forward, one leg on each side of the narrow seat, feet on left & right rear footpegs, hands gripping rider's waist or rear grab rail — default for pants/jeans/fast/long rides); OR (2) SIDESADDLE (torso rotated ~90 degrees sideways, both knees together and both legs draped off the LEFT side away from the right-side exhaust pipe, feet on left rear footpeg, inside hand on rider's waist/shirt, outside hand on rear grab rail — default for skirts/dresses/pha-thung/short local rides).",
+                        )
+                    )
+
+            cam_moto_probe = f"{st} {ca} {kp[:220]}"
+            has_safe_moto_angle = bool(
+                re.search(
+                    r"\b(?:3/4|three[- ]?quarter|diagonal|side[- ]?profile|side\s+view|lateral|90[- ]degree|rear|from\s+behind|overhead|top[- ]down)\b",
+                    cam_moto_probe,
+                    re.IGNORECASE,
+                )
+            )
+            is_dead_on_front = bool(
+                re.search(
+                    r"\b(?:dead[- ]on|straight[- ]on|head[- ]on)\s+front\b|"
+                    r"\bstraight\s+from\s+the\s+front\b|"
+                    r"\blooking\s+straight\s+(?:at|into)\s+(?:the\s+)?headlight\b|"
+                    r"\bfront\s+view\s+(?:facing|looking)\s+(?:straight\s+)?(?:head[- ]on|at\s+(?:the\s+)?headlight)\b",
+                    cam_moto_probe,
+                    re.IGNORECASE,
+                )
+            ) or (bool(re.search(r"\bfront\b", ca, re.IGNORECASE)) and not has_safe_moto_angle)
+            if is_dead_on_front:
+                issues.append(
+                    (
+                        "motorcycle_dead_on_front_angle",
+                        "Avoid a dead-on straight-front angle for 2 people riding a motorcycle (it collapses Z-depth and forces the passenger sideways next to the rider). Switch to a 90-degree Side Profile, Front 3/4 Diagonal (30-45 degrees offset showing the passenger staggered behind the rider's back along the centerline), or Rear 3/4 Diagonal.",
+                    )
+                )
+
     return issues
 
 
@@ -3047,8 +3302,9 @@ _PASS2_PROP_OR_POSE_RE = re.compile(
     r"\b(?:hands?\s+(?:him|her|them)|passing|handing|reaching|picks?\s+up|picking\s+up|grabs?|grabbing|"
     r"pouring|holds?|holding|carries|carrying|opens?\s+the|opening\s+the|hugs?|hugging|embrac(?:es?|ing)|"
     r"kisses?|kissing|slaps?|slapping|pulls?|pulling|pushes?|pushing|shoves?|lifts?|lifting|drinks?|drinking|"
-    r"signs?|signing|types?|typing|cup|mug|glass|bottle|phone|letter|envelope|document|folder|key|knife|gun|bag|tray|door)\b|"
-    r"หยิบ|จับ|ยื่น|ส่ง|รับ|ถือ|เปิด|กอด|ผลัก|ดึง|ดื่ม|เซ็น|จูบ|ตบ|อุ้ม",
+    r"signs?|signing|types?|typing|cup|mug|glass|bottle|phone|letter|envelope|document|folder|key|knife|gun|bag|tray|door|"
+    r"motorcycle|motorbike|scooter|moped|pillion|straddl(?:e|es|ing)|sidesaddle|side[- ]saddle|handlebars?)\b|"
+    r"หยิบ|จับ|ยื่น|ส่ง|รับ|ถือ|เปิด|กอด|ผลัก|ดึง|ดื่ม|เซ็น|จูบ|ตบ|อุ้ม|มอเตอร์ไซค์|จักรยานยนต์|ซ้อนท้าย|นั่งคร่อม|ไพล่ข้าง|หันข้าง",
     re.IGNORECASE,
 )
 
@@ -3172,9 +3428,11 @@ def expand_shot_prompt_pass2(
         "`left_hand` (exact fingers/palm + resting surface or grip), and `prop_contact` (exact 3D contact/orientation, or 'none'). "
         "Then mirror those exact hand/prop details inside `keyframe_prompt_en`! "
         "NEVER write vague verbs like 'holding a cup', 'grabbing his arm', or 'handing the letter' without stating WHICH hand, finger/palm contact point, and height.\n"
-        "6. 3D CAMERA, OCCLUSION & CANDID GAZE: Obey rear-view/OTS face occlusion (never describe eyes/expression of someone seen from behind), "
-        "one-sided screens/photos, forward-facing car seats, no shoes/lower legs when seated behind solid tables, zero off-frame unseen hands in `full_scene`, "
-        "and zero camera-staring (give every awake visible character an explicit head angle + off-camera gaze target inside the scene).\n"
+        "6. 3D CAMERA, OCCLUSION, PEEKING & CANDID GAZE: Obey rear-view/OTS face occlusion (never describe eyes/expression of someone seen from behind), "
+        "one-sided screens/photos, forward-facing car seats, tandem inline motorcycle seating (passenger ALWAYS directly behind rider on rear pillion seat, NEVER side-by-side; pick ONE explicit posture: STRADDLE vs SIDESADDLE with both legs draped to the LEFT side away from the right-side exhaust pipe; use 90-degree Side Profile / Front 3/4 / Rear 3/4 — NEVER dead-on straight front), "
+        "no shoes/lower legs when seated behind solid tables, zero off-frame unseen hands in `full_scene`, "
+        "and zero camera-staring (give every awake visible character an explicit head angle + off-camera gaze target inside the scene). "
+        "For PEEKING / HIDING behind a pillar/wall/door/curtain, NEVER write only 'partially hidden behind': lead with the FOREGROUND BLOCKER closest to the lens (dark/blurred edge occupying 35-50% of one frame side), tuck the character deeper in midground with one shoulder/half of torso/side of face explicitly cut off and blocked behind that edge, and omit hidden hands at their sides.\n"
         "7. NATURAL PROPORTIONS & POSE FLAG: Never use bust/curve hype words (`voluptuous`, `large breasts`, `busty`, `huge`). "
         "Set `needs_pose_ref: true` + short English `pose_hint_en` ONLY if this shot involves tricky physical contact/posture (embrace, struggle, carrying, lifting, complex prop handoff, intimate pose).\n"
         f"8. Visual Style: {style_dir}\n"
@@ -3555,15 +3813,23 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 "2. SINGLE FROZEN MOMENT + STRICT 3D CAMERA LINE-OF-SIGHT & OCCLUSION PHYSICS (CRITICAL — PREVENTS CLONED HEADS & IMPOSSIBLE GEOMETRY):\n"
                 "   - SINGLE FROZEN MOMENT: Each shot captures ONE single physical instant — NEVER pack 3-4 sequential actions into one still frame and NEVER write time-jump endings like 'the scene ends with him collapsing...', 'moments later', or 'then walks away'.\n"
                 "   - ONE `[char_id]` PER CHARACTER & NO ANONYMOUS DUPLICATES: Tag each visible character with their exact `[char_id]` ONCE at introduction (`[char_id]` + gender/age + frame position + outfit + pose). NEVER refer to the same character using a separate generic noun (`her son`, `the boy`, `the woman`) BEFORE introducing their `[char_id]`, or the image model will spawn a duplicate person! Do NOT write `<Picture 1>` or `<image1>` yourself.\n"
-                "   - OCCLUDED / REAR-VIEW / BURIED FACES: Whenever a character is seen from behind, peeking from behind, watching a computer monitor / TV / window away from the camera, in Over-the-Shoulder foreground, or has their face buried against someone's chest/shoulder, write 'strictly seen from behind, back of head and shoulders only, face completely hidden away from camera' and NEVER describe their eyes, facial expression, mouth, or gaze! Describe ONLY the back of their head, hair, neck, shoulders, and clothing — describing an occluded face causes image models to clone a second head or twist their neck backwards.\n"
+                "   - OCCLUDED / REAR-VIEW / BURIED FACES: Whenever a character is strictly seen from behind, watching a computer monitor / TV / window away from the camera, in Over-the-Shoulder foreground, or has their face buried against someone's chest/shoulder, write 'strictly seen from behind, back of head and shoulders only, face completely hidden away from camera' and NEVER describe their eyes, facial expression, mouth, or gaze! Describe ONLY the back of their head, hair, neck, shoulders, and clothing — describing an occluded face causes image models to clone a second head or twist their neck backwards.\n"
+                "   - PEEKING / HIDING / CONCEALED OBSERVATION (CRITICAL — NEVER WRITE ONLY 'partially hidden behind'!): Image models CANNOT parse abstract 'hidden behind a pillar' if you introduce the character first — they put the character in front and push the pillar to the background! For ANY scene of peeking, hiding, spying, eavesdropping, or watching secretly behind a pillar/wall/doorway/curtain/blinds/foliage, pick the matching camera pattern and write Z-DEPTH ORDER from CLOSEST TO LENS -> FARTHEST:\n"
+                "     (a) Pattern A — Front-Edge Concealed Peek (เห็นหน้าและอารมณ์คนแอบดู): set `shot_type: \"Frame-within-Frame\"`. START `keyframe_prompt_en` with the **FOREGROUND BLOCKER** (e.g., 'FOREGROUND LEFT, closest to the lens occupying the left 40-50% of the frame: a wide dark out-of-focus concrete pillar / doorframe / wall corner physically blocking the left side'). Place `[char_id]` deeper in MIDGROUND tucked right behind that vertical edge, explicitly stating which shoulder, half of torso, and side of face are **completely cut off and hidden behind the pillar's edge**, so only ONE eye / half their face leans cautiously past the edge peering toward the off-frame target. FORBID describing occluded hands/arms (`hands clenched at his sides`) or full unobstructed torso — that pulls the character out in front of the cover!\n"
+                "     (b) Pattern B — Rear / OTS Spying Peek (มองข้ามหลังคนแอบไปหาเป้าหมาย): set `shot_type: \"Over-the-Shoulder\"`. Foreground shows the blocking edge + blurred back of head and shoulder of `[char_id]` (face completely hidden away from camera — ZERO eye/expression words!). Midground/background past the vertical edge clearly reveals the target person/object being secretly watched.\n"
+                "     (c) Pattern C — Gap / Slit / Curtain Aperture Peek (แอบมองลอดช่อง/มู่ลี่/ผ้าม่าน/พุ่มไม้): set `shot_type: \"Frame-within-Frame\"`. Close dark out-of-focus edges on BOTH sides (cracked door gap, vertical blinds, parted curtains, or foliage) frame a narrow aperture around the peeking eye/face or watched target.\n"
                 "   - PHONES, SCREENS, BOOKS & PHOTO FRAMES (ONE SIDE ONLY): A single camera CANNOT see both the holder's face from the front AND the contents of a screen/page/photo they are looking at! Choose ONE:\n"
                 "     (a) Front reaction shot: show the character's face and ONLY the plain solid matte dark back casing/backing of the phone/laptop/photo frame facing the camera (explicitly zero image/text on the back) — NEVER describe what video/photo/text is displayed on the front screen/photo!\n"
                 "     (b) Screen/photo-content shot: use Over-the-Shoulder (OTS) from behind the character (only back of head/shoulder/hands visible) OR a tight POV insert of hands holding the object so its front faces the camera naturally.\n"
                 "   - VEHICLES (CARS / TAXIS / VANS — STRICT SAFE CINEMA ANGLES ONLY): All standard car seats face FORWARD in the same direction! NEVER describe a driver seen from behind holding the steering wheel AND a back-seat passenger seen from the front; NEVER describe a rearview mirror behind a back-seat passenger; NEVER describe the driver BOTH inside a rearview mirror reflection AND in their seat (causes driver cloning & 3-people-on-back-bench glitches); NEVER shoot from inside the back seat outward through an open rear door (causes backwards doors/seats). Use ONLY these proven physically coherent cinema angles:\n"
                 "     (a) Front dashboard/windshield angle looking straight back into cabin (BEST for 1-3 people across front & rear rows): driver and front passenger sit in foreground seats facing forward toward the windshield/camera with steering wheel at frame edge; rear passengers sit cleanly behind them in the second row facing the SAME forward direction.\n"
                 "     (b) Tight chest-up side-window profile or exterior shot from outside the car looking toward the window/open door (clean normal car exterior, zero inverted doors).\n"
-                "     (c) SEATED AT TABLES / DESKS / COUNTERS (LOWER-BODY OCCLUSION): Whenever a character sits behind a solid table, desk, or counter, NEVER describe their shoes, pumps, sneakers, socks, stockings, or lower legs! Describing hidden footwear forces image models to clip/embed the person through the table or twist them sideways out of their chair to show the shoes.\n"
-                "     (d) ZERO OFF-FRAME / UNSEEN HANDS (PHYSICAL CONTACT = FULL VISIBLE PERSON): NEVER write 'unseen hands from off-frame', 'off-frame arms gripping', or disembodied limbs holding/supporting a character in a Medium or Wide shot! Anyone touching, escorting, or supporting a character MUST be explicitly placed inside the frame with their full visible body, left/right position, clothing, and arms connected naturally to their own shoulders.\n"
+                "   - MOTORCYCLES / SCOOTERS / MOPEDS & PILLION PASSENGERS (ซ้อนท้ายมอเตอร์ไซค์ — STRICT TANDEM INLINE GEOMETRY & 2 FEMALE POSTURES): A motorcycle has ONE narrow inline seat along a single front-to-back centerline! The rider ALWAYS sits at the FRONT facing forward with hands on the left/right handlebars. The passenger ALWAYS sits DIRECTLY BEHIND the rider on the rear pillion seat along the SAME centerline — NEVER side-by-side beside the rider's shoulder (causes sofa/car-bench glitches)! Explicitly choose ONE pillion posture per shot (NEVER mix both):\n"
+                "     (a) Type 1 — STRADDLE (นั่งคร่อม — default for pants/jeans/shorts, fast speed, long rides, big bikes, or hugging the rider): passenger faces forward in the same direction as the rider, ONE leg straddling each side of the narrow seat, feet resting on the left and right rear footpegs; hands either wrapped around/gripping the rider's waist or hips (intimate/secure) OR gripping the rear grab rail (casual/taxi).\n"
+                "     (b) Type 2 — SIDESADDLE (นั่งไพล่ข้าง / นั่งหันข้าง — default for skirts, tight pencil skirts/ทรงเอ, dresses, sarongs/ผ้าถุง, or short local rides like Thai motorcycle taxis/วิน): passenger sits on the rear pillion seat directly behind the rider with hips and torso rotated ~90 degrees sideways (in Thailand typically toward the LEFT side of the bike, away from the right-side exhaust pipe and oncoming traffic), BOTH knees pressed neatly together and BOTH legs draped off the SAME LEFT side, both feet resting on the left rear footpeg; inside right hand (closer to rider) grips the rider's waist, shirt hem, or left shoulder; outside left hand grips the rear grab rail behind or holds a bag/skirt hem.\n"
+                "     (c) SAFE MOTORCYCLE CAMERA ANGLES (ZERO DEAD-ON FRONT): For 2 riders, NEVER use a dead-on straight-front headlight angle (collapses Z-depth and pulls the passenger sideways next to the rider!). Use ONLY: (1) 90-degree Side Profile (clearest tandem order, legs, footpegs & posture), (2) Front 3/4 Diagonal (30-45 degrees offset, explicitly stating the passenger is staggered behind the rider's back along the centerline), or (3) Rear 3/4 Diagonal (30-45 degrees).\n"
+                "     (d) SEATED AT TABLES / DESKS / COUNTERS (LOWER-BODY OCCLUSION): Whenever a character sits behind a solid table, desk, or counter, NEVER describe their shoes, pumps, sneakers, socks, stockings, or lower legs! Describing hidden footwear forces image models to clip/embed the person through the table or twist them sideways out of their chair to show the shoes.\n"
+                "     (e) ZERO OFF-FRAME / UNSEEN HANDS (PHYSICAL CONTACT = FULL VISIBLE PERSON): NEVER write 'unseen hands from off-frame', 'off-frame arms gripping', or disembodied limbs holding/supporting a character in a Medium or Wide shot! Anyone touching, escorting, or supporting a character MUST be explicitly placed inside the frame with their full visible body, left/right position, clothing, and arms connected naturally to their own shoulders.\n"
                 "3. CONCISE SPATIAL BLOCKING & ACCURATE WARDROBE/NUDITY: Write `keyframe_prompt_en` in crisp, concrete English (`105-165 words` for 1-char `full_scene`; `155-220 words` for 2-3 char `full_scene`; `220-320 words` for 4+ char `full_scene`; or `70-130 words` tight macro/poetic detail for `face_ecu` / `body_detail` / `object_atmosphere`) with ZERO Thai text:\n"
                 "   - SPATIAL LAYERS ORDER (MANDATORY FOR 2+ / 4+ CHARACTERS): Organize `keyframe_prompt_en` strictly in layers: `[Camera & Composition] -> [Foreground Left/Right] -> [Midground Left/Center/Right] -> [Background & Extras] -> [Lighting & Atmosphere]` with clear spacing so bodies/faces never merge (NOTE: NEVER apply spacing gaps between actively intimate partners!). Keep only 1-2 focal characters showing their faces in 3/4 or side profile; secondary/background characters can naturally be seen from behind or side profile wearing their distinct outfits so viewers still recognize them effortlessly.\n"
                 "   - STATIC GRIP GEOMETRY FOR HANDS & PROPS (ZERO VAGUE VERBS): NEVER write vague verbs like `holding a cup`, `grabbing his arm`, or `handing him the letter` without specifying static hand geometry! Populate `action_blocking` per visible character (`spatial_slot`, `body_facing`, `right_hand`, `left_hand`, `prop_contact`) specifying WHICH hand (left/right), finger/palm contact point (handle/edge/rim/stem), height/surface, and object orientation — then mirror it inside `keyframe_prompt_en`.\n"
@@ -3592,6 +3858,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 "   - First read the beat's **emotion, dramatic tension, and character power dynamic** in the novel excerpt before choosing `shot_type` and `camera_angle`:\n"
                 "     * `Wide` / `Extreme Wide`: new location, 4+ people, architectural/landscape scale, or loneliness/distance/smallness against the environment.\n"
                 "     * `Medium` / `Two-Shot` / `Over-the-Shoulder`: natural action and back-and-forth dialogue with clear eye-line.\n"
+                "     * `Frame-within-Frame`: whenever a character hides, peeks, eavesdrops, or observes secretly behind a pillar, wall edge, doorway, curtain, blinds, or foliage (ALWAYS lead with the close foreground blocker cutting across one side or framing a narrow gap).\n"
                 "     * `Close-up` / `Extreme Close-up (ECU)` / `Macro Body Detail`: ONLY for genuine emotional peaks, quiet realizations, shock, heartbreak, intimacy, or a decisive physical detail explicitly described in the text (never zoom in randomly on neutral exposition).\n"
                 "     * `High-angle` / `Top-down overhead`: ONLY when a character is vulnerable, defeated, trapped, powerless, exhausted/lying helpless, or when overhead perspective meaningfully reveals isolation/geometry.\n"
                 "     * `Low-angle` / `Worm's-eye`: ONLY when a character asserts dominance, threat, authority, intimidation, awe, or triumph.\n"
@@ -3869,7 +4136,8 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     "2. Each visible character in `character_ids` MUST appear ONCE as `[char_id]` in `keyframe_prompt_en` "
                     "(remove off-screen characters from `character_ids`, never repeat `[char_id]`; for `object_atmosphere` inserts, set `character_ids: []`).\n"
                     "3. Obey strict 3D camera line-of-sight & occlusion physics (no rear-view eyes/expressions, no two-sided phone screens, "
-                    "no impossible car seating/mirrors, no disembodied off-frame hands in `full_scene`, no lower garments on elbows/arms, "
+                    "no impossible car seating/mirrors, motorcycle pillion passengers MUST sit directly behind the rider on the rear seat — never side-by-side, with an explicit posture: STRADDLE vs SIDESADDLE draped left away from the exhaust pipe, and safe Side Profile / Front 3/4 / Rear 3/4 angle instead of dead-on front, "
+                    "no disembodied off-frame hands in `full_scene`, no lower garments on elbows/arms, "
                     "explicitly 'eyes completely closed' when sleeping in `full_scene`/`face_ecu`).\n"
                     "4. For `tight_shot_too_many_chars`: either widen `shot_type` to `Wide Shot`/`Medium Wide` (1-2 focal characters forward, others naturally turned away/side/background) OR trim `character_ids` strictly to the 1-2 focal characters inside the tight frame. For `grand_location_needs_wide`: widen `shot_type` to `Extreme Wide` or `Wide Establishing` with `framing_focus: \"full_scene\"`.\n"
                     "5. For `unexpected_outfit_flip` or `wardrobe_prompt_mismatch`: restore the exact `wardrobe[char_id]` outfit ID and rewrite that character's clothing description in `keyframe_prompt_en` to match it strictly.\n"
@@ -5214,7 +5482,12 @@ def build_character_head_bust_ref_prompt(
     g_noun, brief, _ = _extract_char_role_and_traits(char)
     raw_base = char.get("visual_anchor_en") or char.get("portrait_prompt_en") or brief or char.get("name", "character")
     base_prompt = (_sanitize_character_ref_text(str(raw_base)) or str(char.get("name") or "character")).rstrip(" .")
-    base_prompt = re.sub(r"\bfacing\s+(?:the\s+)?camera\b", "", base_prompt, flags=re.IGNORECASE).strip(" ,.")
+    base_prompt = re.sub(
+        r"\b(?:facing|looking)\s+(?:directly\s+)?(?:at|into|toward)?\s*(?:the\s+)?(?:camera|viewer|lens)\b",
+        "",
+        base_prompt,
+        flags=re.IGNORECASE,
+    ).strip(" ,.")
     base_prompt = _ensure_character_ethnicity_anchor(base_prompt, char, default_ethnicity)
 
     backdrop_color = "neutral light-grey"
@@ -5248,7 +5521,12 @@ def build_character_head_angle_ref_prompt(
     g_noun, brief, _ = _extract_char_role_and_traits(char)
     raw_base = char.get("visual_anchor_en") or char.get("portrait_prompt_en") or brief or char.get("name", "character")
     base_prompt = (_sanitize_character_ref_text(str(raw_base)) or str(char.get("name") or "character")).rstrip(" .")
-    base_prompt = re.sub(r"\bfacing\s+(?:the\s+)?camera\b", "", base_prompt, flags=re.IGNORECASE).strip(" ,.")
+    base_prompt = re.sub(
+        r"\b(?:facing|looking)\s+(?:directly\s+)?(?:at|into|toward)?\s*(?:the\s+)?(?:camera|viewer|lens)\b",
+        "",
+        base_prompt,
+        flags=re.IGNORECASE,
+    ).strip(" ,.")
     base_prompt = _ensure_character_ethnicity_anchor(base_prompt, char, default_ethnicity)
 
     backdrop_color = "neutral light-grey"
@@ -5305,7 +5583,12 @@ def build_character_master_ref_prompt(
     g_noun, brief, _ = _extract_char_role_and_traits(char)
     raw_base = char.get("visual_anchor_en") or char.get("portrait_prompt_en") or brief or char.get("name", "character")
     base_prompt = (_sanitize_character_ref_text(_strip_outfit_anatomy_hype(str(raw_base))) or str(char.get("name") or "character")).rstrip(" .")
-    base_prompt = re.sub(r"\bfacing\s+(?:the\s+)?camera\b", "", base_prompt, flags=re.IGNORECASE).strip(" ,.")
+    base_prompt = re.sub(
+        r"\b(?:facing|looking)\s+(?:directly\s+)?(?:at|into|toward)?\s*(?:the\s+)?(?:camera|viewer|lens)\b",
+        "",
+        base_prompt,
+        flags=re.IGNORECASE,
+    ).strip(" ,.")
     base_prompt = _ensure_character_ethnicity_anchor(base_prompt, char, default_ethnicity)
 
     raw_outfit = str(outfit_override_en if outfit_override_en is not None else (char.get("default_outfit_en") or "")).strip()
@@ -5513,7 +5796,14 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
     target_loc_id = getattr(args, "location_id", None)
     include_locations = bool(getattr(args, "include_locations", False)) or bool(target_loc_id)
     include_angle_heads = bool(getattr(args, "include_angle_heads", False))
+    keep_head_ref = bool(getattr(args, "keep_head_ref", False))
+    overwrite_uploaded = bool(getattr(args, "overwrite_uploaded", False))
     outfits_only = bool(getattr(args, "outfits_only", False))
+    uploaded_outfits_set = {
+        sanitize_slug(str(x), fallback_prefix="outfit")
+        for x in (bible.get("uploaded_outfits") or [])
+        if str(x).strip()
+    }
 
     engine, caps = resolve_image_engine(req_engine, visual_style, comfy_url, flux_url)
     print(f"[Phase 2A: GenRefs] Engine={engine}, Style={visual_style}")
@@ -5677,7 +5967,12 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                 )
 
                 # Step 1: Dedicated High-Res 1:1 Square Bare-Shoulders Headshot Ref
-                if force or not (head_bust_path.is_file() and head_bust_path.stat().st_size > 5000):
+                uploaded_slots = {str(s).strip().lower() for s in (char.get("uploaded_slots") or [])}
+                head_exists = head_bust_path.is_file() and head_bust_path.stat().st_size > 5000
+                head_is_uploaded = head_exists and ("head_bust" in uploaded_slots) and not overwrite_uploaded
+                if head_is_uploaded:
+                    print(f"  [Skip:Uploaded] Preserving user-uploaded head_bust ref: {head_bust_path.name}")
+                elif (force and not (keep_head_ref and head_exists)) or not head_exists:
                     head_prompt, head_bg = build_character_head_bust_ref_prompt(
                         char, visual_style, manga_sub, default_ethnicity=default_ethnicity
                     )
@@ -5709,7 +6004,12 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                     for ang_key, rel_field in (("side", "head_side_ref_rel"), ("back", "head_back_ref_rel")):
                         ang_path = refs_dir / f"{cid}__head_{ang_key}.png"
                         char[rel_field] = f"bible/refs/{cid}__head_{ang_key}.png"
-                        if not force and ang_path.is_file() and ang_path.stat().st_size > 5000:
+                        ang_slot_key = f"head_{ang_key}"
+                        ang_exists = ang_path.is_file() and ang_path.stat().st_size > 5000
+                        if ang_exists and ang_slot_key in uploaded_slots and not overwrite_uploaded:
+                            print(f"  [Skip:Uploaded] Preserving user-uploaded {ang_slot_key} ref: {ang_path.name}")
+                            continue
+                        if not force and ang_exists:
                             print(f"  [Skip] Head {ang_key} ref exists: {ang_path.name}")
                             continue
                         head_ref_list_a: List[str] = []
@@ -5751,7 +6051,10 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                         )
 
                 # Step 2: Full-Body Default Outfit Ref (locked to head_bust_path via <image1>/<Picture 1> or Native Ref)
-                if force or not (master_path.is_file() and master_path.stat().st_size > 5000):
+                master_exists = master_path.is_file() and master_path.stat().st_size > 5000
+                if master_exists and "full_body" in uploaded_slots and not overwrite_uploaded:
+                    print(f"  [Skip:Uploaded] Preserving user-uploaded full_body ref: {master_path.name}")
+                elif force or not master_exists:
                     head_ref_list: List[str] = []
                     head_ref_paths: List[Path] = []
                     if head_bust_path.is_file() and head_bust_path.stat().st_size > 5000:
@@ -5873,7 +6176,16 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                     continue
                 outfit_path = outfits_dir / f"{oid}.png"
                 o_entry["ref_image_rel"] = f"bible/outfits/{oid}.png"
-                if not force and outfit_path.is_file() and outfit_path.stat().st_size > 5000:
+                outfit_exists = outfit_path.is_file() and outfit_path.stat().st_size > 5000
+                outfit_is_uploaded = (
+                    outfit_exists
+                    and (bool(o_entry.get("uploaded_custom")) or oid in uploaded_outfits_set)
+                    and not overwrite_uploaded
+                )
+                if outfit_is_uploaded:
+                    print(f"  [Skip:Uploaded] Preserving user-uploaded outfit ref: {outfit_path.name}")
+                    continue
+                if not force and outfit_exists:
                     print(f"  [Skip] Scene outfit ref exists: {outfit_path.name}")
                     continue
                 head_bust_path = project_dir / "bible" / "refs" / f"{cid}__head_bust.png"
@@ -5934,7 +6246,11 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                 continue
             out_path = project_dir / "bible" / "locations" / f"{lid}.png"
             loc["ref_image_rel"] = f"bible/locations/{lid}.png"
-            if not force and out_path.is_file() and out_path.stat().st_size > 5000:
+            loc_exists = out_path.is_file() and out_path.stat().st_size > 5000
+            if loc_exists and bool(loc.get("uploaded_custom")) and not overwrite_uploaded:
+                print(f"  [Skip:Uploaded] Preserving user-uploaded location ref: {out_path.name}")
+                continue
+            if not force and loc_exists:
                 print(f"  [Skip] Location ref exists: {out_path.name}")
                 continue
 
@@ -7020,6 +7336,13 @@ def build_panel_prompt_with_refs(
     is_pov = bool(
         re.search(r"\b(?:\bpov\b|first[\s-]?person)\b", meta_cam_probe, re.IGNORECASE)
     )
+    is_frame_within_frame = (not is_ots) and (not is_rear_view) and (not is_pov) and bool(
+        re.search(
+            r"\b(?:frame[\s-]?within[\s-]?frame|peeking\s+shot|concealed\s+peeking|peeking\s+(?:from\s+)?behind|hidden\s+observer)\b",
+            explicit_cam_probe,
+            re.IGNORECASE,
+        )
+    )
     framing_label = ", ".join(framing_parts)
     if framing_focus == "body_detail":
         framing_prefix = (
@@ -7076,6 +7399,13 @@ def build_panel_prompt_with_refs(
         framing_prefix = (
             f"Candid film still, {framing_label} camera perspective — "
             "diagonal over-the-shoulder composition looking past the described foreground character's shoulder toward the focal subject across the space (strictly NO extra unnamed foreground person or extra shoulder). "
+        )
+    elif is_frame_within_frame:
+        framing_prefix = (
+            f"Candid film still, {framing_label} camera perspective — "
+            "FRAME-WITHIN-FRAME CONCEALED PEEKING COMPOSITION: "
+            "place the foreground blocking obstacle (pillar, wall edge, doorframe, curtain, blinds, or foliage) VERY CLOSE to the camera lens in the near foreground, dark and out-of-focus, physically blocking 35-50% of one edge (or both edges around a narrow gap); "
+            "tuck the hiding subject deeper in the midground directly BEHIND that foreground edge with one shoulder, half the torso, and part of the face physically cut off and hidden behind the obstacle — strictly NEVER place the subject standing unobstructed in front of the pillar/wall. "
         )
     elif is_reverse_angle:
         framing_prefix = (
@@ -8380,9 +8710,9 @@ def stage_vision_qa(project_dir: Path, args: argparse.Namespace) -> None:
                     "1. DUPLICATE / WRONG HEADCOUNT: cloned person, extra/two heads, fused bodies, ghost reflections, or missing main character.\n"
                     "2. ANATOMY & HAND/LIMB DEFECTS: extra hands/arms/legs (e.g. 3 hands), mutated/fused limbs, severely deformed/extra/missing fingers, twisted necks, detached body parts.\n"
                     "3. FACE, EYES & EXPRESSION DEFECTS: melted/distorted face, crossed/asymmetric/glitchy eyes, deformed mouth/teeth, wrong eye state (supposed to be sleeping/eyes closed but eyes are open, or vice versa), wrong gender/age.\n"
-                    "4. CAMERA ANGLE & FRAMING MISMATCH: rendered shot distance or camera angle clearly contradicts the requested Shot type / camera angle (e.g. requested Close-up/ECU but rendered Wide Shot, requested High-angle/Low-angle/Top-down/OTS but rendered flat Eye-level front view), or accidental awkward head cropping.\n"
-                    "5. IMPOSSIBLE 3D GEOMETRY, PHYSICS & ARTIFACTS: car seats facing backwards toward the driver, phone/laptop screen facing the camera while the user looks at the back of the device, floating props, melted/warped furniture, clothing merging into skin/objects, garbage text/watermarks, or multi-panel reference grid / comic border bleed.\n"
-                    "6. STORY / CLOTHING MISMATCH: image clearly contradicts the Thai story beat or keyframe prompt (e.g. supposed to be sleeping on bed but standing awake, wrong clothing/nudity state, garment in wrong anatomical place, or wrong location).\n"
+                    "4. CAMERA ANGLE & FRAMING MISMATCH: rendered shot distance or camera angle clearly contradicts the requested Shot type / camera angle (e.g. requested Close-up/ECU but rendered Wide Shot, requested High-angle/Low-angle/Top-down/OTS but rendered flat Eye-level front view, or requested Frame-within-Frame/peeking shot but rendered open unobstructed framing with the obstacle behind the subject), or accidental awkward head cropping.\n"
+                    "5. IMPOSSIBLE 3D GEOMETRY, PHYSICS & ARTIFACTS: car seats facing backwards toward the driver, motorcycle pillion passenger seated/standing side-by-side beside the rider's shoulder instead of behind them along the inline seat (or impossible mixed/floating legs when straddling vs sidesaddle, or legs resting on the hot right-side exhaust pipe), phone/laptop screen facing the camera while the user looks at the back of the device, floating props, melted/warped furniture, clothing merging into skin/objects, garbage text/watermarks, or multi-panel reference grid / comic border bleed.\n"
+                    "6. STORY / CLOTHING MISMATCH: image clearly contradicts the Thai story beat or keyframe prompt (e.g. supposed to be sleeping on bed but standing awake, peeking/hiding scene (แอบดู/แอบมอง/แอบซ่อนหลังเสา/ประตู/กำแพง) where the character stands fully exposed IN FRONT of the pillar/wall/doorway instead of physically occluded behind a close foreground edge, wrong clothing/nudity state, garment in wrong anatomical place, or wrong location).\n"
                     "7. CAMERA-STARING / NON-CANDID POSE: character stares directly into the camera lens or poses awkwardly for the camera instead of natural candid cinema acting.\n"
                     "8. INTIMATE / INTERACTION BODY ALIGNMENT & HIP GAP: in hugging, kissing, or sexual/penetration scenes, flag if both partners unnaturally twist their faces/chests outward toward the camera instead of facing each other, OR if there is a visible floating air gap between the man's waist/pelvis and the woman's groin (between-the-legs) or buttocks/rear groin (from-behind) during active penetration.\n"
                     "9. IDENTITY, HAIRSTYLE & OUTFIT CONSISTENCY AGAINST REFERENCE: when REFERENCE images are attached, flag noticeable face drift, changed hairstyle/length/color, or swapped outfits between characters.\n\n"
@@ -10130,6 +10460,149 @@ def run_self_test() -> None:
         )
         print("[PASS] Multi-angle single-person head refs (side/back) & automatic angle-aware selection")
 
+        # Concealed peeking / Frame-within-Frame validation & framing prefix regression tests
+        broken_peek_shot = {
+            "title": "The Hidden Observer",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Close-up",
+            "camera_angle": "Eye-level",
+            "character_ids": ["char_a"],
+            "thai_story_beat": "กานต์ยืนแอบดูอยู่หลังเสาปูนด้วยความรู้สึกที่ปนเปกันระหว่างอับอายและหลงใหล",
+            "keyframe_prompt_en": (
+                "A medium close-up of [char_a], a 16-year-old Thai boy with short black hair. "
+                "He is standing partially hidden behind an old concrete pillar in a three-quarter profile facing right. "
+                "His hands are clenched tightly at his sides."
+            ),
+        }
+        peek_issues = [code for code, _ in audit_shot_physics(broken_peek_shot, valid_char_ids={"char_a"})]
+        assert "peeking_missing_foreground_occlusion" in peek_issues, f"Expected peeking_missing_foreground_occlusion, got {peek_issues}"
+        assert "peeking_exposes_hidden_limbs" in peek_issues, f"Expected peeking_exposes_hidden_limbs, got {peek_issues}"
+
+        fixed_peek_shot = {
+            "title": "The Hidden Observer",
+            "framing_focus": "full_scene",
+            "shot_type": "Frame-within-Frame",
+            "camera_angle": "Eye-level",
+            "character_ids": ["char_a"],
+            "thai_story_beat": "กานต์ยืนแอบดูอยู่หลังเสาปูนด้วยความรู้สึกที่ปนเปกันระหว่างอับอายและหลงใหล",
+            "keyframe_prompt_en": (
+                "Frame-within-frame peeking shot, shallow depth of field. FOREGROUND LEFT, closest to the lens occupying the left 45% of the frame: "
+                "a massive rough weathered concrete pillar, dark and heavily blurred, physically blocking the left side of the image. "
+                "MIDGROUND directly behind the pillar's vertical edge: [char_a], a 16-year-old Thai boy with short black hair in a grey t-shirt, "
+                "stands tucked behind the concrete pillar with his left shoulder, left half of his torso, and left side of his face physically cut off and blocked behind the edge. "
+                "Only the right half of his face and his right eye lean cautiously past the pillar edge, gazing off-frame right."
+            ),
+        }
+        fixed_peek_issues = [code for code, _ in audit_shot_physics(fixed_peek_shot, valid_char_ids={"char_a"})]
+        assert not any(c.startswith("peeking_") for c in fixed_peek_issues), f"Fixed peeking shot should pass peeking checks, got {fixed_peek_issues}"
+
+        p_peek = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot=fixed_peek_shot,
+            char_map={"char_a": {"name": "Karn", "visual_anchor_en": "16-year-old Thai boy with short black hair"}},
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_a", "char_a.png")],
+            has_loc_ref=False,
+            intensity="sfw",
+        )
+        assert "frame-within-frame concealed peeking composition" in p_peek.lower(), (
+            f"Expected Frame-within-Frame peeking prefix in prompt: {p_peek}"
+        )
+        print("[PASS] Concealed peeking / Frame-within-Frame physics checks & foreground-blocker prefix")
+
+        # Motorcycle / Pillion passenger inline tandem geometry & 2 female postures (straddle vs sidesaddle) regression tests
+        broken_moto_shot = {
+            "title": "Night Ride Home",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level front",
+            "character_ids": ["char_a", "char_b"],
+            "thai_story_beat": "เขากำลังขี่มอเตอร์ไซค์โดยมีเธอนั่งซ้อนท้ายอยู่ข้างหลัง",
+            "keyframe_prompt_en": (
+                "Medium front view of a motorcycle at night. [char_a] sits on the motorcycle gripping the handlebars looking forward. "
+                "[char_b] sits beside him in a white shirt and dark skirt looking straight ahead."
+            ),
+        }
+        moto_issues = {code for code, _ in audit_shot_physics(broken_moto_shot, valid_char_ids={"char_a", "char_b"})}
+        assert "motorcycle_pillion_side_by_side" in moto_issues, f"Expected motorcycle_pillion_side_by_side, got {moto_issues}"
+        assert "motorcycle_pillion_missing_posture" in moto_issues, f"Expected motorcycle_pillion_missing_posture, got {moto_issues}"
+        assert "motorcycle_dead_on_front_angle" in moto_issues, f"Expected motorcycle_dead_on_front_angle, got {moto_issues}"
+
+        skirt_moto_msg = dict(audit_shot_physics(broken_moto_shot, valid_char_ids={"char_a", "char_b"})).get(
+            "motorcycle_pillion_missing_posture", ""
+        )
+        assert "SIDESADDLE" in skirt_moto_msg and "LEFT side" in skirt_moto_msg, (
+            f"Expected sidesaddle guidance for skirt beat, got: {skirt_moto_msg}"
+        )
+
+        valid_straddle_shot = {
+            "title": "Highway Cruise",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Wide",
+            "camera_angle": "90-degree side profile",
+            "character_ids": ["char_a", "char_b"],
+            "thai_story_beat": "เธอใส่กางเกงยีนส์นั่งคร่อมซ้อนท้ายมอเตอร์ไซค์กอดเอวเขา",
+            "keyframe_prompt_en": (
+                "Lateral 90-degree side-profile shot of a motorcycle moving right along a dimly lit street. "
+                "[char_a] sits at the front facing right with both hands gripping the handlebars. "
+                "[char_b] in jeans sits directly behind [char_a] on the rear pillion seat facing forward, "
+                "straddling the narrow seat with one leg on each side and feet resting on the left and right rear footpegs, "
+                "both arms wrapped firmly around his waist."
+            ),
+        }
+        straddle_issues = [c for c, _ in audit_shot_physics(valid_straddle_shot, valid_char_ids={"char_a", "char_b"}) if c.startswith("motorcycle_")]
+        assert not straddle_issues, f"Valid straddle shot should pass motorcycle checks, got {straddle_issues}"
+
+        valid_sidesaddle_shot = {
+            "title": "Win Ride",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Wide",
+            "camera_angle": "Front 3/4 diagonal from the left",
+            "character_ids": ["char_a", "char_b"],
+            "thai_story_beat": "เธอใส่กระโปรงนั่งไพล่ข้างซ้อนท้ายมอเตอร์ไซค์กลับบ้าน",
+            "keyframe_prompt_en": (
+                "Front 3/4 diagonal shot from the left side of a Honda Wave motorcycle on a quiet alley at night. "
+                "[char_a] sits at the front straddling the seat, leaning slightly forward gripping both handlebars facing down the road. "
+                "[char_b] wearing a white blouse and black skirt sits directly behind [char_a] on the rear pillion seat staggered behind his back along the single-file centerline, "
+                "sitting sidesaddle with her torso rotated 90 degrees to the left away from the right-side exhaust pipe, "
+                "both knees pressed neatly together and both legs draped off the left side with both feet resting on the left rear footpeg; "
+                "her right hand grips his waist and her left hand holds the rear grab rail."
+            ),
+        }
+        sidesaddle_issues = [c for c, _ in audit_shot_physics(valid_sidesaddle_shot, valid_char_ids={"char_a", "char_b"}) if c.startswith("motorcycle_")]
+        assert not sidesaddle_issues, f"Valid sidesaddle shot should pass motorcycle checks, got {sidesaddle_issues}"
+
+        conflicting_moto_shot = {
+            "title": "Mixed Posture",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Wide",
+            "camera_angle": "90-degree side profile",
+            "character_ids": ["char_a", "char_b"],
+            "thai_story_beat": "เธอนั่งซ้อนท้ายมอเตอร์ไซค์",
+            "keyframe_prompt_en": (
+                "Side-profile shot of a scooter. [char_a] sits at the front holding the handlebars. "
+                "[char_b] sits directly behind him on the rear pillion seat straddling the seat while sitting sidesaddle with both legs draped off the left side."
+            ),
+        }
+        conflict_issues = {c for c, _ in audit_shot_physics(conflicting_moto_shot, valid_char_ids={"char_a", "char_b"})}
+        assert "motorcycle_pillion_conflicting_posture" in conflict_issues, f"Expected conflict error, got {conflict_issues}"
+
+        parked_talk_shot = {
+            "title": "Handing Helmet",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Two-Shot",
+            "camera_angle": "Eye-level 3/4",
+            "character_ids": ["char_a", "char_b"],
+            "thai_story_beat": "ทั้งสองยืนคุยกันข้างรถมอเตอร์ไซค์ที่จอดอยู่",
+            "keyframe_prompt_en": (
+                "Medium two-shot outside a shophouse. [char_a] stands beside a parked motorcycle on frame-left facing right. "
+                "[char_b] stands on frame-right facing left listening to him."
+            ),
+        }
+        parked_issues = [c for c, _ in audit_shot_physics(parked_talk_shot, valid_char_ids={"char_a", "char_b"}) if c.startswith("motorcycle_")]
+        assert not parked_issues, f"Standing beside parked motorcycle must not trigger pillion defects, got {parked_issues}"
+        print("[PASS] Motorcycle / pillion tandem inline geometry & 2 female postures (straddle vs sidesaddle)")
+
     print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
 
 
@@ -10163,6 +10636,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--location-id", help="Target specific location ID")
     parser.add_argument("--include-locations", action="store_true")
     parser.add_argument("--include-angle-heads", action="store_true", help="Also generate separate single-person side & back head refs (__head_side.png, __head_back.png)")
+    parser.add_argument("--keep-head-ref", action="store_true", help="Preserve existing __head_bust.png (e.g. user-uploaded face) even when --force is passed")
+    parser.add_argument("--overwrite-uploaded", action="store_true", help="Allow --force to overwrite user-uploaded custom reference slots")
     parser.add_argument("--outfits-only", action="store_true", help="Generate only scene/bible outfit refs without regenerating head/master portraits")
     parser.add_argument("--use-location-ref", action="store_true")
     parser.add_argument("--two-pass-location-reangle", action="store_true", help="Pass 1: re-render empty location from shot's new camera angle and cache before Pass 2")

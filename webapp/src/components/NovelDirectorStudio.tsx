@@ -408,7 +408,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [draftBible, setDraftBible] = useState<NovelBible | null>(null);
   const [savingBible, setSavingBible] = useState(false);
   const [includeLocationsOnGen, setIncludeLocationsOnGen] = useState(false);
-  const [includeAngleHeadsOnGen, setIncludeAngleHeadsOnGen] = useState(false);
+  const [includeAngleHeadsOnGen, setIncludeAngleHeadsOnGen] = useState(true);
   const [showLocationsSection, setShowLocationsSection] = useState(true);
 
   // Phase 2 Storyboard state
@@ -1109,22 +1109,32 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   };
 
   const handleUploadEntityRef = async (
-    kind: 'character' | 'location',
+    kind: 'character' | 'location' | 'outfit',
     entityId: string,
-    file: File
+    file: File,
+    slot: 'full_body' | 'head_bust' | 'head_side' | 'head_back' | 'outfit' = 'full_body'
   ) => {
     if (!currentProject) return;
     try {
       const fd = new FormData();
       fd.append('project', currentProject.slug);
       fd.append('kind', kind);
+      fd.append('slot', slot);
       fd.append('entityId', entityId);
       fd.append('file', file);
       const res = await fetch('/api/novel/bible', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Upload ref failed');
       await loadProjects();
-      onNotify(`อัปโหลดรูป Ref สำหรับ ${entityId} แล้ว`, 'success');
+      const slotLabelMap: Record<string, string> = {
+        head_bust: 'หัว+ไหล่ (3/4)',
+        head_side: 'มุมข้าง 90°',
+        head_back: 'มุมหลัง',
+        full_body: 'เต็มตัว+ชุด',
+        outfit: 'ชุดฉาก',
+      };
+      const slotLabel = kind === 'location' ? 'สถานที่' : slotLabelMap[slot] || slot;
+      onNotify(`อัปโหลดรูป [${slotLabel}] สำหรับ ${entityId} เรียบร้อยแล้ว`, 'success');
     } catch (e: any) {
       onNotify(e.message, 'warn');
     }
@@ -2638,6 +2648,107 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                       const headRefImgSrc = headRefMeta
                         ? mediaUrl(`bible/refs/${headRefFname}`, headRefMeta.mtimeMs)
                         : '';
+                      const headSideFname = `${char.id}__head_side.png`;
+                      const headSideMeta = currentProject.files.refs[headSideFname];
+                      const headSideImgSrc = headSideMeta
+                        ? mediaUrl(`bible/refs/${headSideFname}`, headSideMeta.mtimeMs)
+                        : '';
+                      const headBackFname = `${char.id}__head_back.png`;
+                      const headBackMeta = currentProject.files.refs[headBackFname];
+                      const headBackImgSrc = headBackMeta
+                        ? mediaUrl(`bible/refs/${headBackFname}`, headBackMeta.mtimeMs)
+                        : '';
+
+                      // Collect character's outfits from both storyboard.scene_outfits and char.wardrobes
+                      const charOutfits: Array<{
+                        outfit_id: string;
+                        label_th: string;
+                        outfit_prompt_en: string;
+                      }> = [];
+                      const seenCharOids = new Set<string>();
+                      for (const so of currentProject.storyboard?.scene_outfits || []) {
+                        if (so.char_id === char.id && so.outfit_id && !seenCharOids.has(so.outfit_id)) {
+                          seenCharOids.add(so.outfit_id);
+                          charOutfits.push({
+                            outfit_id: so.outfit_id,
+                            label_th: so.label_th || so.outfit_id,
+                            outfit_prompt_en: so.outfit_prompt_en || '',
+                          });
+                        }
+                      }
+                      for (const wv of char.wardrobes || []) {
+                        if (wv.id && wv.id.toLowerCase() !== 'default' && !seenCharOids.has(wv.id)) {
+                          seenCharOids.add(wv.id);
+                          charOutfits.push({
+                            outfit_id: wv.id,
+                            label_th: wv.label_th || wv.id,
+                            outfit_prompt_en: wv.outfit_en || '',
+                          });
+                        }
+                      }
+
+                      const uploadedSlotSet = new Set(
+                        (char.uploaded_slots || []).map((s) => String(s).toLowerCase())
+                      );
+                      const renderSlotBox = (opts: {
+                        slot: 'head_bust' | 'head_side' | 'head_back' | 'full_body';
+                        label: string;
+                        badgeClass: string;
+                        src: string;
+                        emptyText: string;
+                        objectClass: string;
+                      }) => {
+                        const isUploadedLocked = Boolean(opts.src) && uploadedSlotSet.has(opts.slot);
+                        return (
+                        <div
+                          className={`w-[74px] h-[98px] rounded-lg bg-studio-900 border overflow-hidden shrink-0 flex items-center justify-center relative group ${
+                            isUploadedLocked ? 'border-emerald-400/80 ring-1 ring-emerald-400/40' : 'border-studio-700'
+                          }`}
+                        >
+                          {opts.src ? (
+                            <img
+                              src={opts.src}
+                              alt={`${char.name} ${opts.label}`}
+                              className={`w-full h-full ${opts.objectClass} cursor-pointer`}
+                              onClick={() => setLightboxUrl({ url: opts.src, title: `${char.name} (${opts.label})` })}
+                            />
+                          ) : (
+                            <span className="text-[9px] text-gray-500 text-center px-1 leading-tight whitespace-pre-line">
+                              {opts.emptyText}
+                            </span>
+                          )}
+                          {isUploadedLocked && (
+                            <span
+                              title="รูปอ้างอิงที่คุณอัปโหลด — ระบบจะล็อกไว้และไม่เจนทับ"
+                              className="absolute top-1 left-1 px-1 py-0.5 rounded bg-emerald-600/90 text-white text-[8px] font-bold leading-none pointer-events-none"
+                            >
+                              ล็อก
+                            </span>
+                          )}
+                          <label
+                            title={`อัปโหลดรูปใส่ช่อง ${opts.label} (เมื่ออัปโหลดแล้วระบบจะไม่เจนทับ)`}
+                            className="absolute top-1 right-1 w-5 h-5 rounded bg-black/75 hover:bg-indigo-600 text-gray-200 hover:text-white flex items-center justify-center cursor-pointer border border-white/15 transition"
+                          >
+                            <Upload className="w-2.5 h-2.5" />
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) handleUploadEntityRef('character', char.id, f, opts.slot);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                          <span
+                            className={`absolute bottom-0.5 left-0.5 right-0.5 text-[8.5px] font-semibold text-center bg-black/75 rounded px-0.5 py-0.5 pointer-events-none truncate ${opts.badgeClass}`}
+                          >
+                            {opts.label}
+                          </span>
+                        </div>
+                        );
+                      };
 
                       const updateChar = (patch: Partial<NovelCharacter>) => {
                         const next = [...characters];
@@ -2650,34 +2761,40 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                           key={char.id}
                           className="bg-studio-950 border border-studio-800 rounded-xl p-4 space-y-3"
                         >
-                          <div className="flex gap-3.5">
-                            <div className="flex gap-1.5 shrink-0">
-                              <div className="w-24 h-36 rounded-xl bg-studio-950 border border-studio-700 overflow-hidden shrink-0 flex items-center justify-center relative group p-0.5">
-                                {headRefImgSrc ? (
-                                  <img
-                                    src={headRefImgSrc}
-                                    alt={`${char.name} Head Bust`}
-                                    className="w-full h-full object-cover object-top cursor-pointer rounded-lg"
-                                    onClick={() => setLightboxUrl({ url: headRefImgSrc, title: `${char.name} (Head & Bare-Shoulders Ref)` })}
-                                  />
-                                ) : (
-                                  <span className="text-[10px] text-gray-500 text-center px-1.5 leading-tight">ยังไม่มีรูป<br/>หัว+ไหล่เปลือย</span>
-                                )}
-                                <span className="absolute bottom-1 left-1 right-1 text-[9px] text-center bg-black/70 text-cyan-200 rounded px-1 py-0.5 pointer-events-none">หัว+ไหล่</span>
-                              </div>
-                              <div className="w-28 h-36 rounded-xl bg-studio-950 border border-studio-700 overflow-hidden shrink-0 flex items-center justify-center relative group p-0.5">
-                                {refImgSrc ? (
-                                  <img
-                                    src={refImgSrc}
-                                    alt={char.name}
-                                    className="w-full h-full object-contain cursor-pointer rounded-lg"
-                                    onClick={() => setLightboxUrl({ url: refImgSrc, title: `${char.name} (Full-Body Outfit Ref)` })}
-                                  />
-                                ) : (
-                                  <span className="text-[10px] text-gray-500 text-center px-1.5 leading-tight">ยังไม่มีรูป<br/>เต็มตัว+ชุด</span>
-                                )}
-                                <span className="absolute bottom-1 left-1 right-1 text-[9px] text-center bg-black/70 text-indigo-200 rounded px-1 py-0.5 pointer-events-none">เต็มตัว+ชุด</span>
-                              </div>
+                          <div className="flex flex-col sm:flex-row gap-3">
+                            <div className="grid grid-cols-4 sm:grid-cols-2 gap-1.5 shrink-0 w-fit">
+                              {renderSlotBox({
+                                slot: 'head_bust',
+                                label: 'หัว+ไหล่',
+                                badgeClass: 'text-cyan-200',
+                                src: headRefImgSrc,
+                                emptyText: 'หัว+ไหล่\n(3/4)',
+                                objectClass: 'object-cover object-top',
+                              })}
+                              {renderSlotBox({
+                                slot: 'full_body',
+                                label: 'เต็มตัว+ชุด',
+                                badgeClass: 'text-indigo-200',
+                                src: refImgSrc,
+                                emptyText: 'เต็มตัว\n+ชุดหลัก',
+                                objectClass: 'object-contain',
+                              })}
+                              {renderSlotBox({
+                                slot: 'head_side',
+                                label: 'มุมข้าง 90°',
+                                badgeClass: 'text-emerald-200',
+                                src: headSideImgSrc,
+                                emptyText: 'มุมข้าง\n90°',
+                                objectClass: 'object-cover object-top',
+                              })}
+                              {renderSlotBox({
+                                slot: 'head_back',
+                                label: 'มุมหลัง',
+                                badgeClass: 'text-amber-200',
+                                src: headBackImgSrc,
+                                emptyText: 'มุมหลัง\n(OTS)',
+                                objectClass: 'object-cover object-top',
+                              })}
                             </div>
 
                             <div className="flex-1 min-w-0 space-y-2">
@@ -2721,34 +2838,96 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                               </p>
 
                               <div className="flex flex-wrap gap-1.5 pt-1">
+                                {headRefImgSrc && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      saveBibleAndGenRefs({
+                                        charId: char.id,
+                                        force: true,
+                                        keepHeadRef: true,
+                                        includeAngleHeads: true,
+                                      })
+                                    }
+                                    disabled={activeJob?.status === 'running'}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold flex items-center space-x-1"
+                                    title="เก็บรูปหัว+ไหล่ที่อัปโหลด/มีอยู่ไว้ แล้วเจนเต็มตัว+ชุด + มุมข้าง + มุมหลังใหม่โดยล็อกหน้าจากรูปนี้"
+                                  >
+                                    <Sparkles className="w-3 h-3" />
+                                    <span>เจนชุด+มุมจากหน้านี้</span>
+                                  </button>
+                                )}
+
                                 <button
                                   type="button"
                                   onClick={() =>
-                                    saveBibleAndGenRefs({ charId: char.id, force: true })
+                                    saveBibleAndGenRefs({
+                                      charId: char.id,
+                                      includeAngleHeads: true,
+                                    })
+                                  }
+                                  disabled={activeJob?.status === 'running'}
+                                  className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-600 text-white text-[11px] font-semibold flex items-center space-x-1"
+                                  title="ไม่ทับรูปเดิม — เจนเฉพาะมุมข้าง 90° และมุมหลัง (หรือช่องที่ยังขาด) โดยล็อกหน้าจาก หัว+ไหล่"
+                                >
+                                  <Sparkles className="w-3 h-3" />
+                                  <span>เจนหัวข้าง+หลัง</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    saveBibleAndGenRefs({
+                                      charId: char.id,
+                                      force: true,
+                                      includeAngleHeads: true,
+                                    })
                                   }
                                   disabled={activeJob?.status === 'running'}
                                   className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold flex items-center space-x-1"
-                                  title="เจนภาพ Ref แยก 2 รูป: (1) หัว+ไหล่เปลือยความละเอียดสูง และ (2) เต็มตัว+ชุดหลักที่ล็อกหน้าจากรูปแรก"
+                                  title="เจนใหม่ทั้งหมดครบทั้ง 4 ช่อง: หัว+ไหล่, มุมข้าง 90°, มุมหลัง และเต็มตัว+ชุด (จะทับรูปเดิม)"
                                 >
-                                  <Sparkles className="w-3 h-3" />
-                                  <span>{refImgSrc ? 'เจน Ref ใหม่ (หัว+ชุด)' : 'เจน Ref (หัว+ชุด)'}</span>
+                                  <RefreshCw className="w-3 h-3" />
+                                  <span>{refImgSrc ? 'เจนใหม่หมด (4 มุม)' : 'เจน Ref (4 มุม)'}</span>
                                 </button>
 
-                                <label className="px-2.5 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-200 text-[11px] font-semibold cursor-pointer flex items-center space-x-1">
+                                <label
+                                  className="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 text-cyan-200 text-[11px] font-semibold cursor-pointer flex items-center space-x-1 border border-cyan-500/30"
+                                  title="อัปโหลดรูปหน้า/อ้างอิงเข้าช่อง หัว+ไหล่ (เพื่อใช้ล็อกหน้าตอนเจนชุดและทุกฉาก)"
+                                >
                                   <Upload className="w-3 h-3" />
-                                  <span>อัปโหลดรูป</span>
+                                  <span>อัปโหลดหน้า</span>
                                   <input
                                     type="file"
                                     accept="image/*"
                                     className="hidden"
                                     onChange={(e) => {
                                       const f = e.target.files?.[0];
-                                      if (f) handleUploadEntityRef('character', char.id, f);
+                                      if (f) handleUploadEntityRef('character', char.id, f, 'head_bust');
+                                      e.target.value = '';
                                     }}
                                   />
                                 </label>
 
-                                {refImgSrc && (
+                                <label
+                                  className="px-2 py-1 rounded-lg bg-studio-800 hover:bg-studio-700 text-gray-200 text-[11px] font-semibold cursor-pointer flex items-center space-x-1"
+                                  title="อัปโหลดรูปเต็มตัว+ชุดหลัก"
+                                >
+                                  <Upload className="w-3 h-3" />
+                                  <span>อัปโหลดเต็มตัว</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      if (f) handleUploadEntityRef('character', char.id, f, 'full_body');
+                                      e.target.value = '';
+                                    }}
+                                  />
+                                </label>
+
+                                {(refImgSrc || headRefImgSrc) && (
                                   <button
                                     type="button"
                                     onClick={() => startNovelJob('vision-sync', { charId: char.id })}
@@ -2763,6 +2942,101 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                               </div>
                             </div>
                           </div>
+
+                          {charOutfits.length > 0 && (
+                            <div className="pt-1 border-t border-studio-800/80 space-y-1.5">
+                              <div className="flex items-center justify-between text-[10px] text-sky-300 font-semibold">
+                                <span>👗 ชุดฉากของ {char.name} ({charOutfits.length} ชุด)</span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    saveBibleAndGenRefs({ charId: char.id, outfitsOnly: true })
+                                  }
+                                  disabled={activeJob?.status === 'running'}
+                                  className="px-2 py-0.5 rounded bg-sky-700/60 hover:bg-sky-600 text-white text-[10px]"
+                                >
+                                  เจนชุดที่ขาด
+                                </button>
+                              </div>
+                              <div className="flex gap-2 overflow-x-auto pb-1">
+                                {charOutfits.map((o) => {
+                                  const oSlug = o.outfit_id.replace(/[^a-zA-Z0-9_-]/g, '_').toLowerCase();
+                                  const oMeta =
+                                    currentProject.files.outfits?.[`${o.outfit_id}.png`] ||
+                                    currentProject.files.outfits?.[`${oSlug}.png`];
+                                  const oFileKey =
+                                    currentProject.files.outfits?.[`${o.outfit_id}.png`]
+                                      ? `${o.outfit_id}.png`
+                                      : `${oSlug}.png`;
+                                  const oSrc = oMeta
+                                    ? mediaUrl(`bible/outfits/${oFileKey}`, oMeta.mtimeMs)
+                                    : '';
+                                  const isOutfitLocked =
+                                    Boolean(oSrc) &&
+                                    ((draftBible.uploaded_outfits || []).includes(o.outfit_id) ||
+                                      (draftBible.uploaded_outfits || []).includes(oSlug));
+                                  return (
+                                    <div
+                                      key={o.outfit_id}
+                                      className="w-[74px] shrink-0 space-y-0.5"
+                                      title={o.outfit_prompt_en || o.label_th}
+                                    >
+                                      <div
+                                        className={`w-[74px] h-[96px] rounded-lg bg-studio-900 border overflow-hidden relative flex items-center justify-center ${
+                                          isOutfitLocked ? 'border-emerald-400/80 ring-1 ring-emerald-400/40' : 'border-studio-700'
+                                        }`}
+                                      >
+                                        {oSrc ? (
+                                          <img
+                                            src={oSrc}
+                                            alt={o.label_th}
+                                            className="w-full h-full object-contain cursor-pointer"
+                                            onClick={() =>
+                                              setLightboxUrl({
+                                                url: oSrc,
+                                                title: `${char.name} — ${o.label_th}`,
+                                              })
+                                            }
+                                          />
+                                        ) : (
+                                          <span className="text-[9px] text-gray-500 text-center px-1">
+                                            ยังไม่มีรูป
+                                          </span>
+                                        )}
+                                        {isOutfitLocked && (
+                                          <span
+                                            title="รูปชุดที่คุณอัปโหลด — ระบบจะไม่เจนทับ"
+                                            className="absolute top-1 left-1 px-1 py-0.5 rounded bg-emerald-600/90 text-white text-[8px] font-bold leading-none pointer-events-none"
+                                          >
+                                            ล็อก
+                                          </span>
+                                        )}
+                                        <label
+                                          title={`อัปโหลดรูปชุด ${o.label_th}`}
+                                          className="absolute top-1 right-1 w-5 h-5 rounded bg-black/75 hover:bg-sky-600 text-gray-200 hover:text-white flex items-center justify-center cursor-pointer border border-white/15"
+                                        >
+                                          <Upload className="w-2.5 h-2.5" />
+                                          <input
+                                            type="file"
+                                            accept="image/*"
+                                            className="hidden"
+                                            onChange={(e) => {
+                                              const f = e.target.files?.[0];
+                                              if (f) handleUploadEntityRef('outfit', o.outfit_id, f, 'outfit');
+                                              e.target.value = '';
+                                            }}
+                                          />
+                                        </label>
+                                      </div>
+                                      <p className="text-[9px] text-gray-300 truncate text-center">
+                                        {o.label_th}
+                                      </p>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
 
                           <div className="space-y-2 text-[11px]">
                             <BilingualPromptField

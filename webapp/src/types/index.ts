@@ -342,6 +342,11 @@ export interface NovelCharacter {
   default_outfit_en: string;
   voice_profile_hint?: string;
   ref_image_rel: string;
+  head_ref_image_rel?: string;
+  head_side_ref_rel?: string;
+  head_back_ref_rel?: string;
+  uploaded_slots?: string[];
+  wardrobes?: Array<{ id: string; label_th?: string; outfit_en: string }>;
   skip_ref?: boolean;
 }
 
@@ -352,6 +357,7 @@ export interface NovelLocation {
   visual_prompt_en: string;
   lighting_lock_en: string;
   ref_image_rel: string;
+  uploaded_custom?: boolean;
 }
 
 export interface NovelBible {
@@ -362,6 +368,7 @@ export interface NovelBible {
   manga_sub_style: MangaSubStyle;
   visual_style_prompt: string;
   global_color_palette: string;
+  uploaded_outfits?: string[];
   updated_at?: string;
   characters: NovelCharacter[];
   locations: NovelLocation[];
@@ -492,6 +499,7 @@ export interface NovelStoryboard {
     outfit_prompt_en: string;
     used_in_shots?: number[];
     ref_image_rel?: string;
+    uploaded_custom?: boolean;
   }>;
   shots: NovelShot[];
 }
@@ -551,6 +559,7 @@ export interface NovelProject {
   comicPages?: MangaComicPages | null;
   files: {
     refs: Record<string, { size: number; mtimeMs: number }>;
+    outfits?: Record<string, { size: number; mtimeMs: number }>;
     locations: Record<string, { size: number; mtimeMs: number }>;
     panels: Record<string, { size: number; mtimeMs: number }>;
   };

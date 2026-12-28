@@ -51,6 +51,7 @@ export async function GET(req: NextRequest) {
       const comicPages = safeReadJson(path.join(pdir, 'storyboard', 'comic_pages.json'));
 
       const refs = listFilesMap(path.join(pdir, 'bible', 'refs'), ['.png', '.jpg', '.jpeg', '.webp']);
+      const outfits = listFilesMap(path.join(pdir, 'bible', 'outfits'), ['.png', '.jpg', '.jpeg', '.webp']);
       const locations = listFilesMap(path.join(pdir, 'bible', 'locations'), ['.png', '.jpg', '.jpeg', '.webp']);
       const panels = listFilesMap(path.join(pdir, 'storyboard', 'panels'), ['.png', '.jpg', '.jpeg', '.webp']);
 
@@ -63,6 +64,7 @@ export async function GET(req: NextRequest) {
         comicPages,
         files: {
           refs,
+          outfits,
           locations,
           panels,
         },
