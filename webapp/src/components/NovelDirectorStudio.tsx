@@ -59,7 +59,7 @@ import {
 } from '../types';
 import { DEFAULT_OLLAMA_MODEL, OPENROUTER_PRESET_MODELS, formatColabModelLabel, formatOllamaModelLabel } from '../lib/promptPlus';
 import { triggerStudioAlert } from '../lib/studioAlerts';
-import { containsThai, translateBatchLightweight } from '../lib/lightTranslate';
+import { containsThai, translateBatchLightweight, translateLightweight } from '../lib/lightTranslate';
 import { BilingualPromptField } from './BilingualPromptField';
 
 type ShotThaiField = 'keyframe_prompt_en' | 'motion_prompt_en' | 'audio_prompt_en';
@@ -408,6 +408,11 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   // Phase 1 Bible editing state
   const [draftBible, setDraftBible] = useState<NovelBible | null>(null);
   const [savingBible, setSavingBible] = useState(false);
+  const [translatingOutfitCharId, setTranslatingOutfitCharId] = useState<string | null>(null);
+  const [enhancingOutfitCharId, setEnhancingOutfitCharId] = useState<string | null>(null);
+  const [outfitFieldVer, setOutfitFieldVer] = useState<Record<string, number>>({});
+  const isBibleDirtyRef = useRef(false);
+  const prevBibleSlugRef = useRef<string | null>(null);
   const [includeLocationsOnGen, setIncludeLocationsOnGen] = useState(false);
   const [includeAngleHeadsOnGen, setIncludeAngleHeadsOnGen] = useState(true);
   const [showLocationsSection, setShowLocationsSection] = useState(true);
@@ -634,10 +639,17 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   }, [activeCinemaStyle?.id, activeCinemaStyle?.updated_at]);
 
   useEffect(() => {
-    if (currentProject?.bible) {
-      setDraftBible(JSON.parse(JSON.stringify(currentProject.bible)));
-    } else {
+    const slugNow = currentProject?.slug || null;
+    const slugChanged = slugNow !== prevBibleSlugRef.current;
+    prevBibleSlugRef.current = slugNow;
+    if (!currentProject?.bible) {
+      isBibleDirtyRef.current = false;
       setDraftBible(null);
+      return;
+    }
+    if (slugChanged || !isBibleDirtyRef.current) {
+      isBibleDirtyRef.current = false;
+      setDraftBible(JSON.parse(JSON.stringify(currentProject.bible)));
     }
   }, [currentProject?.slug, currentProject?.bible?.updated_at]);
 
@@ -1077,6 +1089,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
         const d = await res.json();
         throw new Error(d.error || 'Save Bible failed');
       }
+      isBibleDirtyRef.current = false;
       await loadProjects();
       onNotify('บันทึก Character & Location Bible แล้ว', 'success');
     } catch (e: any) {
@@ -1104,6 +1117,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
             locations: draftBible.locations,
           }),
         });
+        isBibleDirtyRef.current = false;
       } catch {
         // non-fatal; proceed with gen-refs
       }
@@ -2922,9 +2936,14 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                       };
 
                       const updateChar = (patch: Partial<NovelCharacter>) => {
-                        const next = [...characters];
-                        next[idx] = { ...char, ...patch };
-                        setDraftBible({ ...draftBible, characters: next });
+                        isBibleDirtyRef.current = true;
+                        setDraftBible((prev) => {
+                          if (!prev) return prev;
+                          const next = prev.characters.map((item) =>
+                            item.id === char.id ? { ...item, ...patch } : item
+                          );
+                          return { ...prev, characters: next };
+                        });
                       };
 
                       return (
@@ -3275,55 +3294,167 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                     <label className="text-[10px] text-sky-300 font-semibold">
                                       👕 แนะนำชุด (ไทย/EN — ยึดสถานที่/อาชีพ)
                                     </label>
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        const hint = String(char.outfit_hint_th || '').trim();
-                                        if (!hint) {
-                                          onNotify('กรุณาพิมพ์คำแนะนำชุดก่อนครับ', 'warn');
-                                          return;
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          enhancingOutfitCharId === char.id ||
+                                          translatingOutfitCharId === char.id
                                         }
-                                        try {
-                                          const hasThai = /[\u0E00-\u0E7F]/.test(hint);
-                                          let outfitEn = hint;
-                                          if (hasThai) {
-                                            const tr = await fetch('/api/translate', {
+                                        onClick={async () => {
+                                          setEnhancingOutfitCharId(char.id);
+                                          try {
+                                            const res = await fetch('/api/novel/enhance-outfit', {
                                               method: 'POST',
                                               headers: { 'Content-Type': 'application/json' },
-                                              body: JSON.stringify({ text: hint, direction: 'th2en' }),
+                                              body: JSON.stringify({
+                                                project: currentProject?.slug,
+                                                charId: char.id,
+                                                hintTh: String(char.outfit_hint_th || '').trim(),
+                                                currentOutfitEn: String(char.default_outfit_en || '').trim(),
+                                                outfitGuidanceTh: String(draftBible.outfit_guidance_th || '').trim(),
+                                                llmUrl: connection.llmUrl,
+                                                llmModel: connection.llmModel,
+                                                llmApiKey: connection.llmApiKey,
+                                              }),
                                             });
-                                            const td = await tr.json();
-                                            if (!tr.ok || !td.translatedText) {
-                                              throw new Error(td.error || 'แปลคำแนะนำชุดไม่สำเร็จ');
+                                            const data = await res.json().catch(() => ({}));
+                                            if (!res.ok || !data.outfit_en) {
+                                              throw new Error(data.error || 'ให้ LLM ช่วยขยายชุดไม่สำเร็จ');
                                             }
-                                            outfitEn = String(td.translatedText).trim();
+                                            if (data.bible) {
+                                              isBibleDirtyRef.current = false;
+                                              setDraftBible(data.bible);
+                                            } else {
+                                              const nextPatch = { default_outfit_en: String(data.outfit_en) };
+                                              setDraftBible((prev) =>
+                                                prev
+                                                  ? {
+                                                      ...prev,
+                                                      characters: prev.characters.map((item) =>
+                                                        item.id === char.id ? { ...item, ...nextPatch } : item
+                                                      ),
+                                                    }
+                                                  : prev
+                                              );
+                                            }
+                                            setOutfitFieldVer((prev) => ({
+                                              ...prev,
+                                              [char.id]: (prev[char.id] || 0) + 1,
+                                            }));
+                                            await loadProjects(true);
+                                            onNotify(
+                                              `LLM ปรับชุด ${char.name} แล้ว${
+                                                data.summary_th ? `: ${data.summary_th}` : ''
+                                              } — กด "เจนชุด+มุมจากหน้านี้" เพื่อสร้างรูปใหม่ได้เลย`,
+                                              'success'
+                                            );
+                                          } catch (err: any) {
+                                            onNotify(err?.message || 'Enhance ชุดไม่สำเร็จ', 'warn');
+                                          } finally {
+                                            setEnhancingOutfitCharId(null);
                                           }
-                                          updateChar({ default_outfit_en: outfitEn });
-                                          onNotify(
-                                            `อัปเดต Default Outfit ของ ${char.name} แล้ว — กด "บันทึก Bible" และ "เจนชุด+มุมจากหน้านี้" เพื่อเจนรูปชุดใหม่`,
-                                            'success'
-                                          );
-                                        } catch (err: any) {
-                                          onNotify(err?.message || 'แปลไม่สำเร็จ', 'warn');
+                                        }}
+                                        title="ให้ LLM ช่วยออกแบบและขยายรายละเอียดชุด (เสื้อ/เลเยอร์/กางเกง/รองเท้า/สี/เนื้อผ้า) ให้เหมาะกับสถานที่และอาชีพ แล้วบันทึกทันที"
+                                        className="px-1.5 py-0.5 rounded bg-fuchsia-700/80 hover:bg-fuchsia-600 disabled:opacity-50 text-white text-[9.5px] font-semibold flex items-center gap-1 shrink-0"
+                                      >
+                                        {enhancingOutfitCharId === char.id ? (
+                                          <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                        ) : (
+                                          <Sparkles className="w-2.5 h-2.5" />
+                                        )}
+                                        <span>
+                                          {enhancingOutfitCharId === char.id
+                                            ? 'กำลังคิด...'
+                                            : 'LLM ขยายชุด'}
+                                        </span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={
+                                          translatingOutfitCharId === char.id ||
+                                          enhancingOutfitCharId === char.id
                                         }
-                                      }}
-                                      title="แปลคำแนะนำชุดเป็นภาษาอังกฤษและใส่ลง Default Outfit (EN) ของตัวละครนี้ทันที"
-                                      className="px-1.5 py-0.5 rounded bg-sky-700/70 hover:bg-sky-600 text-white text-[9.5px] font-semibold flex items-center gap-1 shrink-0"
-                                    >
-                                      <Languages className="w-2.5 h-2.5" />
-                                      <span>นำไปใช้เป็นชุดหลัก</span>
-                                    </button>
+                                        onClick={async () => {
+                                          const hint = String(char.outfit_hint_th || '').trim();
+                                          if (!hint) {
+                                            onNotify('กรุณาพิมพ์คำแนะนำชุดก่อนครับ', 'warn');
+                                            return;
+                                          }
+                                          setTranslatingOutfitCharId(char.id);
+                                          try {
+                                            const outfitEn = containsThai(hint)
+                                              ? String(await translateLightweight(hint, 'th2en')).trim()
+                                              : hint;
+                                            const patch = {
+                                              outfit_hint_th: hint,
+                                              default_outfit_en: outfitEn,
+                                            };
+                                            setDraftBible((prev) => {
+                                              if (!prev) return prev;
+                                              return {
+                                                ...prev,
+                                                characters: prev.characters.map((item) =>
+                                                  item.id === char.id ? { ...item, ...patch } : item
+                                                ),
+                                              };
+                                            });
+                                            setOutfitFieldVer((prev) => ({
+                                              ...prev,
+                                              [char.id]: (prev[char.id] || 0) + 1,
+                                            }));
+                                            if (currentProject) {
+                                              const saveRes = await fetch('/api/novel/bible', {
+                                                method: 'POST',
+                                                headers: { 'Content-Type': 'application/json' },
+                                                body: JSON.stringify({
+                                                  project: currentProject.slug,
+                                                  character: { ...char, ...patch },
+                                                }),
+                                              });
+                                              if (!saveRes.ok) {
+                                                const sd = await saveRes.json().catch(() => ({}));
+                                                throw new Error(sd.error || 'บันทึกชุดหลักไม่สำเร็จ');
+                                              }
+                                              isBibleDirtyRef.current = false;
+                                            }
+                                            onNotify(
+                                              `บันทึก Default Outfit ของ ${char.name} แล้ว — กด "เจนชุด+มุมจากหน้านี้" เพื่อเจนรูปชุดใหม่ได้เลย`,
+                                              'success'
+                                            );
+                                          } catch (err: any) {
+                                            onNotify(err?.message || 'แปลหรือบันทึกชุดไม่สำเร็จ', 'warn');
+                                          } finally {
+                                            setTranslatingOutfitCharId(null);
+                                          }
+                                        }}
+                                        title="แปลคำแนะนำชุดเป็นภาษาอังกฤษ, ใส่ลง Default Outfit (EN) และบันทึกทันที"
+                                        className="px-1.5 py-0.5 rounded bg-sky-700/70 hover:bg-sky-600 disabled:opacity-50 text-white text-[9.5px] font-semibold flex items-center gap-1 shrink-0"
+                                      >
+                                        {translatingOutfitCharId === char.id ? (
+                                          <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                                        ) : (
+                                          <Languages className="w-2.5 h-2.5" />
+                                        )}
+                                        <span>
+                                          {translatingOutfitCharId === char.id
+                                            ? 'กำลังแปล...'
+                                            : 'นำไปใช้'}
+                                        </span>
+                                      </button>
+                                    </div>
                                   </div>
                                   <input
                                     type="text"
                                     value={char.outfit_hint_th || ''}
                                     onChange={(e) => updateChar({ outfit_hint_th: e.target.value })}
-                                    placeholder="เช่น ชุดเดินป่า เสื้อแขนยาวสีเขียวขี้ม้า กางเกงคาร์โก้ รองเท้าบูทเดินป่า"
+                                    placeholder="เช่น ชุดเดินป่า เสื้อยืดและเสื้อเชิ้ตคลุม กางเกงขาสั้นเดินป่า รองเท้าเดินป่า"
                                     className="w-full bg-studio-900 border border-sky-700/50 focus:border-sky-400 rounded-lg px-2 py-1 text-[11px] text-white placeholder:text-gray-500 outline-none"
                                   />
                                 </div>
                                 <BilingualPromptField
-                                  label="Default Outfit (EN — แนวทางชุดพื้นฐานให้ LLM เขียนลง Prompt)"
+                                  key={`outfit-${char.id}-${outfitFieldVer[char.id] || 0}`}
+                                  label="Default Outfit (EN — แก้ไขตรงนี้ได้โดยตรง)"
                                   rows={2}
                                   compact
                                   value={char.default_outfit_en}

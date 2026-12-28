@@ -7107,9 +7107,13 @@ def stage_gen_refs(project_dir: Path, args: argparse.Namespace) -> None:
                         if use_local_tela_minimax
                         else ((768, 1152) if use_local_qwen_comfy else (896, 1344))
                     )
+                    _outfit_low_fb = str(char.get("default_outfit_en") or "").lower()
+                    neg_full_body = neg_ref + ", floating objects, floating props, detached props"
+                    if not re.search(r"\b(?:strapless|tube\s+top|off[\s-]?shoulder|bikini|lingerie|swimsuit|bare\s+shoulders?)\b", _outfit_low_fb):
+                        neg_full_body += ", strapless, tube top, bare shoulders"
                     _render_single_ref_image(
                         ref_prompt_txt=ref_prompt,
-                        neg_txt=neg_ref,
+                        neg_txt=neg_full_body,
                         out_img_path=master_path,
                         rw=port_w,
                         rh=port_h,
