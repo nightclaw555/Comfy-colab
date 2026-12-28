@@ -49,7 +49,128 @@ const PARTIAL_OR_DISRUPTED_EN_RE =
   /\b(?:torn|ripped|shredded|tattered|unbuttoned|unbuttoning|unfastened|unfastening|unzipped|unzipping|parted\s+open|pulled\s+(?:down|up|aside|open|off)|lifted\s+up|hiked\s+up|pushed\s+(?:down|up|aside|open)|slipped\s+off|hanging\s+off|falling\s+off|partially\s+(?:undressed|naked|nude|clothed|unclothed)|half[- ]?naked|half[- ]?dressed|undressed|topless|bottomless|shirtless|pantless|stripped|bare\s+(?:chest|breasts?|nipples?|torso|back|buttocks?|hips?|thighs?|groin|vulva|penis|genitals?)|(?:reveal(?:s|ed|ing)?|expos(?:e|es|ed|ing))\s+(?:her|his|their)?[^.,;]{0,45}\b(?:breasts?|nipples?|chest|buttocks?|groin|vulva|penis|underwear|panties|bra|bare\s+skin)\b|in\s+(?:her|his|their)\s+(?:underwear|lingerie|bra|panties|boxers|briefs)|(?:dress|shirt|blouse|top|robe|skirt|pants|trousers|jeans|shorts|clothes|clothing|garment)\s+(?:is\s+|are\s+)?(?:torn|ripped|shredded|unbuttoned|opened|open|parted|lifted|hiked|pulled\s+(?:down|up|open|aside)|pushed\s+(?:down|up|aside)|lowered|removed|off|disheveled|askew|bunched\s+up)|open\s+(?:shirt|dress|robe|blouse|top|front)|around\s+(?:his|her)\s+(?:knees|ankles))\b/i;
 
 const PARTIAL_OR_DISRUPTED_TH_RE =
-  /กระชากเสื้อ|ฉีกเสื้อ|ฉีกชุด|ฉีกกระโปรง|เสื้อขาด|ชุดขาด|ผ้าขาด|กระโปรงขาด|ขาดวิ่น|ปลดกระดุม|แกะกระดุม|แหวกเสื้อ|แหวกชุด|แหวกอก|เลิกกระโปรง|ถลกกระโปรง|ถลกชุด|ถลกเสื้อ|ดึงเสื้อขึ้น|ดึงชุดขึ้น|เปิดเสื้อ|เปิดชุด|เปิดอก|รูดซิปลง|รูดซิปออก|ถอดเสื้อ|ถอดกางเกง|ถอดกระโปรง|ถอดเดรส|ถอดชุดชั้นใน|ถอดกางเกงใน|ถอดยกทรง|ถอดบรา|เปลือยท่อนบน|เปลือยอก|เปลือยท่อนล่าง|เผย(?:ให้เห็น)?(?:ปทุมถัน|หน้าอก|ทรวงอก|เนินอก|เรือนร่าง|บั้นท้าย|แก่นกาย)|ร่นกางเกง|ดึงกางเกงลง|รูดกางเกงลง|ชุดหลุดลุ่ย|เสื้อหลุด|สายเสื้อหลุด|หลุดจากไหล่|ชุดชั้นใน|กึ่งเปลือย|เหลือเพียงชุดชั้นใน|ไม่ใส่กางเกง|ไม่ใส่เสื้อ/i;
+  /กระชากเสื้อ|ฉีกเสื้อ|ฉีกชุด|ฉีกกระโปรง|เสื้อขาด|ชุดขาด|ผ้าขาด|กระโปรงขาด|ขาดวิ่น|ปลดกระดุม|แกะกระดุม|แหวกเสื้อ|แหวกชุด|แหวกอก|เลิกกระโปรง|ถลกกระโปรง|ถลกชุด|ถลกเสื้อ|ดึงเสื้อขึ้น|ดึงชุดขึ้น|เปิดเสื้อ|เปิดชุด|เปิดอก|รูดซิปลง|รูดซิปออก|ถอดเสื้อ|ถอดกางเกง|ถอดกระโปรง|ถอดเดรส|ถอดชุดชั้นใน|ถอดกางเกงใน|ถอดยกทรง|ถอดบรา|เปลือยท่อนบน|เปลือยอก|เปลือยท่อนล่าง|เผย(?:ให้เห็น)?(?:ปทุมถัน|หน้าอก|ทรวงอก|เนินอก|เรือนร่าง|บั้นท้าย|แก่นกาย)|ร่นกางเกง|ดึงกางเกงลง|รูดกางเกงลง|ร่นขึ้น|ร่นลง|ชุดหลุดลุ่ย|เสื้อผ้าหลุดลุ่ย|หลุดลุ่ย|หลุดบางส่วน|เสื้อหลุด|สายเสื้อหลุด|สายเดรสหลุด|หลุดจากไหล่|หล่นจากไหล่|ชุดชั้นใน|กึ่งเปลือย|เหลือเพียงชุดชั้นใน|ไม่ใส่กางเกง|ไม่ใส่เสื้อ/i;
+
+const EXPLICIT_TEAR_TH_RE =
+  /ฉีก(?:เสื้อ|ผ้า|กระโปรง|ชุด|ขาด)?|ขาดวิ่น|ฉีกขาด|กระชาก(?:เสื้อ|ผ้า|กระโปรง|ชุด)?[^.]{0,12}ขาด|(?:เสื้อ|ผ้า|กระโปรง|ชุด|เดรส)(?:ที่)?ขาด/i;
+
+const EXPLICIT_TEAR_EN_RE = /\b(?:torn|ripped|shredded|tattered|tearing|ripping)\b/i;
+
+const DISHEVELED_TH_EN_RE =
+  /หลุดลุ่ย|หลุดบางส่วน|ยับยู่ยี่|ไม่เรียบร้อย|สาย(?:เสื้อ|เดรส|ชุดชั้นใน|บรา)หลุด|(?:เสื้อ|ชุด|เดรส|ผ้า)(?:หลุด|หล่น|เอียง)(?:ลง|จากไหล่|บางส่วน)?|ปลดกระดุม|ร่น(?:ขึ้น|ลง)|\b(?:disheveled|rumpled|messy\s+(?:clothes|dress|shirt|outfit)|askew|slipped\s+off|partially\s+undone|hanging\s+loosely)\b/i;
+
+const SKIN_MARKS_TH_EN_RE =
+  /รอยแดง|จ้ำแดง|รอยนิ้วมือ|รอยมือ(?:จับ)?|รอยบีบ|รอยช้ำ|รอยแดงคล้ำ|รอยจ้ำ|รอยดูด|รอยจูบ|คิสมาร์ค|รอยรัก|รอยข่วน(?:แดง)?|รอยกัด(?:เบา|จาง)?|\b(?:finger\s+marks?|grip\s+marks?|hand\s+marks?|red\s+marks?|dark\s+red\s+marks?|crimson\s+marks?|hickeys?|love\s+bites?|kiss\s+marks?|bruis(?:e|es|ed|ing)|flushed\s+marks?|pressure\s+marks?|red\s+blotch(?:es)?|red\s+patches?)\b/i;
+
+const EXPLICIT_BLOOD_WOUND_RE =
+  /เลือด|โลหิต|บาดแผล|แผลเปิด|แผลฉีก|แทง|ฟัน|กรีด|มีด|ยิง|ตบ(?:หน้า)?จนเลือด|\b(?:blood|bleed(?:s|ing)?|bloody|bleed-through|open\s+wound|wound(?:s|ed)?|gash|laceration|slash(?:ed)?|stab(?:bed)?|gunshot|gore|scab|dripping\s+red)\b/i;
+
+function isExplicitlyTornState(notes: string[] = []): boolean {
+  const joined = (notes || []).join(' ');
+  return EXPLICIT_TEAR_TH_RE.test(joined) || EXPLICIT_TEAR_EN_RE.test(joined);
+}
+
+/**
+ * Clean up two frequent LLM drift patterns when rewriting prompts:
+ * 1) Disheveled / partially-undone Thai clothing ('หลุดลุ่ย', 'หลุดบางส่วน') turned into 'torn' or leaked ALL-CAPS headers.
+ * 2) Non-bleeding skin marks ('รอยแดง', 'จ้ำแดง', 'รอยนิ้วมือ', 'คิสมาร์ค') phrased as 'dark red finger marks' (looks like blood).
+ */
+export function sanitizeDisheveledAndSkinMarksPrompt(
+  prompt: string,
+  negativePrompt: string,
+  thaiText: string
+): { keyframePromptEn: string; negativePromptEn: string } {
+  let out = String(prompt || '').trim();
+  let neg = String(negativePrompt || '').trim();
+  const th = String(thaiText || '');
+  if (!out) return { keyframePromptEn: out, negativePromptEn: neg };
+
+  const hasThTear = EXPLICIT_TEAR_TH_RE.test(th);
+  const hasThDisheveled = DISHEVELED_TH_EN_RE.test(th);
+  const hasBloodIntent = EXPLICIT_BLOOD_WOUND_RE.test(th) || EXPLICIT_BLOOD_WOUND_RE.test(out);
+
+  out = out.replace(
+    /\bPARTIALLY\s+UNDRESSED\s*\/\s*(?:DISRUPTED|DISHEVELED|TORN)\s+/gi,
+    hasThTear || (!hasThDisheveled && EXPLICIT_TEAR_EN_RE.test(out))
+      ? 'partially torn and undone '
+      : 'disheveled, partially undone '
+  );
+
+  if (hasThDisheveled && !hasThTear) {
+    out = out
+      .replace(/\btorn\s+and\s+unbuttoned\b/gi, 'slipped askew, rumpled, and unbuttoned')
+      .replace(/\bunbuttoned\s+and\s+torn\b/gi, 'unbuttoned, rumpled, and slipped askew')
+      .replace(/\btorn,\s*unbuttoned\b/gi, 'slipped askew, unbuttoned')
+      .replace(/\b(?:torn\s+and\s+ripped|ripped\s+and\s+torn)\b/gi, 'disheveled and rumpled')
+      .replace(/\b(?:that|which)\s+is\s+torn\b/gi, 'with intact unripped fabric slipped loosely askew')
+      .replace(/\b(?:torn|ripped|shredded|tattered)\b/gi, 'disheveled');
+
+    const antiTear = ['torn clothes', 'ripped fabric', 'shredded dress', 'holes in clothing', 'tattered rags'].filter(
+      (t) => !neg.toLowerCase().includes(t)
+    );
+    if (antiTear.length > 0) {
+      neg = neg ? `${neg.replace(/,\s*$/, '')}, ${antiTear.join(', ')}` : antiTear.join(', ');
+    }
+  }
+
+  if (!hasBloodIntent) {
+    const subs: Array<[RegExp, string]> = [
+      [
+        /\b(?:is\s+)?adorned\s+with\s+(?:distinct,?\s+)?(?:dark|deep|bright|vivid|blood)[-\s]?red\s+(?:finger|grip|hand|thumb|palm)\s+marks?\b/gi,
+        'shows faint, soft pinkish-red flushed finger-shaped grip impressions beneath smooth dry intact skin',
+      ],
+      [
+        /\b(?:distinct,?\s+)?(?:dark|deep|bright|vivid|blood)[-\s]?red\s+(?:finger|grip|hand|thumb|palm)\s+marks?\b/gi,
+        'faint, soft pinkish-red flushed finger-shaped grip impressions beneath smooth dry intact skin',
+      ],
+      [
+        /\b(?:dark|deep|crimson|blood[-\s]?red)\s+(?:hickeys?|kiss\s+marks?|love\s+bites?)\b/gi,
+        'faint, soft rose-violet hickey marks beneath smooth dry intact skin',
+      ],
+      [
+        /\b(?:distinct,?\s+)?(?:dark|deep|crimson|blood[-\s]?red)\s+(?:bruis(?:e|es|ing)|red\s+marks?|marks?|blotches?|patches?)\b/gi,
+        'faint, soft muted pink-plum flushed skin marks beneath smooth dry intact skin',
+      ],
+      [
+        /\b(?:dark|deep|blood)[-\s]?red\s+(?:fingerprints?|handprints?)\b/gi,
+        'faint rosy-pink flushed grip impressions beneath smooth dry intact skin',
+      ],
+      [/\bblood[-\s]?red\s+(?:mark|marks|blush|flush|hue|tint)\b/gi, 'soft rosy-pink flush'],
+    ];
+    let replaced = false;
+    for (const [re, rep] of subs) {
+      const next = out.replace(re, rep);
+      if (next !== out) {
+        out = next;
+        replaced = true;
+      }
+    }
+    if (replaced && !out.toLowerCase().includes('intact skin')) {
+      out = `${out} The skin surface is smooth, clean, and dry.`;
+    }
+    if (SKIN_MARKS_TH_EN_RE.test(th) || SKIN_MARKS_TH_EN_RE.test(out)) {
+      const antiBlood = [
+        'blood',
+        'bleeding',
+        'bloody smears',
+        'open wound',
+        'cuts',
+        'scratches',
+        'gore',
+        'red paint',
+        'lipstick smear',
+      ].filter((t) => !neg.toLowerCase().includes(t));
+      if (antiBlood.length > 0) {
+        neg = neg ? `${neg.replace(/,\s*$/, '')}, ${antiBlood.join(', ')}` : antiBlood.join(', ');
+      }
+    }
+  }
+
+  return {
+    keyframePromptEn: out.replace(/\s{2,}/g, ' ').trim(),
+    negativePromptEn: neg,
+  };
+}
 
 const REDRESS_EN_RE =
   /\b(?:gets?\s+dressed|got\s+dressed|fully\s+dressed\s+again|puts?\s+(?:her|his|their)\s+(?:clothes|shirt|dress|pants|trousers|suit|robe|jacket|uniform)\s+(?:back\s+)?on|buttons?\s+up|zips?\s+up|fastens?\s+(?:her|his)\s+(?:dress|shirt|pants|belt)|adjusts?\s+(?:her|his)\s+clothes\s+back|straightens?\s+(?:her|his)\s+(?:dress|shirt|suit|clothes)|changed?\s+into|changes?\s+into|slips?\s+into\s+(?:a|her|his)\s+(?:fresh|clean|new|robe|dress|pajamas|suit))\b/i;
@@ -619,11 +740,15 @@ export function buildActiveCharactersPayload(
       base.active_outfit_id = st?.baseOutfitId || undefined;
       base.active_outfit_label_th = st?.baseOutfitLabelTh || undefined;
       base.disrupted_base_outfit_en = st?.baseOutfitEn || c.default_outfit_en || 'casual everyday attire';
-      base.clothing_directive =
-        `PARTIALLY UNDRESSED / TORN / OPENED (carried over from Shot #${st?.stateSourceShotId ?? 'previous'}) — ` +
-        `Their outfit is ALREADY opened, unbuttoned, torn, lifted/hiked up, or partially removed! ` +
-        `PRESERVE this exact disrupted/exposed clothing state (or progress further undressed if the pose/scene calls for it). ` +
-        `STRICTLY FORBIDDEN to restore or re-button their outfit back into an intact pristine garment!`;
+      const isTorn = isExplicitlyTornState(st?.conditionNotes || []);
+      base.clothing_directive = isTorn
+        ? `PARTIALLY UNDRESSED / TORN / OPENED (carried over from Shot #${st?.stateSourceShotId ?? 'previous'}) — ` +
+          `Their outfit is ALREADY torn, opened, unbuttoned, lifted/hiked up, or partially removed! ` +
+          `PRESERVE this exact torn/exposed clothing state (or progress further undressed if the pose/scene calls for it). ` +
+          `STRICTLY FORBIDDEN to restore or re-button their outfit back into an intact pristine garment!`
+        : `PARTIALLY UNDRESSED / DISHEVELED (carried over from Shot #${st?.stateSourceShotId ?? 'previous'}) — ` +
+          `Keep the fabric INTACT and unripped (do NOT write 'torn', 'ripped', or 'shredded' unless the Thai text explicitly says ฉีก/ขาด!). ` +
+          `Their outfit is ALREADY unbuttoned, slipped off the shoulder, askew, rumpled, pulled aside, hiked up, or lowered — PRESERVE that exact disheveled/exposed state and NEVER restore a neatly dressed garment!`;
       if (st?.conditionNotes?.length) {
         base.clothing_evidence_from_scene = st.conditionNotes;
       }
@@ -773,8 +898,11 @@ export function buildSurroundingShotsContext(
           `  * [${cid}] (${st.charName}): 🔴 COMPLETELY NUDE / UNCLOTHED (since Shot #${st.stateSourceShotId ?? 'prev'}) — DO NOT dress in main/default outfit!`
         );
       } else if (st.wearState === 'partial') {
+        const isTorn = isExplicitlyTornState(st.conditionNotes || []);
         stateSummaryLines.push(
-          `  * [${cid}] (${st.charName}): 🟠 PARTIALLY UNDRESSED / TORN / OPENED (base: ${st.baseOutfitLabelTh}, since Shot #${st.stateSourceShotId ?? 'prev'}) — KEEP torn/opened/exposed state, DO NOT restore intact outfit!`
+          isTorn
+            ? `  * [${cid}] (${st.charName}): 🟠 PARTIALLY UNDRESSED / TORN / OPENED (base: ${st.baseOutfitLabelTh}, since Shot #${st.stateSourceShotId ?? 'prev'}) — KEEP torn/opened/exposed state, DO NOT restore intact outfit!`
+            : `  * [${cid}] (${st.charName}): 🟠 PARTIALLY UNDRESSED / DISHEVELED (base: ${st.baseOutfitLabelTh}, since Shot #${st.stateSourceShotId ?? 'prev'}) — INTACT unripped fabric worn askew/slipped/unbuttoned/lowered (NOT torn unless text says ฉีก/ขาด!), DO NOT restore neatly dressed outfit!`
         );
       } else {
         stateSummaryLines.push(

@@ -156,7 +156,8 @@ DEFAULT_CINEMA_STYLES: List[Dict[str, Any]] = [
             "Directing Style: Emotion-Driven Cinema Direction (Every camera distance and angle MUST be motivated by the novel's emotional beat and character power dynamics — NEVER randomize angles).\n"
             "- WIDE / EXTREME WIDE (มุมกว้าง / เปิดฉาก): Use ONLY when establishing a new location, revealing architectural/landscape grandeur, framing 4+ characters together, or visually emphasizing loneliness, emotional distance, or a small vulnerable figure dwarfed by their surroundings.\n"
             "- MEDIUM / TWO-SHOT / OVER-THE-SHOULDER (มุมกลาง / ข้ามไหล่): Use for natural physical actions, grounded movement, and back-and-forth dialogue where spatial relationship and eye-line between characters carry the scene.\n"
-            "- FRAME-WITHIN-FRAME / CONCEALED PEEKING (แอบมอง / แอบซ่อนหลังเสา-ประตู-ม่าน): Use whenever a character hides, peeks, eavesdrops, or observes secretly behind a pillar, wall corner, doorway, curtain, blinds, or foliage. Order Z-depth strictly CLOSEST-TO-LENS -> FARTHEST: place the full-height solid blocking obstacle in the near foreground (matching its real scene material/color and naturally shadowed on the camera-facing side — NEVER write 'white pillar creating a dark blurred edge' or create a fake black bar). For a solo peek, place the hiding character deeper behind that edge with one shoulder, half the torso, and half the face physically cut off. For a multi-character observer peek (1 hiding character watching 2+ others), place (1) the solid foreground pillar/obstacle dividing the frame -> (2) the observer tucked right behind its edge seen from rear/back-3/4 view (zero gaze/face words) -> (3) an empty spatial depth gap -> (4) the distant pair smaller in midground/background facing ONLY each other and completely unaware.\n"
+            "- FRAME-WITHIN-FRAME / CONCEALED PEEKING (แอบมอง / แอบซ่อนหลังเสา-ประตู-ม่าน): Use whenever a character hides, peeks, eavesdrops, or observes secretly behind a pillar, wall corner, doorway, ajar door, curtain, blinds, or foliage. Peeking shots do NOT need to show the observer's face — showing only a subtle partial cue (back of head/hair, faint edge of one ear, blurred shoulder, or dark edge silhouette) immediately signals secret observation and unlocks rear-view head reference (`__head_back.png`). Order Z-depth strictly CLOSEST-TO-LENS -> FARTHEST in positive visual language (describe the real obstacle color, material, and natural room shading; never describe a fake black bar): (1) full-height solid foreground obstacle -> (2) observer tucked right behind its edge from rear/back-3/4 view (back of head, ear edge, blurred shoulder; zero face/gaze words) -> (3) open spatial depth gap -> (4) target/pair smaller along the SAME forward line-of-sight in midground/background, unaware.\n"
+            "- GOSSIP / WHISPERING / SOCIAL SCRUTINY (ชาวบ้านซุบซิบ / นินทา / สายตาเหยียดหยาม): Never line villagers up in a neat straight row or give unnamed extras sharp portrait faces or fake `[villager_1]` tags. Choose one cinematic pattern: (A) Foreground-blur gossip (blurred/silhouetted 2–3 person huddle leaning close with cupped hand, zero clear faces) framing the sharp focal character reacting in midground; (B) Over-the-Shoulder past the blurred back-of-head/shoulder of the focal character toward a soft-focus, backlit organic cluster of locals whispering together; or (C) Silhouette/Shadow cutaway of anonymous huddled figures under warm lantern/doorway backlight.\n"
             "- CLOSE-UP / EXTREME CLOSE-UP (ECU) / MACRO DETAIL (ซูมใกล้ / เจาะตา-ปาก-มือ): Use ONLY at genuine emotional peaks, quiet realizations, hidden tension, shock, heartbreak, intimacy, or a decisive micro-gesture/key prop explicitly described in the novel (e.g., trembling fingers, welling tears, clenched fist, whispered line). NEVER zoom in randomly during neutral exposition.\n"
             "- HIGH-ANGLE / TOP-DOWN OVERHEAD (มุมกด / มุมเพดานมองลง): Use ONLY when a character is vulnerable, powerless, trapped, overwhelmed, defeated, judged, lying exhausted/helpless on a bed or floor, or when an overhead view meaningfully reveals spatial isolation or geometry.\n"
             "- LOW-ANGLE / WORM'S-EYE (มุมเสย / งัดขึ้น): Use ONLY when a character asserts dominance, authority, intimidation, menace, heroic resolve, or emotional triumph — looking UP at them to make them feel imposing or towering.\n"
@@ -1155,14 +1156,14 @@ def get_intensity_directive(intensity: str, visual_style: str) -> str:
         if visual_style == "manga":
             return (
                 "Mature uncensored adult manga/webtoon storytelling when the novel calls for it: "
-                "depict passionate romance, explicit nudity, bare bodies, anatomy, partial undressing, torn/discarded clothing, "
-                "and revealing/skimpy outfits vividly and faithfully — NEVER soften nudity into 'slightly loosened', "
+                "depict passionate romance, explicit nudity, bare bodies, anatomy, partial undressing, disheveled/slipped/unbuttoned clothing (use 'torn' ONLY when the text explicitly says ฉีก/ขาด), "
+                "discarded clothing, and revealing/skimpy outfits vividly and faithfully — NEVER soften nudity into 'slightly loosened', "
                 "NEVER keep everyday/default clothes on characters during sexual intercourse, stripping, or undressed scenes, "
                 "and ALWAYS sync `wardrobe[char_id]` to `'nude'` or `'outfit_id:partial'`."
             )
         return (
             "Mature uncensored adult cinematic storytelling when the novel calls for it: "
-            "depict explicit intimate/sexual scenes, stripping, torn/opened/discarded clothes, and revealing/skimpy outfits "
+            "depict explicit intimate/sexual scenes, stripping, disheveled/slipped/unbuttoned/opened/discarded clothes (use 'torn/ripped' ONLY when the text explicitly says ฉีก/ขาด), and revealing/skimpy outfits "
             "faithfully in photorealistic cinema prose — when characters are having sex, oral sex, or stripped/undressed in the novel, "
             "explicitly describe them as completely naked / fully nude with bare skin, bare breasts, and unclothed bodies "
             "(NEVER soften into 'slightly loosened'/'disheveled', NEVER leave default shirts, blouses, skirts, uniforms, or dresses on), "
@@ -1673,12 +1674,122 @@ FULL_NUDITY_BEAT_RE = re.compile(
     re.IGNORECASE,
 )
 PARTIAL_UNDRESS_BEAT_RE = re.compile(
-    r"เสื้อผ้า(?:ที่)?(?:ขาดวิ่น|หลุดลุ่ย|ฉีกขาด|ยับยู่ยี่)|ฉีก(?:เสื้อ|ผ้า|กระโปรง|ชุด)|"
+    r"เสื้อผ้า(?:ที่)?(?:ขาดวิ่น|หลุดลุ่ย|หลุดบางส่วน|ฉีกขาด|ยับยู่ยี่|ไม่เรียบร้อย)|ฉีก(?:เสื้อ|ผ้า|กระโปรง|ชุด)|"
+    r"หลุดลุ่ย|หลุดบางส่วน|สาย(?:เสื้อ|เดรส|ชุดชั้นใน|บรา)หลุด|(?:เสื้อ|ชุด|เดรส|ผ้า)(?:หลุด|หล่น)(?:ลง|จากไหล่|บางส่วน)|"
+    r"ร่น(?:เสื้อ|ชุด|กระโปรง|กางเกง)?(?:ขึ้น|ลง)|"
     r"ถอด(?:เสื้อ|กางเกง|กระโปรง|ชุดชั้นใน|บรา|กางเกงใน)|ปลด(?:กระดุม|ตะขอ|ซิป|เสื้อ|บรา)|"
     r"รูดซิป|เลิกกระโปรง|ถลก(?:กระโปรง|เสื้อ|ชุด)|แหวก(?:อก|กระโปรง|ชุด)|"
     r"กึ่งเปลือย|เปลือยท่อน(?:บน|ล่าง)|เปลือยอก",
     re.IGNORECASE,
 )
+EXPLICIT_TEAR_BEAT_RE = re.compile(
+    r"ฉีก(?:เสื้อ|ผ้า|กระโปรง|ชุด|ขาด)?|ขาดวิ่น|ฉีกขาด|กระชาก(?:เสื้อ|ผ้า|กระโปรง|ชุด)?[^.]{0,12}ขาด|"
+    r"(?:เสื้อ|ผ้า|กระโปรง|ชุด|เดรส)(?:ที่)?ขาด",
+    re.IGNORECASE,
+)
+EXPLICIT_TEAR_EN_RE = re.compile(
+    r"\b(?:torn|ripped|shredded|tattered|tearing|ripping|slashed\s+fabric)\b",
+    re.IGNORECASE,
+)
+DISHEVELED_CLOTHING_BEAT_RE = re.compile(
+    r"หลุดลุ่ย|หลุดบางส่วน|ยับยู่ยี่|ไม่เรียบร้อย|สาย(?:เสื้อ|เดรส|ชุดชั้นใน|บรา)หลุด|"
+    r"(?:เสื้อ|ชุด|เดรส|ผ้า)(?:หลุด|หล่น|เอียง)(?:ลง|จากไหล่|บางส่วน)?|ปลดกระดุม|ร่น(?:ขึ้น|ลง)|"
+    r"\b(?:disheveled|rumpled|messy\s+(?:clothes|dress|shirt|outfit)|askew|slipped\s+off|partially\s+undone|hanging\s+loosely)\b",
+    re.IGNORECASE,
+)
+SKIN_MARKS_BEAT_RE = re.compile(
+    r"รอยแดง|จ้ำแดง|รอยนิ้วมือ|รอยมือ(?:จับ)?|รอยบีบ|รอยช้ำ|รอยแดงคล้ำ|รอยจ้ำ|รอยดูด|รอยจูบ|คิสมาร์ค|รอยรัก|"
+    r"รอยข่วน(?:แดง)?|รอยกัด(?:เบา|จาง)?",
+    re.IGNORECASE,
+)
+SKIN_MARKS_EN_RE = re.compile(
+    r"\b(?:finger\s+marks?|grip\s+marks?|hand\s+marks?|red\s+marks?|dark\s+red\s+marks?|crimson\s+marks?|"
+    r"hickeys?|love\s+bites?|kiss\s+marks?|bruis(?:e|es|ed|ing)|flushed\s+marks?|pressure\s+marks?|red\s+blotch(?:es)?|red\s+patches?)\b",
+    re.IGNORECASE,
+)
+EXPLICIT_BLOOD_WOUND_RE = re.compile(
+    r"เลือด|โลหิต|บาดแผล|แผลเปิด|แผลฉีก|แทง|ฟัน|กรีด|มีด|ยิง|ตบ(?:หน้า)?จนเลือด|"
+    r"\b(?:blood|bleed(?:s|ing)?|bloody|bleed-through|open\s+wound|wound(?:s|ed)?|gash|laceration|slash(?:ed)?|stab(?:bed)?|gunshot|gore|scab|dripping\s+red)\b",
+    re.IGNORECASE,
+)
+
+
+def _sanitize_disheveled_and_skin_marks_prompt(prompt: str, thai_text: str = "") -> str:
+    """Deterministic safety net for two common LLM/diffusion failure modes:
+    1) Disheveled / partially-undone Thai clothing ('หลุดลุ่ย', 'หลุดบางส่วน') wrongly rendered as torn/shredded fabric
+       or leaked ALL-CAPS directive labels ('PARTIALLY UNDRESSED / DISRUPTED').
+    2) Non-bleeding skin marks ('รอยแดง', 'จ้ำแดง', 'รอยนิ้วมือ', 'รอยดูด'/'kiss mark') phrased as
+       'dark red finger marks' which cfg=1.0 models like Qwen-Image-2.1 render as wet blood smears.
+    Leaves prompts untouched when the text genuinely asks for torn fabric or blood/wounds.
+    """
+    out = str(prompt or "")
+    if not out.strip():
+        return out
+    th = str(thai_text or "")
+    has_th_tear = bool(EXPLICIT_TEAR_BEAT_RE.search(th))
+    has_th_disheveled = bool(DISHEVELED_CLOTHING_BEAT_RE.search(th))
+    has_blood_intent = bool(EXPLICIT_BLOOD_WOUND_RE.search(th) or EXPLICIT_BLOOD_WOUND_RE.search(out))
+
+    # Strip leaked ALL-CAPS internal wardrobe directive headers inside prose
+    if has_th_tear or (not has_th_disheveled and EXPLICIT_TEAR_EN_RE.search(out)):
+        out = re.sub(
+            r"\bPARTIALLY\s+UNDRESSED\s*/\s*(?:DISRUPTED|DISHEVELED|TORN)\s+",
+            "partially torn and undone ",
+            out,
+            flags=re.IGNORECASE,
+        )
+    else:
+        out = re.sub(
+            r"\bPARTIALLY\s+UNDRESSED\s*/\s*(?:DISRUPTED|DISHEVELED|TORN)\s+",
+            "disheveled, partially undone ",
+            out,
+            flags=re.IGNORECASE,
+        )
+
+    # Fix wrongly injected tear words when Thai context describes disheveled/slipped clothes without tearing
+    if has_th_disheveled and not has_th_tear:
+        for pat, rep in (
+            (r"\btorn\s+and\s+unbuttoned\b", "slipped askew, rumpled, and unbuttoned"),
+            (r"\bunbuttoned\s+and\s+torn\b", "unbuttoned, rumpled, and slipped askew"),
+            (r"\btorn,\s*unbuttoned\b", "slipped askew, unbuttoned"),
+            (r"\b(?:torn\s+and\s+ripped|ripped\s+and\s+torn)\b", "disheveled and rumpled"),
+            (r"\b(?:that|which)\s+is\s+torn\b", "with intact unripped fabric slipped loosely askew"),
+            (r"\b(?:torn|ripped|shredded|tattered)\b", "disheveled"),
+        ):
+            out = re.sub(pat, rep, out, flags=re.IGNORECASE)
+
+    # Soften blood-like skin mark phrasing when no blood/wound is intended
+    if not has_blood_intent:
+        mark_replaced = False
+        skin_mark_subs = (
+            (
+                r"\b(?:is\s+)?adorned\s+with\s+(?:distinct,?\s+)?(?:dark|deep|bright|vivid|blood)[-\s]?red\s+(?:finger|grip|hand|thumb|palm)\s+marks?\b",
+                "shows faint, soft pinkish-red flushed finger-shaped grip impressions beneath smooth dry intact skin",
+            ),
+            (
+                r"\b(?:distinct,?\s+)?(?:dark|deep|bright|vivid|blood)[-\s]?red\s+(?:finger|grip|hand|thumb|palm)\s+marks?\b",
+                "faint, soft pinkish-red flushed finger-shaped grip impressions beneath smooth dry intact skin",
+            ),
+            (
+                r"\b(?:dark|deep|crimson|blood[-\s]?red)\s+(?:hickeys?|kiss\s+marks?|love\s+bites?)\b",
+                "faint, soft rose-violet hickey marks beneath smooth dry intact skin",
+            ),
+            (
+                r"\b(?:distinct,?\s+)?(?:dark|deep|crimson|blood[-\s]?red)\s+(?:bruis(?:e|es|ing)|red\s+marks?|marks?|blotches?|patches?)\b",
+                "faint, soft muted pink-plum flushed skin marks beneath smooth dry intact skin",
+            ),
+            (r"\b(?:dark|deep|blood)[-\s]?red\s+(?:fingerprints?|handprints?)\b", "faint rosy-pink flushed grip impressions beneath smooth dry intact skin"),
+            (r"\bblood[-\s]?red\s+(?:mark|marks|blush|flush|hue|tint)\b", "soft rosy-pink flush"),
+        )
+        for pat, rep in skin_mark_subs:
+            new_out, n_sub = re.subn(pat, rep, out, flags=re.IGNORECASE)
+            if n_sub > 0:
+                out = new_out
+                mark_replaced = True
+        if mark_replaced and "intact skin" not in out.lower():
+            out = out.rstrip() + " The skin surface is smooth, clean, and dry."
+
+    return re.sub(r"\s{2,}", " ", out).strip()
 PROSPECTIVE_OUTFIT_CHANGE_RE = re.compile(
     r"สั่งให้(?:ใส่|สวม|เปลี่ยน)|บอกให้(?:ใส่|สวม|เปลี่ยน)|บังคับให้(?:ใส่|สวม|เปลี่ยน)|"
     r"ก่อน(?:จะ)?เดินเข้า[^.]{0,25}เปลี่ยน|เตรียม(?:ตัว)?(?:ไป)?เปลี่ยน|"
@@ -1733,9 +1844,10 @@ def format_wardrobe_entry(base_outfit_id: str, wear_state: str = "full") -> str:
 
 
 SLEEPING_BEAT_RE = re.compile(
-    r"หลับตา|นอนหลับ|สลบ|หมดสติ|หลับใหล|หลับไหล|ผล็อยหลับ|ยังหลับ|หลับลึก|หลับอยู่|หลับสนิท|เคลิ้มหลับ|นิทรา|สิ้นสติ|ไร้สติ|หลับไป",
+    r"นอนหลับ|สลบ|หมดสติ|หลับใหล|หลับไหล|ผล็อยหลับ|ยังหลับ|หลับลึก|หลับอยู่|หลับสนิท|เคลิ้มหลับ|นิทรา|สิ้นสติ|ไร้สติ|หลับไป",
     re.IGNORECASE,
 )
+EYES_CLOSED_BEAT_RE = re.compile(r"หลับตา", re.IGNORECASE)
 WAKING_BEAT_RE = re.compile(
     r"ตื่นขึ้น|ตื่นมา|ตื่นก่อน|ตื่นแล้ว|สะดุ้งตื่น|ลืมตา|เริ่มรู้สึกตัว|รู้สึกตัว|ได้สติ|ฟื้น(?:ขึ้น|ตัว|คืนสติ)|เบิกตากว้าง",
     re.IGNORECASE,
@@ -1845,10 +1957,10 @@ def infer_sleeping_chars_across_shots(
             if isinstance(st_val, dict):
                 cons = str(st_val.get("consciousness") or "").strip().lower()
                 eyes = str(st_val.get("eyes") or "").strip().lower()
-                if cons in ("asleep", "unconscious") or eyes == "closed":
+                if cons in ("asleep", "unconscious"):
                     explicit_asleep.add(cid)
                     active_sleep[cid] = (loc_id, ch_idx)
-                elif cons == "awake" and eyes == "open":
+                elif cons == "awake":
                     explicit_awake.add(cid)
                     active_sleep.pop(cid, None)
 
@@ -2022,6 +2134,9 @@ def sanitize_shot_prompt_deterministic(
                     )
                 else:
                     kp = "Eyes tightly closed in stillness. " + kp
+        elif EYES_CLOSED_BEAT_RE.search(beat_all) and not WAKING_BEAT_RE.search(beat_all):
+            if not EYES_CLOSED_PROMPT_RE.search(kp):
+                kp = "Eyes gently closed. " + kp
 
     kp = re.sub(r"\s{2,}", " ", kp).replace(" ,", ",").strip()
     return kp
@@ -2143,6 +2258,17 @@ def audit_shot_physics(
             (
                 "multi_moment_action_chain",
                 "Depict ONE single frozen physical instant in keyframe_prompt_en — remove sequential time-jump narration ('the scene ends with...', 'moments later', 'then collapses').",
+            )
+        )
+
+    # 2C. Reject invented non-character bracket placeholder tags like [villager_1], [extra_2], [bystander_1]
+    fake_tags = _FAKE_ENTITY_TAG_RE.findall(kp)
+    if fake_tags:
+        uniq_fake = list(dict.fromkeys(fake_tags))[:4]
+        issues.append(
+            (
+                "invalid_placeholder_tag",
+                f"Remove invented placeholder bracket tag(s) ({', '.join(uniq_fake)}) — ONLY valid character_ids from the bible may use [char_id]. Describe unnamed extras in plain anonymous prose (e.g., 'an out-of-focus cluster of two villagers', 'blurred silhouettes of neighbors').",
             )
         )
 
@@ -2455,9 +2581,9 @@ def audit_shot_physics(
         combined_peek_text = f"{kp} {bt}"
         has_peek_intent = bool(
             re.search(
-                r"\b(?:peek(?:s|ing)?|sp(?:y|ying)|eavesdrop(?:s|ping)?|peer(?:s|ing)\s+(?:cautiously|secretly|around|past|from\s+behind)|"
+                r"\b(?:peek(?:s|ing)?|sp(?:y|ying)|eavesdrop(?:s|ping)?|peer(?:s|ing)\s+(?:cautiously|secretly|around|past|from\s+behind|through)|"
                 r"(?:partially|half)\s+hidden\s+behind|hid(?:e|es|ing)\s+behind|concealed\s+behind|duck(?:s|ing)?\s+behind)\b|"
-                r"แอบดู|แอบมอง|แอบซ่อน|แอบฟัง|ชะโงก(?:หน้า)?(?:มอง|ดู)|ซ่อนตัว(?:อยู่)?หลัง|หลบ(?:อยู่)?หลัง",
+                r"แอบดู|แอบมอง|แอบซ่อน|แอบฟัง|แอบส่อง|ส่องดู|ลอบมอง|ชะโงก(?:หน้า)?(?:มอง|ดู)?|แง้ม(?:ดู|มอง)|ซ่อนตัว(?:อยู่)?หลัง|หลบ(?:อยู่)?หลัง",
                 combined_peek_text,
                 re.IGNORECASE,
             )
@@ -2472,17 +2598,21 @@ def audit_shot_physics(
             )
         )
         if has_peek_intent and has_cover_obstacle:
-            is_rear_ots_peek = bool(
-                re.search(
-                    r"\b(?:over[\s-]?the[\s-]?shoulder|\bots\b|from\s+behind)\b",
-                    f"{st} {ca} {kp[:220]}",
-                    re.IGNORECASE,
+            is_rear_ots_peek = (
+                bool(
+                    re.search(
+                        r"\b(?:over[\s-]?the[\s-]?shoulder|\bots\b|from\s+behind|frame[\s-]?within[\s-]?frame)\b",
+                        f"{st} {ca} {kp[:420]}",
+                        re.IGNORECASE,
+                    )
                 )
-            ) and bool(
-                re.search(
-                    r"\b(?:back\s+of\s+(?:his|her|their)\s+head|seen\s+from\s+behind|rear\s+view)\b",
-                    kp,
-                    re.IGNORECASE,
+                and bool(
+                    re.search(
+                        r"\b(?:back\s+of\s+(?:his|her|their)\s+head|seen\s+from\s+behind|rear\s+(?:three[\s-]?quarter|3/4)?\s*view|"
+                        r"(?:faint|partial|soft)\s+(?:edge|side|glimpse)\s+of\s+(?:his|her|their)\s+ear)\b",
+                        kp,
+                        re.IGNORECASE,
+                    )
                 )
             )
             has_fg_blocker = bool(
@@ -2511,14 +2641,14 @@ def audit_shot_physics(
                     issues.append(
                         (
                             "peeking_missing_foreground_occlusion",
-                            "For multi-character peeking/eavesdropping scenes, set shot_type to 'Frame-within-Frame' and order Z-depth strictly CLOSEST-TO-LENS -> FARTHEST: (1) full-height solid foreground pillar/wall/doorframe matching its real material/color filling 25-40% of one edge (NOT a flat black blurred bar), (2) the hiding observer tucked directly behind that edge with shoulder/half-torso physically cut off and blocked (rear/back-3/4 view, zero face/gaze words), (3) a wide empty floor/depth gap, (4) the distant pair smaller in midground/background facing ONLY each other and completely unaware.",
+                            "For multi-character peeking/eavesdropping scenes, set shot_type to 'Frame-within-Frame' and order Z-depth strictly CLOSEST-TO-LENS -> FARTHEST using positive visual descriptions (no visible observer face needed): (1) full-height solid foreground pillar/wall/doorframe in its real scene material and color filling 25-40% of one edge, (2) the observer tucked directly behind that edge seen from rear/back-3/4 view (ONLY back of head/hair, faint edge of one ear, and blurred shoulder; zero face/gaze words), (3) a wide empty floor/depth gap, (4) the distant pair smaller in midground/background facing ONLY each other and unaware.",
                         )
                     )
                 else:
                     issues.append(
                         (
                             "peeking_missing_foreground_occlusion",
-                            "For peeking/hiding scenes, set shot_type to 'Frame-within-Frame' and start keyframe_prompt_en with the FOREGROUND BLOCKER closest to the lens (solid pillar, wall edge, doorframe, curtain, or slats filling 35-50% of one edge, matching its real scene material and naturally shadowed). Then place the character deeper in the midground behind that edge, explicitly stating which shoulder/half of torso/side of face is physically cut off and blocked behind the obstacle — NEVER write only 'partially hidden behind'.",
+                            "For peeking/hiding scenes, set shot_type to 'Frame-within-Frame' and order Z-depth CLOSEST-TO-LENS -> FARTHEST along ONE forward line-of-sight: (1) full-height foreground blocker (solid pillar, wall edge, doorframe, ajar door, curtain, or slats in real scene material/color) filling 30-45% of one edge, (2) the observer tucked behind that edge from rear/back-3/4 view showing only a subtle partial cue (back of head/hair, faint edge of one ear, or blurred shoulder — no face required), looking straight into (3) the distant target/doorway directly ahead in the same line-of-sight.",
                         )
                     )
             if not is_rear_ots_peek and re.search(
@@ -2741,6 +2871,51 @@ def audit_shot_physics(
                     (
                         "motorcycle_dead_on_front_angle",
                         "Avoid a dead-on straight-front angle for 2 people riding a motorcycle (it collapses Z-depth and forces the passenger sideways next to the rider). Switch to a 90-degree Side Profile, Front 3/4 Diagonal (30-45 degrees offset showing the passenger staggered behind the rider's back along the centerline), or Rear 3/4 Diagonal.",
+                    )
+                )
+
+    # 16. Gossip / Whispering / Rumor / Social Scrutiny Cinematic Staging Check
+    # Prevents flat lined-up villagers, sharp portrait faces on unnamed extras, and abstract "public scrutiny" telling.
+    if framing_focus == "full_scene":
+        gossip_probe = f"{bt} {dl} {kp}"
+        has_gossip_context = bool(_RULE_TRIG_GOSSIP_RE.search(gossip_probe))
+        has_background_people = bool(
+            re.search(
+                r"ชาวบ้าน|เพื่อนบ้าน|คนในซอย|ผู้คน|ลูกค้า|ฝูงชน|คนมุง|กลุ่มคน|"
+                r"\b(?:villagers?|neighbors?|neighbours?|locals?|townspeople|bystanders?|onlookers?|"
+                r"crowd|gossipers?|passers?by|silhouettes?\s+of\s+(?:people|men|women|villagers|locals)|"
+                r"(?:two|three|four|several|group\s+of|cluster\s+of)\s+(?:[a-z-]+\s+){0,2}(?:people|men|women|figures|villagers|locals|neighbors|neighbours|extras))\b",
+                gossip_probe,
+                re.IGNORECASE,
+            )
+        )
+        if has_gossip_context and has_background_people:
+            has_cinematic_gossip_staging = bool(
+                re.search(
+                    r"\b(?:out[\s-]of[\s-]focus|soft[\s-]focus|heavily\s+blurred|blurred\s+(?:foreground|silhouettes?|figures?|cluster|group|villagers?|neighbors?|locals?|people|back)|"
+                    r"foreground\s+blur|front\s+blur|bokeh|obscured\s+faces?|unidentifiable|anonymous\s+(?:figures?|silhouettes?|cluster|group)|"
+                    r"without\s+clear\s+faces?|faces?\s+(?:hidden|obscured|in\s+shadow|turned\s+away|indistinct|softly\s+blurred|unreadable)|"
+                    r"indistinct\s+(?:figures?|silhouettes?|cluster|faces?)|deep\s+in\s+shadow|backlit\s+silhouettes?|shadowed\s+(?:huddle|cluster|silhouettes?|figures?)|"
+                    r"huddled\s+(?:closely|together)|leaning\s+(?:their\s+)?heads?\s+(?:close|together|in)|over[\s-]the[\s-]shoulder|\bots\b)\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            has_flat_gossip_antipattern = bool(
+                re.search(
+                    r"\b(?:row\s+of\s+(?:villagers?|people|stools|chairs|figures)|lined\s+up|atmosphere\s+(?:is\s+)?filled\s+with|feeling\s+of\s+public\s+scrutiny)\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            if has_flat_gossip_antipattern or not has_cinematic_gossip_staging:
+                issues.append(
+                    (
+                        "gossip_missing_cinematic_staging",
+                        "Stage gossip/whispering/social-scrutiny scenes cinematically (NEVER line villagers up in a neat row, give unnamed extras sharp portrait faces, use [villager_1] tags, or write abstract 'public scrutiny'). Choose ONE pattern: "
+                        "(A) Foreground-blur gossip (heavily out-of-focus/silhouetted organic huddle of 2-3 anonymous people in closest foreground edge, heads leaning close, no clear faces) framing the sharp focal character reacting in midground; "
+                        "(B) Over-the-Shoulder past the blurred back-of-head/shoulder of the focal character (face hidden) toward a soft-focus backlit cluster of locals whispering together; OR "
+                        "(C) Silhouette/Shadow cutaway of anonymous huddled figures under warm lantern/doorway backlight with zero clear faces.",
                     )
                 )
 
@@ -3428,7 +3603,7 @@ def _shot_needs_pass2_expansion(shot: Dict[str, Any]) -> bool:
         floor = 210 if len(cids) >= 4 else (150 if len(cids) >= 2 else 105)
         if wc < floor:
             return True
-    elif wc < 60:
+    elif wc < 85:
         return True
     return False
 
@@ -3473,10 +3648,22 @@ def _resolve_outfit_desc_for_shot_char(
             if v_hit and v_hit.get("outfit_en"):
                 resolved_id, resolved_desc = str(v_hit.get("id") or base_oid), str(v_hit["outfit_en"]).strip()
     if wstate == "partial":
+        thai_shot_ctx = f"{shot.get('title') or ''} {shot.get('thai_story_beat') or ''} {shot.get('dialogue_or_narration_th') or ''}".strip()
+        has_th_ctx = bool(re.search(r"[\u0E00-\u0E7F]", thai_shot_ctx))
+        is_explicit_tear = bool(
+            EXPLICIT_TEAR_BEAT_RE.search(thai_shot_ctx)
+            or (not has_th_ctx and EXPLICIT_TEAR_EN_RE.search(c_clause or kp_shot))
+        )
+        if is_explicit_tear:
+            return (
+                resolved_id,
+                "partial",
+                f"PARTIALLY UNDRESSED / TORN ({resolved_desc}) — keep garments torn/ripped, unbuttoned, opened, hiked up, pulled down, or removed exactly as the scene describes; NEVER restore an intact full outfit",
+            )
         return (
             resolved_id,
             "partial",
-            f"PARTIALLY UNDRESSED / DISRUPTED ({resolved_desc}) — keep garments torn, unbuttoned, opened, hiked up, pulled down, or removed exactly as the scene describes; NEVER restore an intact full outfit",
+            f"PARTIALLY UNDRESSED / DISHEVELED ({resolved_desc}) — keep fabric INTACT and unripped (NOT torn, NOT shredded!); render it unbuttoned, slipped off the shoulder, crooked, rumpled, pulled aside, hiked up, or lowered exactly as the scene describes; NEVER restore a neatly dressed full outfit",
         )
     return resolved_id, wstate, resolved_desc
 
@@ -3540,10 +3727,11 @@ def expand_shot_prompt_pass2(
         "3. SPATIAL LAYERS STRUCTURE (CRITICAL FOR 2+ / 4+ CHARACTERS): Organize `keyframe_prompt_en` cleanly in this order:\n"
         "   [Camera & Composition] -> [Foreground Left/Right] -> [Midground Left/Center/Right] -> [Background & Extras] -> [Lighting & Atmosphere].\n"
         "   Write EACH visible character in their OWN clearly separated sentence starting with their exact `[char_id]` ONCE (never repeat `[char_id]`, never use an untagged alias like 'her son' or 'the woman' before `[char_id]`).\n"
-        "4. LOCKED OUTFITS & UNDRESSING CONTINUITY (ZERO DRIFT / ZERO RE-CLOTHING): Copy each character's `locked_outfit_en` faithfully inside THAT character's own sentence ONLY. "
+        "4. LOCKED OUTFITS & UNDRESSING CONTINUITY (ZERO DRIFT / ZERO RE-CLOTHING): Copy each character's outfit colors/garments faithfully in natural cinema prose inside THAT character's own sentence ONLY (NEVER copy ALL-CAPS headers like 'PARTIALLY UNDRESSED / DISHEVELED' literally into `keyframe_prompt_en`!). "
         "If `wear_state` is `nude`, render them completely unclothed with ZERO garment words (no shirt/blouse/skirt/dress/uniform/pants). "
-        "If `wear_state` is `partial` (or the draft/excerpt describes torn, unbuttoned, ripped, pulled-down, lifted, or discarded clothes), describe BOTH what stays on and what is torn/opened/removed/exposed — NEVER restore an intact `default_outfit_en` or soften nudity back into fully clothed! "
-        "NEVER swap clothing colors or garments between characters!\n"
+        "If `wear_state` is `partial`, distinguish carefully: for disheveled/partially-undone Thai terms (`หลุดลุ่ย`, `หลุดบางส่วน`, `หล่นจากไหล่`, `เอียง`, `ยับ`, `ปลดกระดุม`, `ร่นขึ้น/ลง`), describe **intact unripped fabric** worn askew, slipped off the shoulder, rumpled, unbuttoned, pulled aside, hiked up, or lowered — NEVER write `torn`, `ripped`, `shredded`, or `damaged` unless the excerpt explicitly says `ฉีก`, `ขาด`, `ขาดวิ่น`, or `ฉีกขาด`! NEVER restore a neatly dressed `default_outfit_en` or swap clothing colors between characters!\n"
+        "4B. NON-BLOOD SKIN MARKS (`รอยแดง`, `จ้ำแดง`, `รอยนิ้วมือ`, `รอยมือจับ`, `รอยบีบ`, `รอยแดงคล้ำ`, `รอยดูด`, `คิสมาร์ค`, `kiss mark`, `hickey`): "
+        "Unless the excerpt explicitly describes blood or an open wound (`เลือด`/`บาดแผล`), describe them as **faint, soft pinkish-red / rose-tinted / muted plum subsurface skin flush or subtle hickey/grip impressions beneath smooth, clean, dry, intact skin** (positive phrasing only in `keyframe_prompt_en` — NEVER write `dark red`, `crimson`, `blood-red`, `scarlet`, `red stains`, or `smears`, which image models render as wet blood!). Put `blood, bleeding, bloody smears, open wound, cuts, scratches, gore, red paint, lipstick smear` in `negative_prompt_en`.\n"
         "5. STATIC GRIP GEOMETRY FOR HANDS & PROPS (ZERO FLOATING OBJECTS / ZERO DEFORMED HANDS): "
         "First fill `action_blocking` for every visible character with concrete static geometry: "
         "`spatial_slot`, `body_facing` (angle + target), `right_hand` (exact fingers/palm + grip point + height/surface), "
@@ -3551,13 +3739,18 @@ def expand_shot_prompt_pass2(
         "Then mirror those exact hand/prop details inside `keyframe_prompt_en`! "
         "NEVER write vague verbs like 'holding a cup', 'grabbing his arm', or 'handing the letter' without stating WHICH hand, finger/palm contact point, and height.\n"
         "6. 3D CAMERA, OCCLUSION, PEEKING & CANDID GAZE: Obey rear-view/OTS face occlusion (never describe eyes/expression of someone seen from behind), "
-        "one-sided screens/photos, forward-facing car seats, tandem inline motorcycle seating (passenger ALWAYS directly behind rider on rear pillion seat, NEVER side-by-side; pick ONE explicit posture: STRADDLE vs SIDESADDLE with both legs draped to the LEFT side away from the right-side exhaust pipe; use 90-degree Side Profile / Front 3/4 / Rear 3/4 — NEVER dead-on straight front), "
+        "one-sided screens/photos, forward-facing car seats, tandem inline motorcycle seating (passenger ALWAYS directly behind rider on rear pillion seat, NEVER side-by-side or facing each other over the tank/headlight; pick ONE explicit posture: STRADDLE vs SIDESADDLE — for SIDESADDLE use a 90-degree lateral Side Profile with the motorcycle horizontal across the frame and both legs hanging neatly off the camera-facing LEFT side away from the right-side exhaust pipe; for Front/Rear 3/4 views keep the passenger's lower body naturally occluded behind the rider along the centerline and NEVER twist legs sideways across the front), "
         "no shoes/lower legs when seated behind solid tables, zero off-frame unseen hands in `full_scene`, "
         "and zero camera-staring (give every awake visible character an explicit head angle + off-camera gaze target inside the scene). "
-        "For PEEKING / HIDING behind a pillar/wall/door/curtain, NEVER write only 'partially hidden behind' and NEVER contradict obstacle color with 'dark blurred edge' (e.g., white pillar creating a dark blurred edge produces a fake black bar). "
-        "Order Z-depth strictly CLOSEST-TO-LENS -> FARTHEST: (1) real-material full-height foreground obstacle filling 25-45% of one side (softly blurred & naturally shadowed on its camera-facing side), "
-        "(2) the hiding character tucked right behind that edge with shoulder/half-torso physically cut off (omit hidden hands; zero gaze/expression words if rear view), "
-        "(3) for multi-character observer shots, add an explicit wide empty depth gap BEFORE describing (4) the distant midground/background pair smaller in perspective facing ONLY each other and completely unaware.\n"
+        "For GOSSIP / WHISPERING / RUMOR / SOCIAL SCRUTINY scenes (ชาวบ้านซุบซิบ / นินทา / สายตาเหยียดหยาม), NEVER line villagers up in a straight row, give unnamed extras sharp faces, invent `[villager_1]` tags, or write abstract 'public scrutiny'. Use ONE cinematic staging pattern: "
+        "(A) Foreground-blur gossip (heavily out-of-focus/silhouetted organic huddle of 2-3 anonymous locals closest to the lens with heads tilted together and cupped hand, no clear faces) framing the sharply focused protagonist reacting in midground; "
+        "(B) Over-the-Shoulder past the blurred back-of-head/shoulder of the protagonist (zero face/gaze words) looking toward a soft-focus, backlit huddle of villagers whispering together; OR "
+        "(C) Anonymous Silhouette/Shadow cutaway of 2-3 figures huddled under warm lantern/doorway backlight. "
+        "For PEEKING / HIDING / EAVESDROPPING behind a pillar/wall/door/curtain, do NOT force a visible face for the observer — show only a subtle partial cue from behind (back of head/hair, faint edge of one ear, blurred shoulder, or edge silhouette) so rear head reference (`__head_back.png`) can be used directly. "
+        "Describe real obstacle material/color/natural room shading in positive phrasing (never write 'white pillar creating a dark blurred edge' or mention 'black bar'). "
+        "Order Z-depth strictly CLOSEST-TO-LENS -> FARTHEST along ONE forward line-of-sight: (1) full-height real-material foreground obstacle filling 25-40% of one side (softly blurred), "
+        "(2) the observer tucked right behind that edge seen from rear/back-3/4 view with only back of head/hair, ear edge, and blurred shoulder visible (zero gaze/face/expression words), "
+        "(3) an open empty depth gap, and (4) the target/doorway/distant pair smaller along the SAME forward line-of-sight facing only each other and unaware.\n"
         "7. NATURAL PROPORTIONS & POSE FLAG: Never use bust/curve hype words (`voluptuous`, `large breasts`, `busty`, `huge`). "
         "Set `needs_pose_ref: true` + short English `pose_hint_en` ONLY if this shot involves tricky physical contact/posture (embrace, struggle, carrying, lifting, complex prop handoff, intimate pose).\n"
         f"8. Visual Style: {style_dir}\n"
@@ -3608,22 +3801,30 @@ def expand_shot_prompt_pass2(
         f"Relevant Novel Excerpt (for exact grounding):\n{excerpt_text[:1800]}"
     )
 
-    try:
-        res = call_llm_json(
-            llm_url=llm_url,
-            model=llm_model,
-            messages=[
-                {"role": "system", "content": sys_prompt},
-                {"role": "user", "content": user_prompt},
-            ],
-            api_key=llm_api_key,
-            temperature=max(0.15, min(0.45, temperature)),
-            max_tokens=1600 if len(cids) >= 4 else 1200,
-        )
-        return res if isinstance(res, dict) else None
-    except Exception as exc:
-        print(f"  [Pass-2 Expander Warn] Shot #{shot.get('shot_id')} skipped ({exc}) -> keeping Pass-1 prompt.")
-        return None
+    base_max_tokens = 1600 if len(cids) >= 4 else 1200
+    last_exc: Optional[Exception] = None
+    for attempt in range(2):
+        try:
+            res = call_llm_json(
+                llm_url=llm_url,
+                model=llm_model,
+                messages=[
+                    {"role": "system", "content": sys_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                api_key=llm_api_key,
+                temperature=max(0.15, min(0.45, temperature - (0.05 if attempt else 0.0))),
+                max_tokens=base_max_tokens + (300 if attempt else 0),
+            )
+            if isinstance(res, dict) and str(res.get("keyframe_prompt_en") or "").strip():
+                return res
+            last_exc = ValueError("empty keyframe_prompt_en in Pass-2 response")
+        except Exception as exc:
+            last_exc = exc
+        if attempt == 0:
+            print(f"  [Pass-2 Expander Retry] Shot #{shot.get('shot_id')} retry 1 after: {last_exc}", flush=True)
+    print(f"  [Pass-2 Expander Warn] Shot #{shot.get('shot_id')} skipped ({last_exc}) -> keeping Pass-1 prompt.")
+    return None
 
 
 def _estimate_text_tokens(text: str) -> int:
@@ -3677,7 +3878,22 @@ _RULE_TRIG_TABLE_RE = re.compile(
 _RULE_TRIG_CROWD_RE = re.compile(
     r"ผับ|บาร์|คลับ|ร้าน(?:อาหาร|เหล้า|กาแฟ|สะดวกซื้อ|ค้า)|ถนน|ตลาด|ห้าง|มหาลัย|มหาวิทยาลัย|"
     r"โรงเรียน|ปาร์ตี้|หมู่บ้าน|งานเลี้ยง|คอนเสิร์ต|คนเยอะ|ผู้คน|ชาวบ้าน|ลูกค้า|ฝูงชน|"
-    r"\b(?:club|bar|pub|street|restaurant|cafe|campus|school|party|crowd(?:ed)?|market|village|bystanders?|patrons?)\b",
+    r"\b(?:club|bar|pub|street|restaurant|cafe|campus|school|party|crowd(?:ed)?|market|village|villagers?|neighbors?|neighbours?|locals?|townspeople|bystanders?|patrons?)\b",
+    re.IGNORECASE,
+)
+_RULE_TRIG_GOSSIP_RE = re.compile(
+    r"ซุบซิบ|นินทา|กระซิบกระซาบ|เสียงลือ|ข่าวลือ|พูดลับหลัง|ค่อนขอด|สายตาเหยียดหยาม|สายตาดูถูก|"
+    r"จับกลุ่ม(?:คุย|นินทา|ซุบซิบ|มอง)|ถูกจับตามอง|คนทั้ง(?:ซอย|หมู่บ้าน|ตลาด|ร้าน)|"
+    r"(?:ชาวบ้าน|เพื่อนบ้าน|คนในซอย|ผู้คน).{0,24}(?:คุย|มอง|พูด|กระซิบ|ชี้)|"
+    r"\b(?:gossip(?:s|ed|ing|ers?)?|rumo(?:u)?r(?:s|ed)?|badmouth(?:s|ed|ing)?|"
+    r"talk(?:s|ing)?\s+behind\s+(?:his|her|their)\s+back|public\s+scrutiny|"
+    r"judg(?:ing|mental)\s+(?:stares?|glances?|looks?|expressions?|villagers?|locals?|eyes?)|"
+    r"sidelong\s+glances?|whisper(?:s|ed|ing)?\s+(?:among|behind|together|to\s+each\s+other)|"
+    r"murmur(?:s|ed|ing)?\s+(?:among|behind|villagers?|crowd|locals?))\b",
+    re.IGNORECASE,
+)
+_FAKE_ENTITY_TAG_RE = re.compile(
+    r"[\[\{]\s*(?:villager|extra|bystander|stranger|neighbor|neighbour|onlooker|crowd|npc|patron|guest|worker|guard|staff|customer|student|pedestrian|local|man|woman|boy|girl|person)_?\d*\s*[\]\}]",
     re.IGNORECASE,
 )
 _RULE_TRIG_INTIMATE_RE = re.compile(
@@ -3725,10 +3941,9 @@ def _build_storyboard_sys_prompt(
     if _RULE_TRIG_PEEKING_RE.search(txt):
         active_packs.append("peeking")
         conditional_rule2.append(
-            "   - PEEKING/HIDING (never write only 'partially hidden behind'; never write 'white/bright pillar creating a dark blurred edge' — match real scene color/shadow; order Z-depth strictly CLOSEST-TO-LENS -> FARTHEST):\n"
-            "     (a) Solo Front-Edge Peek (`Frame-within-Frame`): start with full-height FOREGROUND blocker filling 35-50% of one side (solid pillar/doorframe/wall corner, softly blurred & naturally shadowed); place `[char_id]` deeper behind that edge with occluded shoulder/half-torso/half-face cut off, only one eye/half-face peering out. Never describe hidden hands or full unobstructed torso.\n"
-            "     (b) Multi-Character Observer Rear-Peek (`Frame-within-Frame` or `Over-the-Shoulder`): strictly in this sentence order -> (1) solid full-height FOREGROUND pillar/wall edge filling 25-35% of one side -> (2) observer `[char_id]` tucked directly behind that edge seen from rear/back-3/4 view (back of head/hair/one shoulder peeking past the edge; zero eye/gaze/expression words) -> (3) wide empty floor/depth gap -> (4) distant target pair smaller in midground/background facing ONLY each other and completely unaware.\n"
-            "     (c) Aperture/Gap Peek (`Frame-within-Frame`): softly blurred out-of-focus edges on both sides (door crack, blinds, curtains, foliage) framing the eye/target."
+            "   - PEEKING/HIDING/EAVESDROPPING (observer's face is NOT required! Use subtle rear/partial cues so `__head_back.png` works cleanly; describe real obstacle color/material/natural shading in positive phrasing — never write 'dark blurred edge' on a bright pillar or mention 'black bar'; order Z-depth CLOSEST-TO-LENS -> FARTHEST along ONE forward line-of-sight):\n"
+            "     (a) Foreground Observer Peek (`Frame-within-Frame` or `Over-the-Shoulder`): (1) solid full-height FOREGROUND obstacle (pillar, doorframe, ajar door edge, wall corner, curtain) filling 25-40% of one side in its real scene material -> (2) observer `[char_id]` tucked directly behind that edge seen from rear/back-3/4 view showing ONLY back of head/hair, faint edge of one ear, and one blurred shoulder (zero eye/gaze/facial expression words) -> (3) open empty depth gap -> (4) target doorway or distant pair smaller straight ahead along the SAME forward line-of-sight (never put observer in center facing sideways while the doorway sits behind them!).\n"
+            "     (b) Aperture/Gap Peek (`Frame-within-Frame` / `POV`): softly blurred out-of-focus edges on both sides (door crack, blinds, curtains, foliage) framing the target beyond."
         )
     if _RULE_TRIG_PHONES_RE.search(txt):
         active_packs.append("phones")
@@ -3743,10 +3958,9 @@ def _build_storyboard_sys_prompt(
     if _RULE_TRIG_MOTORCYCLE_RE.search(txt):
         active_packs.append("motorcycle")
         conditional_rule2.append(
-            "   - MOTORCYCLES/PILLION (strict tandem inline seat — never side-by-side!): rider sits FRONT facing forward holding handlebars; passenger sits DIRECTLY BEHIND on the rear seat. Pick ONE posture per shot:\n"
-            "     (a) STRADDLE (นั่งคร่อม — pants/shorts/fast/hugging): faces forward, one leg per side on footpegs, hands on rider's waist or rear grab rail.\n"
-            "     (b) SIDESADDLE (นั่งไพล่ข้าง — skirts/dresses/sarong/short local rides): torso rotated ~90° toward LEFT side (away from right exhaust), both knees together & legs draped off LEFT footpeg; right hand holds rider's waist/shoulder, left hand holds rear rail/skirt.\n"
-            "     Safe angles ONLY (never dead-on straight front): 90° Side Profile, Front 3/4 Diagonal (30-45°), or Rear 3/4 Diagonal."
+            "   - MOTORCYCLES/PILLION (strict inline tandem seat, positive screen-space X-order only — zero words like 'lap', 'fuel tank', 'facing each other'!): lock the bike's travel direction first and list elements strictly left-to-right (e.g. moving LEFT-TO-RIGHT: tail light on left -> passenger on REAR-LEFT end of seat behind rider's back -> rider on FRONT-RIGHT end of seat gripping handlebars facing right -> front wheel & headlight on right). Pick ONE posture per shot:\n"
+            "     (a) STRADDLE (นั่งคร่อม — pants/shorts/fast/hugging): faces same direction as rider, one leg per side on footpegs, hands on rider's waist or rear grab rail. Safe angles: 90° Side Profile, Front 3/4 Diagonal (30-45°), or Rear 3/4 Diagonal.\n"
+            "     (b) SIDESADDLE (นั่งไพล่ข้าง — skirts/dresses/sarong/short local rides): use a 90° LATERAL SIDE PROFILE (motorcycle horizontal across frame). Describe torso facing straight outward toward the camera-side roadside (NOT 'facing left/right' toward the rider!), both knees neatly together and both legs hanging straight down beside the rear tire/footpeg behind the rider's back; one hand holds the rider's waist/shoulder, other hand holds the rear grab rail/dress."
         )
     if _RULE_TRIG_TABLE_RE.search(txt):
         active_packs.append("table")
@@ -3757,7 +3971,18 @@ def _build_storyboard_sys_prompt(
     crowd_rule = ""
     if _RULE_TRIG_CROWD_RE.search(txt):
         active_packs.append("crowd")
-        crowd_rule = "   - CROWDED PUBLIC PLACES: include surrounding patrons/bystanders in midground/background.\n"
+        crowd_rule = "   - CROWDED PUBLIC PLACES: include surrounding patrons/bystanders in soft-focus midground/background (never fake `[villager_1]` tags).\n"
+
+    gossip_rule = ""
+    if _RULE_TRIG_GOSSIP_RE.search(txt):
+        active_packs.append("gossip")
+        gossip_rule = (
+            "   - GOSSIP / WHISPERING / RUMOR / SOCIAL SCRUTINY (ชาวบ้านซุบซิบ / นินทา — DO NOT stage flat straight rows or sharp unnamed faces!):\n"
+            "     Never invent placeholder tags like `[villager_1]`/`[villager_2]`/`[extra_1]`, never line people up on stools in a neat straight row down the road, and never write abstract telling ('atmosphere of public scrutiny'). Describe anonymous extras as an organic soft-focus huddle/silhouette cluster using ONE cinematic pattern:\n"
+            "     (a) Foreground-Blur Gossip → Sharp Protagonist (`Front Blur`, best when focal character overhears whispers): closest to lens (30-40% of left/right edge), heavily out-of-focus / dark silhouetted cluster of 2-3 anonymous villagers leaning heads close together (one hand near cheek/mouth optional, NO clear faces); deeper in midground, `[char_id]` in sharp focus pausing or walking past looking hurt, suspicious, uneasy, or downcast.\n"
+            "     (b) OTS Blurred Protagonist → Soft-Focus Gossip Cluster (`Over-the-Shoulder`, best when protagonist notices/feels judgment): foreground edge shows heavily blurred back of head/hair/shoulder of `[char_id]` (face completely hidden — zero eye/expression words); across the alley/street in midground sits an asymmetric organic cluster of 2-4 locals softly out-of-focus or backlit by dim lanterns/moonlight, leaning heads together with subtle sidelong glances.\n"
+            "     (c) Anonymous Silhouette / Shadow Huddle (`Silhouette / Shadow` cutaway): warm lantern or doorway backlight casting 2-3 indistinct heads-together figures in deep shadow and shallow bokeh — zero clear faces, pure rumor atmosphere.\n"
+        )
 
     group_rule = ""
     if total_characters >= 4:
@@ -3775,6 +4000,23 @@ def _build_storyboard_sys_prompt(
             "(b) Rear-entry/doggy/bent-over/spooning: man's waist/pelvis pressed FLUSH against her buttocks/rear groin, hands gripping her hips tightly; "
             "(c) Riding/cowgirl: her pelvis seated FLUSH down onto his groin, thighs straddling his waist.\n"
         )
+
+    clothing_mark_rules: List[str] = []
+    if DISHEVELED_CLOTHING_BEAT_RE.search(txt) or PARTIAL_UNDRESS_BEAT_RE.search(txt):
+        active_packs.append("clothing_disheveled")
+        clothing_mark_rules.append(
+            "   - DISHEVELED / PARTIALLY-UNDONE CLOTHING vs TORN FABRIC (CRITICAL): "
+            "Thai `หลุดลุ่ย`, `หลุดบางส่วน`, `หล่นจากไหล่`, `สายเสื้อหลุด`, `เอียง`, `ยับ`, `ปลดกระดุม`, `ร่นขึ้น/ลง` mean **INTACT, UNRIPPED fabric** worn askew, slipped off one shoulder, rumpled, unbuttoned, hanging loosely, pulled aside, hiked up, or lowered — NEVER translate them as `torn`, `ripped`, `shredded`, or `damaged`! "
+            "Use `torn`/`ripped` ONLY when the Thai excerpt explicitly says `ฉีก`, `ขาด`, `ขาดวิ่น`, or `ฉีกขาด`! Never copy ALL-CAPS headers like `PARTIALLY UNDRESSED` into `keyframe_prompt_en`."
+        )
+    if SKIN_MARKS_BEAT_RE.search(txt) or SKIN_MARKS_EN_RE.search(txt):
+        active_packs.append("skin_marks")
+        clothing_mark_rules.append(
+            "   - NON-BLOOD SKIN MARKS (CRITICAL — NEVER LOOK LIKE BLOOD!): "
+            "Unless the excerpt explicitly says `เลือด` or `บาดแผล` (blood/open wound), translate `รอยแดง`/`จ้ำแดง`/`รอยแดงคล้ำ`/`รอยมือจับ`/`รอยนิ้วมือ`/`รอยบีบ`/`รอยช้ำ`/`รอยดูด`/`คิสมาร์ค`/`kiss mark`/`hickey` into **faint, soft pinkish-red, rose-tinted, or muted plum-violet subsurface flush impressions / subtle hickey marks beneath smooth, clean, dry, intact skin**. "
+            "NEVER write `dark red`, `crimson`, `blood-red`, `scarlet`, `red stains`, or `smears` in `keyframe_prompt_en` (image models render those as wet blood!). Always include `blood, bleeding, bloody smears, open wound, cuts, scratches, gore, red paint` in `negative_prompt_en`."
+        )
+    clothing_mark_text = ("\n" + "\n".join(clothing_mark_rules)) if clothing_mark_rules else ""
 
     cond_r2_text = ("\n" + "\n".join(conditional_rule2)) if conditional_rule2 else ""
 
@@ -3801,8 +4043,10 @@ def _build_storyboard_sys_prompt(
         "   - Write crisp English `keyframe_prompt_en` (ZERO Thai text): 105-165w (1-char), 155-220w (2-3 chars), 220-320w (4+ chars), or 70-130w (`face_ecu`/`body_detail`/`object_atmosphere`). Layer multi-char scenes `[Camera]->[FG]->[MG L/C/R]->[BG]->[Lighting]` (keep intimate partners flush, no gap).\n"
         "   - Populate `action_blocking` per visible char (`spatial_slot`, `body_facing`, `right_hand`, `left_hand`, `prop_contact`) with static grip geometry (never vague 'holding'/'grabbing') and mirror it in `keyframe_prompt_en`. Natural proportions only (no 'voluptuous'/'huge'/'massive'/'busty').\n"
         "   - Separate each character in their OWN sentence so outfits never bleed. Use `default_outfit_en` only when unchanged; register new outfits in `scene_outfits`.\n"
-        "   - Sync `wardrobe[char_id]` AND `keyframe_prompt_en`: `\"outfit_id:full\"` (clothed; write 'flip-flop sandals'), `\"outfit_id:partial\"` (torn/open/lifted/lowered — keep pants down during penetration), or `\"nude\"` (all clothes off, zero conflicting clothing clauses; persist until dressed again). Lower garments only at waist/hips/thighs/knees/ankles/floor (never on elbows/arms).\n"
+        "   - Sync `wardrobe[char_id]` AND `keyframe_prompt_en`: `\"outfit_id:full\"` (clothed; write 'flip-flop sandals'), `\"outfit_id:partial\"` (disheveled/slipped/unbuttoned/opened/lifted/lowered — use 'torn' ONLY when text says ฉีก/ขาด; keep pants down during penetration), or `\"nude\"` (all clothes off, zero conflicting clothing clauses; persist until dressed again). Lower garments only at waist/hips/thighs/knees/ankles/floor (never on elbows/arms).\n"
+        f"{clothing_mark_text}" + ("\n" if clothing_mark_text else "") +
         f"{crowd_rule}"
+        f"{gossip_rule}"
         "4. CONTINUITY: Keep `lighting_lock_en`, room geography, furniture scale, 180° left-to-right axis, and hairstyle/color identical across consecutive shots in the same `location_id`. If ACTIVE STATE marks a character asleep/unconscious, keep `eyes completely closed` until excerpt wakes them.\n"
         "5. Fill Phase 3 video fields (`motion_prompt_en`, `audio_prompt_en`, `camera_movement`, `continuity_mode`, `estimated_duration_sec`, `dialogue_or_narration_th`).\n"
         f"6. Style: {style_dir}\n"
@@ -4131,7 +4375,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     + "\n\nEXPLICIT SCENE FAITHFULNESS OVERRIDE (HIGHEST PRIORITY FOR CLOTHING/NUDITY):\n"
                     "- Whenever the novel excerpt describes nudity, stripping, torn/ripped/discarded clothes, sexual intimacy, or revealing/skimpy outfits (e.g. evening gown, lingerie, bikini, towel, sheer wear), depict them LITERALLY and faithfully.\n"
                     "- NEVER soften, censor, euphemize into 'slightly loosened', or keep `default_outfit_en` (e.g. work uniform) on characters during undressed/nude/intimate scenes.\n"
-                    "- ALWAYS update `wardrobe[char_id]` to `'nude'` (all clothes off), `'outfit_id:partial'` (torn/opened/lifted/lowered), or a new `scene_outfits` entry (new/revealing outfit) — never leave it stuck at `'outfit_01:full'`!"
+                    "- ALWAYS update `wardrobe[char_id]` to `'nude'` (all clothes off), `'outfit_id:partial'` (disheveled/slipped/unbuttoned/opened/lifted/lowered — or torn ONLY when the text explicitly says ฉีก/ขาด), or a new `scene_outfits` entry (new/revealing outfit) — never leave it stuck at `'outfit_01:full'`!"
                 ).strip()
             sys_prompt, active_rule_packs = _build_storyboard_sys_prompt(
                 seg_text=seg_text,
@@ -4371,7 +4615,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     )
                 if any("peeking" in c for c in defect_codes_all):
                     repair_extra_lines.append(
-                        "- Peeking: `Frame-within-Frame` ordered strictly CLOSEST->FARTHEST: (1) full-height real-material FOREGROUND blocker (no 'white pillar creating dark blurred edge' fake bar) -> (2) observer behind its edge with shoulder/half-torso cut off (zero hidden hands, zero face/gaze words if rear view) -> (3) for multi-char peeking, wide empty spatial gap -> (4) distant pair smaller in background facing ONLY each other and unaware."
+                        "- Peeking: `Frame-within-Frame` (no visible observer face needed!) ordered strictly CLOSEST->FARTHEST along ONE forward line-of-sight: (1) full-height real-material FOREGROUND blocker -> (2) observer behind its edge from rear/back-3/4 view showing ONLY back of head/hair, faint edge of one ear, and blurred shoulder (zero face/gaze/expression words, zero hidden hands) -> (3) open empty spatial gap -> (4) target doorway or distant pair smaller straight ahead facing ONLY each other and unaware."
                     )
                 if any("tight_shot_too_many_chars" in c or "grand_location" in c for c in defect_codes_all):
                     repair_extra_lines.append(
@@ -4694,18 +4938,30 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                         if expanded.get("pose_hint_en"):
                             cand_shot["pose_hint_en"] = str(expanded["pose_hint_en"]).strip()[:220]
 
-                        before_cnt = len(
-                            audit_shot_physics(shot_obj, valid_char_ids=valid_char_ids, sleeping_char_ids=inferred_sleep_for_rs or None, char_map=char_lookup)
+                        before_issues = audit_shot_physics(
+                            shot_obj, valid_char_ids=valid_char_ids, sleeping_char_ids=inferred_sleep_for_rs or None, char_map=char_lookup
                         )
-                        after_cnt = len(
-                            audit_shot_physics(cand_shot, valid_char_ids=valid_char_ids, sleeping_char_ids=inferred_sleep_for_rs or None, char_map=char_lookup)
+                        after_issues = audit_shot_physics(
+                            cand_shot, valid_char_ids=valid_char_ids, sleeping_char_ids=inferred_sleep_for_rs or None, char_map=char_lookup
                         )
-                        if len(cand_kp.split()) >= len(str(shot_obj.get("keyframe_prompt_en") or "").split()) * 0.85 and after_cnt <= before_cnt:
+                        before_cnt = len(before_issues)
+                        after_cnt = len(after_issues)
+                        orig_wc = len(str(shot_obj.get("keyframe_prompt_en") or "").split())
+                        cand_wc = len(cand_kp.split())
+                        p2_focus_chk = infer_framing_focus(shot_obj)
+                        stub_floor = 90 if p2_focus_chk == "full_scene" else 65
+                        is_stub_upgrade = orig_wc < stub_floor and cand_wc >= max(int(orig_wc * 1.4), 70)
+                        if cand_wc >= orig_wc * 0.85 and (after_cnt <= before_cnt or is_stub_upgrade):
+                            if after_cnt > before_cnt:
+                                print(
+                                    f"  [Pass-2 Expander] Accepted stub upgrade for Shot #{next_shot_id:03d} "
+                                    f"({orig_wc}w->{cand_wc}w, remaining physics warnings: {[c for c, _ in after_issues]})"
+                                )
                             shot_obj = cand_shot
                         else:
                             print(
                                 f"  [Pass-2 Expander] Kept Pass-1 prompt for Shot #{next_shot_id:03d} "
-                                f"(physics issues {before_cnt}->{after_cnt})"
+                                f"({orig_wc}w->{cand_wc}w, physics issues {before_cnt}->{after_cnt})"
                             )
 
                 existing_shots.append(shot_obj)
@@ -6859,10 +7115,16 @@ _OCCLUDED_BEFORE_RE = re.compile(
     re.IGNORECASE,
 )
 _OCCLUDED_AFTER_RE = re.compile(
-    r"\b(?:seen\s+from\s+behind|viewed\s+from\s+behind|back\s+turned(?:\s+to\s+(?:the\s+)?camera)?|"
+    r"\b(?:seen\s+from\s+(?:behind|the\s+back)|viewed\s+from\s+(?:behind|the\s+back)|back\s+turned(?:\s+to\s+(?:the\s+)?camera)?|"
+    r"back\s+facing(?:\s+the\s+camera)?|head\s+turned\s+away|"
     r"facing\s+away\s+from\s+(?:the\s+)?camera|face\s+(?:is\s+)?(?:pressed|buried|hidden)\s+(?:against|into|in)|"
-    r"head\s+(?:is\s+)?(?:buried|pressed)\s+(?:against|into|in)|only\s+the\s+back\s+of\s+(?:his|her|their)\s+head|"
-    r"three-quarter\s+rear\s+view|rear\s+view)\b",
+    r"head\s+(?:is\s+)?(?:buried|pressed)\s+(?:against|into|in)|"
+    r"tucked\s+(?:directly\s+)?behind|"
+    r"physically\s+(?:blocked|occluded|concealed)\s+(?:by|behind)|"
+    r"(?:partially\s+)?hidden\s+behind\s+the\s+(?:pillar|column|wall|stone|door(?:frame)?|curtain|edge|corner)|"
+    r"(?:only\s+(?:the\s+)?)?back\s+of\s+(?:his|her|their)\s+head|"
+    r"(?:faint\s+|partial\s+|soft\s+)?(?:edge|side|glimpse)\s+of\s+(?:his|her|their)\s+ear|"
+    r"(?:three[\s-]?quarter|3/4)\s+rear(?:\s+back)?\s+view|(?:rear|back)\s+(?:three[\s-]?quarter|3/4)(?:\s+back)?\s+view|rear\s+view)\b",
     re.IGNORECASE,
 )
 _PROP_BEFORE_OCCLUSION_RE = re.compile(
@@ -6906,7 +7168,7 @@ def _is_character_face_occluded(raw_prompt: str, cid: str) -> bool:
         if ("facing away" in matched_low or "back turned" in matched_low) and _PROP_BEFORE_OCCLUSION_RE.search(pre_ctx):
             # Prop orientation (e.g. "phone's screen is facing away from the camera") is NOT person occlusion
             continue
-        if any(tok in matched_low for tok in ("buried", "pressed", "hidden", "only the back of", "seen from behind", "viewed from behind")):
+        if any(tok in matched_low for tok in ("buried", "pressed", "hidden", "tucked", "physically blocked", "physically occluded", "physically concealed", "only the back of", "seen from behind", "viewed from behind")):
             hard_occluded = True
         else:
             soft_occluded = True
@@ -6916,6 +7178,24 @@ def _is_character_face_occluded(raw_prompt: str, cid: str) -> bool:
     if soft_occluded and not _VISIBLE_FACE_EXPR_RE.search(after_slice):
         return True
     return False
+
+
+_PEEKING_SHOT_META_RE = re.compile(
+    r"\b(?:frame[\s-]?within[\s-]?frame|peeking\s+shot|concealed\s+peeking|peeking\s+(?:from\s+)?behind|"
+    r"hidden\s+observer|eavesdrop(?:ping|s)?|peep(?:ing|s)?)\b|"
+    r"แอบมอง|แอบดู|แอบซ่อน|แอบฟัง|แอบส่อง|ลอบมอง|หลังเสา",
+    re.IGNORECASE,
+)
+
+
+def _is_concealed_peeking_shot(shot: Optional[Dict[str, Any]], raw_prompt: str = "") -> bool:
+    """Detect whether a shot is a concealed peeking / hidden-observer shot (where observer uses rear/partial cues + __head_back.png)."""
+    st = str(shot.get("shot_type") or "") if isinstance(shot, dict) else ""
+    ca = str(shot.get("camera_angle") or "") if isinstance(shot, dict) else ""
+    title = str(shot.get("title") or "") if isinstance(shot, dict) else ""
+    beat = str(shot.get("thai_story_beat") or "") if isinstance(shot, dict) else ""
+    probe = f"{st} {ca} {title} {beat} {(raw_prompt or '')[:320]}"
+    return bool(_PEEKING_SHOT_META_RE.search(probe))
 
 
 def _inject_inline_ref_tags(
@@ -7008,6 +7288,17 @@ def _inject_inline_ref_tags(
         text,
         flags=re.IGNORECASE,
     )
+
+    # Strip invented placeholder entity tags like [villager_1], [extra_2], [bystander_1] without touching structural headers like [Foreground]
+    def _replace_fake_entity_tag(match: re.Match) -> str:
+        raw_inner = match.group(0).strip("[]{} ").lower()
+        base = re.sub(r"_?\d+$", "", raw_inner).strip()
+        if not base or base in ("foreground", "midground", "background"):
+            return match.group(0)
+        article = "an" if base[0] in "aeiou" else "a"
+        return f"{article} {base}"
+
+    text = _FAKE_ENTITY_TAG_RE.sub(_replace_fake_entity_tag, text)
 
     # Pass 2: For existing storyboards without [char_id], bind via unique English visual traits
     for cid, (idx, g_noun, _, phrases) in char_meta.items():
@@ -7174,10 +7465,13 @@ def resolve_character_ref_for_shot(
     use_outfit_ref: bool = True,
     shot: Optional[Dict[str, Any]] = None,
     raw_prompt: str = "",
+    prefer_head_back_only: bool = False,
 ) -> Optional[Path]:
     """Resolve a clean SINGLE-PERSON character reference for storyboard panel rendering.
 
     Priority:
+    0. When `face_occluded` AND `prefer_head_back_only` (e.g. concealed peeking/observer shots),
+       return dedicated `{cid}__head_back.png` FIRST so zero front-face pixels leak into the generation.
     1. Scene-specific outfit ref (`bible/outfits/{outfit_id}.png`) when shot['wardrobe'][cid] specifies a full outfit,
        framing_focus == 'full_scene', AND the shot prompt does NOT describe nudity or torn/opened/partial undressing.
     2. Dedicated bare-shoulders head/bust ref (`{cid}__head_bust.png` -> fallback `{cid}__single_head.png`)
@@ -7190,8 +7484,20 @@ def resolve_character_ref_for_shot(
     head_sheet = refs_dir / f"{cid}__head.png" if cid else None
     body_sheet = refs_dir / f"{cid}__body.png" if cid else None
     head_bust_path = refs_dir / f"{cid}__head_bust.png" if cid else None
+    head_back_path = refs_dir / f"{cid}__head_back.png" if cid else None
     master_rel = char_obj.get("ref_image_rel") or f"bible/refs/{cid}.png"
     master_path = project_dir / master_rel
+
+    # 0. Concealed peeking / rear-observer shots: prefer dedicated rear head ref directly (zero front-face bleed!)
+    if (
+        cid
+        and face_occluded
+        and prefer_head_back_only
+        and head_back_path is not None
+        and head_back_path.is_file()
+        and head_back_path.stat().st_size > 5000
+    ):
+        return head_back_path
 
     effective_prompt = str(raw_prompt or (shot.get("keyframe_prompt_en") if isinstance(shot, dict) else "") or "")
     is_undressed_or_disrupted = bool(cid) and _is_char_undressed_or_disrupted(effective_prompt, cid, shot=shot)
@@ -7625,13 +7931,7 @@ def build_panel_prompt_with_refs(
         or len(attached_char_refs) >= 2
         or len(set(re.findall(r"\[(char_[a-z0-9_]+)\]", orig_raw_prompt, re.IGNORECASE))) >= 2
     )
-    is_foreground_observer_peek = is_multi_char_peek and bool(
-        re.search(
-            r"\b(?:rear\s+view|back\s+to\s+camera|from\s+behind|back\s+of\s+(?:his|her|their)\s+head|tucked\s+behind|observes?\s+the|watching\s+(?:them|the))\b",
-            orig_raw_prompt,
-            re.IGNORECASE,
-        )
-    )
+    is_foreground_observer_peek = is_multi_char_peek
     framing_label = ", ".join(framing_parts)
     if framing_focus == "body_detail":
         framing_prefix = (
@@ -7667,6 +7967,22 @@ def build_panel_prompt_with_refs(
             if framing_parts
             else "Candid film still — STEEP HIGH-ANGLE BIRD'S-EYE VIEW: camera mounted high overhead tilted steeply 60 degrees downward toward the floor, strong downward perspective foreshortening. "
         )
+    elif is_frame_within_frame:
+        if is_foreground_observer_peek:
+            framing_prefix = (
+                f"Candid film still, {framing_label} camera perspective — "
+                "FRAME-WITHIN-FRAME CONCEALED PEEKING COMPOSITION (SHALLOW-FOCUS DEPTH-SEPARATED VOYEURISTIC SHOT): "
+                "close foreground edge holds a full-height softly blurred solid architectural obstacle (pillar, wall edge, doorframe, curtain, or blinds) filling 30-40% of one side; "
+                "tucked directly behind that exact obstacle edge is the ONE hidden observer (larger close-up foreground scale, soft focus, rear three-quarter silhouette showing strictly the back of head, hair, faint edge of one ear, and one partial blurred shoulder); "
+                "a wide open dark empty gap separates the blurred foreground observer from the smaller, sharply focused midground subject(s) deeper in the scene who remain completely unaware. "
+            )
+        else:
+            framing_prefix = (
+                f"Candid film still, {framing_label} camera perspective — "
+                "FRAME-WITHIN-FRAME CONCEALED PEEKING COMPOSITION: "
+                "a solid full-height foreground obstacle (pillar, wall edge, doorframe, ajar door, curtain, or blinds) in its real scene material and natural room shading sits close to the lens, softly out of focus and framing one side; "
+                "tucked immediately behind that edge sits the observer seen from behind in rear three-quarter view (showing only the back of head, hair, faint edge of one ear, and one blurred shoulder), looking forward along the same line-of-sight toward the target area beyond. "
+            )
     elif is_low_angle:
         framing_prefix = (
             f"Candid film still, {framing_label} camera perspective — "
@@ -7689,22 +8005,6 @@ def build_panel_prompt_with_refs(
             f"Candid film still, {framing_label} camera perspective — "
             "diagonal over-the-shoulder composition looking past the described foreground character's shoulder toward the focal subject across the space (strictly NO extra unnamed foreground person or extra shoulder). "
         )
-    elif is_frame_within_frame:
-        if is_foreground_observer_peek:
-            framing_prefix = (
-                f"Candid film still, {framing_label} camera perspective — "
-                "FRAME-WITHIN-FRAME CONCEALED PEEKING COMPOSITION (DEPTH-SEPARATED VOYEURISTIC SHOT): "
-                "a massive, solid full-height architectural obstacle (pillar, wall edge, doorframe, curtain, or blinds) in the close near foreground — matching its real scene material and color with natural soft shadow on its camera-facing side, NEVER a flat black vignette bar — vertically divides the frame; "
-                "tucked immediately behind that foreground obstacle's inner edge sits the hidden observer (larger in foreground, rear/back three-quarter view, half of torso and shoulder physically cut off and blocked behind the obstacle); "
-                "a wide empty depth gap separates the hidden observer from the distant midground/background pair, who appear noticeably smaller in perspective, face ONLY each other, and remain completely unaware — strictly NEVER merge the observer into the conversation group or place them unobstructed in front of the obstacle. "
-            )
-        else:
-            framing_prefix = (
-                f"Candid film still, {framing_label} camera perspective — "
-                "FRAME-WITHIN-FRAME CONCEALED PEEKING COMPOSITION: "
-                "place the solid full-height foreground blocking obstacle (pillar, wall edge, doorframe, curtain, blinds, or foliage) VERY CLOSE to the camera lens in the near foreground, softly out-of-focus and naturally shadowed on its camera-facing side (matching its real scene material, NEVER a flat black bar), physically blocking 35-50% of one edge (or both edges around a narrow gap); "
-                "tuck the hiding subject deeper in the midground directly BEHIND that foreground edge with one shoulder, half the torso, and part of the face physically cut off and hidden behind the obstacle — strictly NEVER place the subject standing unobstructed in front of the pillar/wall. "
-            )
     elif is_reverse_angle:
         framing_prefix = (
             f"Candid film still, {framing_label} camera perspective — "
@@ -7736,6 +8036,16 @@ def build_panel_prompt_with_refs(
     # so uncensored models (Qwen21 cfg=1.0 / MiniMax) follow the real reference body proportions instead of inflating them.
     if attached_char_refs:
         raw_prompt = _tame_exaggerated_anatomy_for_refs(raw_prompt)
+    beat_and_dlg_th = f"{beat_th} {shot.get('dialogue_or_narration_th') or ''}".strip()
+    raw_prompt = _sanitize_disheveled_and_skin_marks_prompt(raw_prompt, beat_and_dlg_th)
+    has_thai_ctx = bool(re.search(r"[\u0E00-\u0E7F]", beat_and_dlg_th))
+    is_shot_torn = bool(
+        EXPLICIT_TEAR_BEAT_RE.search(beat_and_dlg_th)
+        or (
+            EXPLICIT_TEAR_EN_RE.search(orig_raw_prompt)
+            and (not has_thai_ctx or not DISHEVELED_CLOTHING_BEAT_RE.search(beat_and_dlg_th))
+        )
+    )
 
     active_cids = list(shot.get("character_ids") or [])
     if framing_focus != "object_atmosphere":
@@ -7747,11 +8057,16 @@ def build_panel_prompt_with_refs(
     is_crowded_scene = bool(
         re.search(
             r"\b(?:crowd|patrons|bystanders|audience|students|pedestrians|packed\s+room|busy\s+street|onlookers|guests|"
-            r"(?:two|three|four|five|several|multiple|unnamed|other)\s+(?:[a-z-]+\s+){0,2}(?:men|women|people|employees|workers|staff|guards|colleagues|officers|waiters|friends|tourists)|"
-            r"supporting\s+character|a\s+(?:[a-z-]+\s+){0,2}(?:waiter|guard|doctor|nurse|driver|stranger|colleague|employee|worker|tourist))\b",
+            r"villagers?|neighbors?|neighbours?|locals?|townspeople|passers?by|gossipers?|"
+            r"silhouettes?\s+of\s+(?:people|men|women|villagers|locals)|"
+            r"(?:two|three|four|five|several|multiple|unnamed|other)\s+(?:[a-z-]+\s+){0,2}(?:men|women|people|employees|workers|staff|guards|colleagues|officers|waiters|friends|tourists|villagers|neighbors|neighbours|locals|figures)|"
+            r"supporting\s+character|a\s+(?:[a-z-]+\s+){0,2}(?:waiter|guard|doctor|nurse|driver|stranger|colleague|employee|worker|tourist|villager|neighbor|neighbour|local))\b",
             raw_prompt,
             re.IGNORECASE,
         )
+    )
+    is_gossip_scene = framing_focus == "full_scene" and is_crowded_scene and bool(
+        _RULE_TRIG_GOSSIP_RE.search(f"{beat_th} {shot.get('dialogue_or_narration_th') or ''} {orig_raw_prompt}")
     )
 
     # Explicit headcount & anti-cloning lock for full_scene shots to stop diffusion/Qwen21 from cloning duplicate people
@@ -7848,10 +8163,15 @@ def build_panel_prompt_with_refs(
     elif is_multi_char:
         sleep_tail_note = " Any sleeping/unconscious character keeps eyes completely closed with eyelids shut." if any_sleeping else ""
         if is_foreground_observer_peek:
+            distant_action_tail = (
+                "while the distant riders continue forward along the road on the motorcycle and remain unaware"
+                if _RULE_TRIG_MOTORCYCLE_RE.search(f"{orig_raw_prompt} {beat_th}")
+                else "while the distant subject(s) face each other in natural profile and remain unaware"
+            )
             candid_tail = (
-                "Strictly candid depth-separated voyeuristic cinema still; the hidden observer stays isolated and partially blocked behind the foreground obstacle watching from afar, "
-                "while the distant subject(s) face only each other and remain completely unaware, "
-                "true-to-reference natural body proportions with clear perspective scale (larger foreground observer, smaller distant midground pair), clearly separated limbs, coherent 3D perspective."
+                "Candid depth-separated voyeuristic cinema still; only the observer's back of head, hair, faint ear edge, and blurred shoulder peek from behind the foreground obstacle, "
+                f"{distant_action_tail}, "
+                "true-to-reference natural body proportions with clear perspective depth (larger foreground observer, smaller distant midground pair), coherent 3D perspective."
                 + sleep_tail_note
             )
         else:
@@ -7877,6 +8197,11 @@ def build_panel_prompt_with_refs(
             candid_tail = "Strictly candid unposed fly-on-the-wall cinema still, subject asleep with eyes completely closed, coherent 3D perspective."
         else:
             candid_tail = "Strictly candid unposed fly-on-the-wall cinema still, natural three-quarter profile with eyes directed within the scene, coherent 3D perspective."
+
+    if is_gossip_scene and framing_focus == "full_scene":
+        candid_tail = (
+            f"{candid_tail} Background or foreground gossiping townspeople appear strictly as an organic, asymmetric, heavily out-of-focus or shadowed silhouette cluster leaning close together with obscured indistinct faces (natural depth bokeh, clearly separated from the focal emotion)."
+        )
 
     attached_cids = {cid for cid, _ in attached_char_refs}
     unattached_entries: List[str] = []
@@ -7907,8 +8232,8 @@ def build_panel_prompt_with_refs(
             style_snippet = ", ".join(style_clauses[:3]).rstrip(".") + ". "
 
     if engine in ("qwen21", "minimax_h3"):
-        # Precompute per-character outfit-lock flags & concise inline garment bindings for multi-character anti-swap
-        per_char_meta: Dict[str, Tuple[bool, bool, bool, str]] = {}
+        # Precompute per-character outfit-lock flags, true wear state & concise inline garment bindings for multi-character anti-swap
+        per_char_meta: Dict[str, Tuple[bool, bool, bool, str, str]] = {}
         garment_bindings: Dict[str, str] = {}
         outfits_lookup_eff = scene_outfits_map if isinstance(scene_outfits_map, dict) else {}
         for idx_pre, (cid_pre, up_name_pre) in enumerate(attached_char_refs, start=1):
@@ -7931,15 +8256,20 @@ def build_panel_prompt_with_refs(
                 and not is_disr_pre
                 and (is_scene_o_pre or _is_shot_using_default_outfit(orig_raw_prompt, c_obj_pre, cid_pre, shot=shot))
             )
-            g_label = ""
-            if lock_pre and len(attached_char_refs) >= 2:
-                _b_oid, _wst, full_o_desc = _resolve_outfit_desc_for_shot_char(
-                    cid_pre, shot, char_map, outfits_lookup_eff
-                )
+            _b_oid, resolved_wstate, full_o_desc = _resolve_outfit_desc_for_shot_char(
+                cid_pre, shot, char_map, outfits_lookup_eff
+            )
+            if resolved_wstate == "nude":
+                g_label = ""
+            elif resolved_wstate == "partial":
+                m_paren = re.search(r"PARTIALLY UNDRESSED\s*/\s*(?:DISRUPTED|DISHEVELED|TORN)\s*\(([^)]+)\)", full_o_desc, re.IGNORECASE)
+                base_o_clean = m_paren.group(1).strip() if m_paren else str(c_obj_pre.get("default_outfit_en") or "").strip()
+                g_label = _concise_garment_label(base_o_clean, max_words=8)
+            else:
                 g_label = _concise_garment_label(full_o_desc, max_words=8)
-                if g_label:
-                    garment_bindings[cid_pre] = g_label
-            per_char_meta[cid_pre] = (is_head_pre, is_scene_o_pre, lock_pre, g_label)
+            if lock_pre and len(attached_char_refs) >= 2 and g_label:
+                garment_bindings[cid_pre] = g_label
+            per_char_meta[cid_pre] = (is_head_pre, is_scene_o_pre, lock_pre, g_label, resolved_wstate)
 
         raw_prompt, _bound_cids = _inject_inline_ref_tags(
             raw_prompt,
@@ -7964,8 +8294,8 @@ def build_panel_prompt_with_refs(
             )
             is_occluded = _is_character_face_occluded(orig_raw_prompt, cid)
             is_sleeping_char = cid in sleeping_set
-            is_head_only_ref, is_scene_outfit_ref, lock_outfit, g_short_label = per_char_meta.get(
-                cid, (False, False, False, "")
+            is_head_only_ref, is_scene_outfit_ref, lock_outfit, g_short_label, wear_state_char = per_char_meta.get(
+                cid, (False, False, False, "", "full")
             )
             if lock_outfit:
                 any_outfit_locked = True
@@ -7983,24 +8313,37 @@ def build_panel_prompt_with_refs(
                     f"{g_noun} (MACRO BODY DETAIL ONLY — match natural skin tone and exact limb/body proportions of {tag}; face and head cropped out of frame)"
                 )
             elif framing_focus == "face_ecu":
+                if wear_state_char == "nude":
+                    ecu_wear = "; completely nude bare skin, ZERO clothing visible"
+                elif wear_state_char == "partial" and g_short_label:
+                    ecu_tag = "torn/undone" if is_shot_torn else "disheveled"
+                    ecu_wear = f"; wearing partially undressed/{ecu_tag} [{g_short_label}]"
+                elif wear_state_char == "full" and g_short_label:
+                    ecu_wear = f"; CLOTHED in [{g_short_label}] (lock ONLY face, hair, and skin tone from {tag} — do NOT render bare shoulders/chest from reference)"
+                else:
+                    ecu_wear = ""
                 if is_sleeping_char:
                     ref_parts.append(
-                        f"{g_noun} (EXTREME CLOSE-UP — SLEEPING/UNCONSCIOUS: keep exact facial identity of {tag} BUT render eyes completely closed and eyelids tightly shut in deep sleep, overriding open eyes from reference)"
+                        f"{g_noun} (EXTREME CLOSE-UP — SLEEPING/UNCONSCIOUS: keep exact facial identity of {tag} BUT render eyes completely closed and eyelids tightly shut in deep sleep, overriding open eyes from reference{ecu_wear})"
                     )
                 else:
                     ref_parts.append(
-                        f"{g_noun} (EXTREME CLOSE-UP — match exact eye shape/color, nose profile, lips, and skin texture of {tag}; head turned in three-quarter side profile with eyes directed off-frame to the side)"
+                        f"{g_noun} (EXTREME CLOSE-UP — match exact eye shape/color, nose profile, lips, and skin texture of {tag}; head turned in three-quarter side profile with eyes directed off-frame to the side{ecu_wear})"
                     )
             elif is_occluded:
-                # Occlusion-aware ref lock: do NOT ask for face/eyes so model won't twist heads or spawn a clone
+                # Occlusion-aware rear ref lock (positive phrasing only for cfg=1.0 models like Qwen21)
                 outfit_clause = " and exact outfit" if lock_outfit else ""
                 if head_tag:
                     ref_parts.append(
-                        f"{g_noun} (single individual STRICTLY seen from behind with face completely hidden away from camera; match ONLY rear hairstyle, back of head, and neck silhouette strictly from {head_tag}, and natural body proportions{outfit_clause} from {tag}; DO NOT turn head toward camera or render visible face)"
+                        f"{g_noun} (single individual seen from behind in rear three-quarter silhouette; match rear hairstyle, back of head, faint edge of ear, and neck silhouette strictly from {head_tag}, and natural body proportions{outfit_clause} from {tag})"
+                    )
+                elif is_head_only_ref:
+                    ref_parts.append(
+                        f"{g_noun} (single individual seen from behind in rear three-quarter silhouette; match rear hairstyle, back of head, faint edge of ear, and neck silhouette strictly from {tag})"
                     )
                 else:
                     ref_parts.append(
-                        f"{g_noun} (single individual STRICTLY seen from behind with face completely hidden away from camera; match ONLY hair from behind, back silhouette, natural body proportions{outfit_clause} of {tag}; DO NOT turn head toward camera or render visible face)"
+                        f"{g_noun} (single individual seen from behind in rear three-quarter silhouette; match hair from behind, back silhouette, natural body proportions{outfit_clause} of {tag})"
                     )
             elif lock_outfit:
                 if is_sleeping_char:
@@ -8029,8 +8372,24 @@ def build_panel_prompt_with_refs(
                     pose_tail = "; body and face turned naturally toward their conversation partner or scene action as described"
                 else:
                     pose_tail = "; head turned naturally in three-quarter or side profile with eyes directed toward their scene action"
+                if wear_state_char == "nude":
+                    wear_directive = "COMPLETELY NUDE — bare skin, ZERO clothing, no shirt, no dress, no skirt, no underwear (override any clothing from reference)"
+                elif wear_state_char == "partial" and g_short_label:
+                    if is_shot_torn:
+                        wear_directive = f"PARTIALLY UNDRESSED / TORN [{g_short_label}] — torn, unbuttoned, pulled down, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore an intact outfit or swap colors"
+                    else:
+                        wear_directive = f"PARTIALLY UNDRESSED / DISHEVELED [{g_short_label}] — intact unripped fabric worn askew, unbuttoned, slipped off the shoulder, rumpled, lowered, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore a neatly dressed outfit or swap colors"
+                elif wear_state_char == "partial":
+                    if is_shot_torn:
+                        wear_directive = "PARTIALLY UNDRESSED / TORN clothing — torn, unbuttoned, pulled down, or hiked up as described; do NOT restore an intact outfit"
+                    else:
+                        wear_directive = "PARTIALLY UNDRESSED / DISHEVELED clothing — intact unripped fabric worn askew, unbuttoned, slipped off the shoulder, rumpled, lowered, or hiked up as described; do NOT restore a neatly dressed outfit"
+                elif is_head_only_ref and g_short_label:
+                    wear_directive = f"CLOTHED in [{g_short_label}] (lock ONLY face, hair, and skin tone from {tag} — do NOT render bare shoulders/chest from reference)"
+                else:
+                    wear_directive = "render the exact clothing or undressing state described in the scene prompt"
                 ref_parts.append(
-                    f"{g_noun} (single unique individual; match exact face, hair, and skin tone of {tag}; render the exact clothing or undressing state described in the scene prompt{pose_tail})"
+                    f"{g_noun} (single unique individual; match exact face, hair, and skin tone of {tag}; {wear_directive}{pose_tail})"
                 )
 
         loc_tag_idx = loc_ref_index if loc_ref_index is not None else (len(attached_char_refs) + 1)
@@ -8103,6 +8462,54 @@ def build_panel_prompt_with_refs(
                     loc_snippet = _strip_directional_layout_terms(loc_vis.split(".")[0].strip()) if loc_vis else ""
                     if loc_snippet and loc_snippet.lower()[:28] not in raw_prompt.lower():
                         prefix += f"Setting Continuity (materials & atmosphere ONLY — freely re-frame to this shot's camera angle, do NOT keep the original establishing layout): {loc_snippet}. "
+        # Deterministic motorcycle tandem geometry guard (100% positive screen-space X-order for cfg=1.0 Qwen21/MiniMax)
+        moto_guard = ""
+        if framing_focus == "full_scene" and is_multi_char and _RULE_TRIG_MOTORCYCLE_RE.search(f"{orig_raw_prompt} {beat_th}"):
+            if not re.search(r"\b(?:standing\s+(?:beside|next\s+to|near)|parked\s+motorcycle\s+behind)\b", orig_raw_prompt, re.IGNORECASE):
+                bike_moves_left = bool(
+                    re.search(
+                        r"\b(?:moving\s+(?:right[\s-]to[\s-]left|to\s+the\s+left|leftward)|"
+                        r"(?:motorcycle|motorbike|scooter|bike|headlight)\s+(?:is\s+|was\s+)?(?:heading|riding|moving|pointing|shining|facing)\s+(?:to\s+the\s+)?left)\b",
+                        orig_raw_prompt,
+                        re.IGNORECASE,
+                    )
+                )
+                is_sidesaddle_moto = bool(re.search(r"\b(?:sidesaddle|side[- ]saddle)\b", orig_raw_prompt, re.IGNORECASE))
+                if bike_moves_left:
+                    if is_sidesaddle_moto:
+                        moto_guard = (
+                            "Motorcycle Geometry Lock (ONLY 2 people on the motorcycle: 1 rider in front, 1 passenger behind): lateral 90-degree side profile moving RIGHT-TO-LEFT, strict left-to-right order: "
+                            "front wheel and glowing headlight pointing LEFT on the far left; "
+                            "the 1 rider seated at the FRONT-LEFT seat closest to the handlebars facing LEFT with both hands gripping the handlebars; "
+                            "the 1 passenger seated on the separate REAR-RIGHT seat directly behind the rider's back (tail light right behind the passenger with open empty air behind it), "
+                            "torso facing straight outward toward the camera side with both legs hanging neatly straight down together beside the rear tire. "
+                        )
+                    else:
+                        moto_guard = (
+                            "Motorcycle Geometry Lock (ONLY 2 people on the motorcycle: 1 rider in front, 1 passenger behind): lateral 90-degree side profile moving RIGHT-TO-LEFT, strict left-to-right order: "
+                            "front wheel and glowing headlight on the far left; "
+                            "the 1 rider at the FRONT-LEFT seat facing LEFT gripping the handlebars; "
+                            "the 1 passenger directly behind the rider's back on the REAR-RIGHT seat facing LEFT toward the rider's back, tail light right behind the passenger with open empty air behind it. "
+                        )
+                else:
+                    if is_sidesaddle_moto:
+                        moto_guard = (
+                            "Motorcycle Geometry Lock (ONLY 2 people on the motorcycle: 1 passenger behind, 1 rider in front): lateral 90-degree side profile moving LEFT-TO-RIGHT, strict left-to-right order: "
+                            "open empty night behind the tail light on the far left; "
+                            "the 1 passenger seated on the separate REAR-LEFT seat directly behind the rider's back, "
+                            "torso facing straight outward toward the camera side with both legs hanging neatly straight down together beside the rear tire; "
+                            "the 1 rider seated at the FRONT-RIGHT seat closest to the handlebars facing RIGHT with both hands gripping the handlebars; "
+                            "front wheel and glowing headlight pointing RIGHT on the far right. "
+                        )
+                    else:
+                        moto_guard = (
+                            "Motorcycle Geometry Lock (ONLY 2 people on the motorcycle: 1 passenger behind, 1 rider in front): lateral 90-degree side profile moving LEFT-TO-RIGHT, strict left-to-right order: "
+                            "open empty night behind the tail light on the far left; "
+                            "the 1 passenger directly behind the rider's back on the REAR-LEFT seat facing RIGHT toward the rider's back; "
+                            "the 1 rider at the FRONT-RIGHT seat facing RIGHT gripping the handlebars; "
+                            "front wheel and glowing headlight on the far right. "
+                        )
+
         if has_pose_ref:
             pose_tag = f"<image{pose_ref_index}>" if engine == "qwen21" else f"<Picture {pose_ref_index}>"
             ref_kind = "depth map pose reference" if pose_ref_mode == "depth" else "3D pose mannequin reference"
@@ -8134,7 +8541,7 @@ def build_panel_prompt_with_refs(
             combined = f"{pose_lead}{headcount_prefix}{prefix}{extra_chars_note}{style_snippet}{raw_prompt} {candid_tail}"
         else:
             # Place framing_prefix FIRST so Qwen-Image-2.1 prioritizes exact camera angle / zoom over reference framing
-            combined = f"{framing_prefix}{headcount_prefix}{prefix}{extra_chars_note}{style_snippet}{raw_prompt} {candid_tail}"
+            combined = f"{framing_prefix}{moto_guard}{headcount_prefix}{prefix}{extra_chars_note}{style_snippet}{raw_prompt} {candid_tail}"
     else:
         raw_prompt, _ = _inject_inline_ref_tags(raw_prompt, [], char_map, engine)
         anchors = [
@@ -8304,6 +8711,7 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
 
         framing_focus = infer_framing_focus(shot)
         raw_kp = str(shot.get("keyframe_prompt_en") or "")
+        is_peek_shot = _is_concealed_peeking_shot(shot, raw_kp)
         effective_cids = list(shot.get("character_ids") or [])
         if framing_focus != "object_atmosphere":
             for m_cid in re.findall(r"\[(char_[a-z0-9_]+)\]", raw_kp, re.IGNORECASE):
@@ -8458,8 +8866,11 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                         use_outfit_ref=use_outfit_ref,
                         shot=shot,
                         raw_prompt=raw_kp,
+                        prefer_head_back_only=(is_occ and is_peek_shot),
                     )
                     if ref_file and ref_file.is_file():
+                        if "__head_back" in ref_file.name:
+                            print(f"  [Rear-Ref] Shot #{sid:03d} using rear head ref {ref_file.name} for occluded observer {c_obj.get('name') or cid}")
                         if ref_file.parent.name == "outfits":
                             r_kind = "scene_outfit"
                         elif any(s in ref_file.name for s in ("__head_bust", "__head_side", "__head_back", "__single_head")):
@@ -8474,17 +8885,19 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                     else:
                         text_only_char_names.append(str(c_obj.get("name") or cid))
 
-                # Dual-Ref Attachment: for 1-2 focal characters in full_scene, attach high-res head_bust.png
-                # alongside outfit ref (within MAX_TOTAL_REFS, reserving slots for optional loc/pose refs).
+                # Dual-Ref Attachment: attach dedicated head refs alongside outfit refs (within MAX_TOTAL_REFS, reserving loc/pose slots).
+                # - Dedicated `__head_back.png` for occluded/rear-view characters runs even in 3+ char scenes (e.g. 1 observer watching 2 people).
+                # - Front/side `__head_bust.png`/`__head_side.png` runs for 1-2 focal characters to keep prompt attention crisp.
                 if (
                     framing_focus == "full_scene"
                     and prompt_engine in ("qwen21", "minimax_h3")
                     and (active_comfy_url or use_local_tela_minimax)
-                    and 1 <= len(attached_char_refs) <= 2
+                    and len(attached_char_refs) >= 1
                 ):
                     reserve_loc = 1 if (use_loc_ref and should_attach_location_ref(shot, framing_focus=framing_focus)[0]) else 0
                     reserve_pose = 1 if pose_id_val else 0
                     dual_ref_cap = MAX_TOTAL_REFS - reserve_loc - reserve_pose
+                    allow_front_dual = len(attached_char_refs) <= 2
                     for idx_c, (cid, _up_n) in enumerate(attached_char_refs):
                         if len(ref_names_for_graph) >= dual_ref_cap:
                             break
@@ -8492,11 +8905,13 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                             continue
                         is_occ_c = occluded_map.get(cid, False)
                         if is_occ_c:
-                            # Only attach a rear head ref for occluded characters when dedicated __head_back.png exists
                             hb_back = project_dir / "bible" / "refs" / f"{cid}__head_back.png"
                             if hb_back.is_file() and hb_back.stat().st_size > 5000:
                                 _attach_ref_file(f"char_file:{hb_back.name}", hb_back)
                                 char_head_ref_indices[cid] = len(ref_names_for_graph)
+                                print(f"  [Rear-Ref] Shot #{sid:03d} attached dual rear head ref {hb_back.name}")
+                            continue
+                        if not allow_front_dual:
                             continue
                         ang_c = _detect_character_head_angle(raw_kp, cid, shot=shot)
                         hb_path = _resolve_character_head_angle_path(project_dir, cid, angle=ang_c)
@@ -8655,6 +9070,7 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                         use_outfit_ref=use_outfit_ref,
                         shot=shot,
                         raw_prompt=raw_kp,
+                        prefer_head_back_only=(is_occ and is_peek_shot),
                     )
                     if ref_file and ref_file.is_file():
                         native_hub_ref_paths.append(ref_file)
@@ -8780,6 +9196,29 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
             ]
             if extra_neg_terms:
                 neg = f"{neg.rstrip(', ')}, {', '.join(extra_neg_terms)}"
+        shot_ctx_neg = f"{shot.get('thai_story_beat') or ''} {shot.get('dialogue_or_narration_th') or ''} {shot.get('keyframe_prompt_en') or ''}"
+        if (
+            (SKIN_MARKS_BEAT_RE.search(shot_ctx_neg) or SKIN_MARKS_EN_RE.search(shot_ctx_neg))
+            and not EXPLICIT_BLOOD_WOUND_RE.search(shot_ctx_neg)
+        ):
+            anti_blood_terms = [
+                t
+                for t in ("blood", "bleeding", "bloody smears", "open wound", "cuts", "scratches", "gore", "red paint", "lipstick smear")
+                if t not in neg.lower()
+            ]
+            if anti_blood_terms:
+                neg = f"{neg.rstrip(', ')}, {', '.join(anti_blood_terms)}"
+        if (
+            DISHEVELED_CLOTHING_BEAT_RE.search(shot_ctx_neg)
+            and not EXPLICIT_TEAR_BEAT_RE.search(f"{shot.get('thai_story_beat') or ''} {shot.get('dialogue_or_narration_th') or ''}")
+        ):
+            anti_tear_terms = [
+                t
+                for t in ("torn clothes", "ripped fabric", "shredded dress", "holes in clothing", "tattered rags")
+                if t not in neg.lower()
+            ]
+            if anti_tear_terms:
+                neg = f"{neg.rstrip(', ')}, {', '.join(anti_tear_terms)}"
         seed = int(time.time() * 1000 + sid * 97) % 2147483647
 
         def _fmt_ref_tag(idx_num: int) -> str:
@@ -9453,7 +9892,7 @@ def run_self_test() -> None:
             intensity="sfw",
         )
         assert "exactly 2 people (1 woman and 1 boy)" in p_occ.lower()
-        assert "single individual strictly seen from behind with face completely hidden away from camera; match only hair from behind, back silhouette, natural body proportions" in p_occ.lower()
+        assert "single individual seen from behind in rear three-quarter silhouette; match hair from behind, back silhouette, natural body proportions" in p_occ.lower()
         assert p_occ.count("the boy from <image2>") == 1, "Duplicate [char_id] should never inject <image2> twice in body"
         print("[PASS] Occlusion-aware ref lock, boy/girl noun accuracy, headcount lock & tag deduplication")
         # Partial undressing prompt -> preserved verbatim without forcing full nudity
@@ -10760,7 +11199,7 @@ def run_self_test() -> None:
             char_head_ref_indices={"char_a": 3, "char_b": 4},
             scene_outfits_map=roll_outfits,
         )
-        assert "match only rear hairstyle, back of head, and neck silhouette strictly from <image3>" in p_occ_dual.lower(), (
+        assert "match rear hairstyle, back of head, faint edge of ear, and neck silhouette strictly from <image3>" in p_occ_dual.lower(), (
             f"Expected occluded Dual-Ref rear head lock on <image3>: {p_occ_dual}"
         )
         assert "lock exact face, eyes, nose, lips, skin tone, and hairstyle strictly from <image4>" in p_occ_dual.lower(), (
@@ -10878,7 +11317,48 @@ def run_self_test() -> None:
         assert "tuck the hiding subject deeper in the midground" not in p_multi_peek.lower(), (
             f"Multi-char foreground-observer prompt must NOT contradict foreground placement: {p_multi_peek}"
         )
-        print("[PASS] Concealed peeking / Frame-within-Frame physics checks & foreground-blocker prefix (solo + multi-char)")
+        assert "never a flat black" not in p_multi_peek.lower() and "do not turn head" not in p_multi_peek.lower(), (
+            f"Qwen21 peeking prompt must stay positive-only (no pink-elephant negative phrasing): {p_multi_peek}"
+        )
+        # Rear-head ref routing for peeking observers + ear-edge occlusion + 'peers through' linter
+        assert _is_character_face_occluded("[char_a] tucked behind the pillar, faint edge of his ear and back of his head visible.", "char_a")
+        assert _is_concealed_peeking_shot({"shot_type": "Frame-within-Frame", "thai_story_beat": "กานต์แอบมองหลังเสา"}, "")
+        shot_127_like = {
+            "title": "Karn's Observation",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "character_ids": ["char_a"],
+            "thai_story_beat": "กานต์นั่งอยู่ที่โต๊ะเขียนหนังสือและลอบมองผ่านประตูห้องครัวที่แง้มไว้",
+            "keyframe_prompt_en": (
+                "Medium shot. [char_a] sits at the table leaning right as he peers through a gap in a kitchen door."
+            ),
+        }
+        s127_issues = [c for c, _ in audit_shot_physics(shot_127_like, valid_char_ids={"char_a"})]
+        assert "peeking_missing_foreground_occlusion" in s127_issues, f"Expected peeking catch for 'peers through', got {s127_issues}"
+        peek_ref_dir = tmp_dir / "peek_ref_test"
+        (peek_ref_dir / "bible" / "refs").mkdir(parents=True, exist_ok=True)
+        (peek_ref_dir / "bible" / "outfits").mkdir(parents=True, exist_ok=True)
+        for p_rel in (
+            "bible/outfits/char_a__outfit_01.png",
+            "bible/refs/char_a__head_back.png",
+            "bible/refs/char_a__head_bust.png",
+            "bible/refs/char_a.png",
+        ):
+            (peek_ref_dir / p_rel).write_bytes(b"\x89PNG" + b"0" * 6000)
+        resolved_peek_ref = resolve_character_ref_for_shot(
+            peek_ref_dir,
+            {"id": "char_a", "ref_image_rel": "bible/refs/char_a.png"},
+            framing_focus="full_scene",
+            face_occluded=True,
+            use_outfit_ref=True,
+            shot={"wardrobe": {"char_a": "char_a__outfit_01"}},
+            prefer_head_back_only=True,
+        )
+        assert resolved_peek_ref is not None and resolved_peek_ref.name == "char_a__head_back.png", (
+            f"Expected char_a__head_back.png for concealed observer peek, got {resolved_peek_ref}"
+        )
+        print("[PASS] Concealed peeking / Frame-within-Frame physics checks, positive-only prompts & __head_back.png routing")
 
         # Motorcycle / Pillion passenger inline tandem geometry & 2 female postures (straddle vs sidesaddle) regression tests
         broken_moto_shot = {
@@ -11047,8 +11527,244 @@ def run_self_test() -> None:
         )
         for expected_pack in ("peeking", "phones", "vehicles", "motorcycle", "table", "crowd", "group4+", "intimate"):
             assert expected_pack in packs_full, f"Expected conditional pack '{expected_pack}' in {packs_full}"
-        assert "SIDESADDLE" in p_full and "FOREGROUND blocker" in p_full and "FLUSH" in p_full
+        assert "SIDESADDLE" in p_full and "FOREGROUND obstacle" in p_full and "FLUSH" in p_full
         print(f"[PASS] Dynamic rule injection (plain={p_plain_tok} est tok, all-packs={_estimate_text_tokens(p_full)} est tok)")
+
+        # 27. Regression: awake+eyes-closed != unconscious, nude/partial/full-face_ecu wardrobe injection, motorcycle guard
+        awake_closed_shots = [
+            {
+                "shot_id": 131,
+                "chapter_index": 2,
+                "location_id": "loc_living",
+                "continuity_mode": "continue_prev",
+                "thai_story_beat": "เสี่ยทรงพลกระซิบข้างหูแม่ ขณะที่แม่หลับตาพริ้มรับสัมผัส",
+                "character_ids": ["char_sia", "char_rin"],
+                "character_states": {
+                    "char_sia": {"consciousness": "awake", "eyes": "open", "posture": "standing"},
+                    "char_rin": {"consciousness": "awake", "eyes": "closed", "posture": "standing"},
+                },
+                "keyframe_prompt_en": "[char_sia] leans close to [char_rin], whispering softly as she closes her eyes.",
+            },
+            {
+                "shot_id": 132,
+                "chapter_index": 2,
+                "location_id": "loc_living",
+                "continuity_mode": "continue_prev",
+                "thai_story_beat": "เสี่ยทรงพลซุกไซ้ซอกคอของเธอ",
+                "character_ids": ["char_sia", "char_rin"],
+                "character_states": {
+                    "char_sia": {"consciousness": "awake", "eyes": "open", "posture": "standing"},
+                    "char_rin": {"consciousness": "awake", "eyes": "closed", "posture": "standing"},
+                },
+                "keyframe_prompt_en": "Close-up of [char_sia] whispering near [char_rin]'s neck.",
+            },
+        ]
+        reg_chars = {
+            "char_sia": {"id": "char_sia", "name": "เสี่ย", "visual_anchor_en": "Thai man, 52", "default_outfit_en": "deep silk shirt with gold necklace"},
+            "char_rin": {"id": "char_rin", "name": "ริน", "visual_anchor_en": "Thai woman, 38", "default_outfit_en": "form-fitting red dress"},
+        }
+        reg_sleep_map = infer_sleeping_chars_across_shots(awake_closed_shots, reg_chars)
+        assert not reg_sleep_map.get(131), f"Awake char closing eyes must NOT be marked unconscious: {reg_sleep_map}"
+        assert not reg_sleep_map.get(132), f"Must NOT carry over fake unconscious state to shot 132: {reg_sleep_map}"
+
+        nude_stub_prompt = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot={
+                "shot_id": 165,
+                "shot_type": "Medium Shot",
+                "camera_angle": "Eye-level",
+                "framing_focus": "full_scene",
+                "character_ids": ["char_rin"],
+                "wardrobe": {"char_rin": "nude"},
+                "thai_story_beat": "รินนอนบนโซฟา",
+                "keyframe_prompt_en": "Medium shot of [char_rin] lying on a dark leather sofa under neon lights.",
+            },
+            char_map=reg_chars,
+            style_dir="photorealistic cinema",
+            attached_char_refs=[("char_rin", "char_rin__head_bust.png")],
+            has_loc_ref=False,
+            intensity="explicit",
+            char_ref_kinds=["head_bust"],
+        )
+        assert "COMPLETELY NUDE" in nude_stub_prompt, f"Expected explicit nude directive on nude stub: {nude_stub_prompt}"
+
+        ecu_clothed_prompt = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot={
+                "shot_id": 132,
+                "shot_type": "Close-up",
+                "camera_angle": "Eye-level",
+                "framing_focus": "face_ecu",
+                "character_ids": ["char_sia"],
+                "wardrobe": {"char_sia": "char_sia__outfit_01:full"},
+                "thai_story_beat": "เสี่ยทรงพลกระซิบ",
+                "keyframe_prompt_en": "Close-up of [char_sia] leaning down.",
+            },
+            char_map=reg_chars,
+            style_dir="photorealistic cinema",
+            attached_char_refs=[("char_sia", "char_sia__head_bust.png")],
+            has_loc_ref=False,
+            intensity="explicit",
+            char_ref_kinds=["head_bust"],
+        )
+        assert "CLOTHED in [deep silk shirt" in ecu_clothed_prompt, f"Expected clothed guard on face_ecu head_bust ref: {ecu_clothed_prompt}"
+
+        moto_prompt_out = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot={
+                "shot_id": 143,
+                "shot_type": "Medium Wide",
+                "camera_angle": "90-degree side profile",
+                "framing_focus": "full_scene",
+                "character_ids": ["char_sia", "char_rin"],
+                "wardrobe": {"char_sia": "char_sia__outfit_01:full", "char_rin": "char_rin__outfit_01:partial"},
+                "thai_story_beat": "เธอนั่งซ้อนท้ายมอเตอร์ไซค์",
+                "keyframe_prompt_en": "[char_sia] rides a motorcycle with [char_rin] sitting sidesaddle behind him.",
+            },
+            char_map=reg_chars,
+            style_dir="photorealistic cinema",
+            attached_char_refs=[("char_sia", "char_sia.png"), ("char_rin", "char_rin__head_bust.png")],
+            has_loc_ref=False,
+            intensity="explicit",
+            char_ref_kinds=["full_body", "head_bust"],
+        )
+        assert "Motorcycle Geometry Lock (ONLY 2 people on the motorcycle" in moto_prompt_out, f"Expected moto sidesaddle guard: {moto_prompt_out}"
+        assert "lateral 90-degree side profile moving LEFT-TO-RIGHT" in moto_prompt_out, f"Expected left-to-right order: {moto_prompt_out}"
+        for bad_cfg1_word in ("fuel tank", "lap", "facing each other", "never "):
+            assert bad_cfg1_word not in moto_prompt_out.lower(), f"cfg=1.0 moto_guard must avoid '{bad_cfg1_word}': {moto_prompt_out}"
+        assert _is_character_face_occluded(
+            "[char_karn] is tucked directly behind the pillar's edge with his right shoulder and half-torso physically blocked by the stone",
+            "char_karn",
+        ), "Expected concealed-pillar observer to be treated as occluded for __head_back.png routing"
+        assert "PARTIALLY UNDRESSED / DISHEVELED [form-fitting red dress]" in moto_prompt_out, f"Expected partial garment color lock: {moto_prompt_out}"
+        assert "torn" not in moto_prompt_out.lower(), f"Non-torn disheveled shot must not inject 'torn': {moto_prompt_out}"
+
+        # Regression: disheveled Thai ('หลุดลุ่ย') ≠ torn fabric, and red/finger marks ≠ blood smears
+        disheveled_shot = {
+            "shot_id": 144,
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_rin"],
+            "wardrobe": {"char_rin": "char_rin__outfit_01:partial"},
+            "thai_story_beat": "ภาพซูมไปที่เธอในสภาพเสื้อผ้าหลุดลุ่ยและรอยนิ้วมือจากการบีบเค้น",
+            "dialogue_or_narration_th": "เสื้อผ้าหลุดลุ่ย มีรอยนิ้วมือสีแดงคล้ำจางๆ บนผิว",
+            "keyframe_prompt_en": "[char_rin] wears a PARTIALLY UNDRESSED / DISRUPTED red dress that is torn and unbuttoned. Her fair skin is adorned with distinct, dark red finger marks.",
+        }
+        disheveled_out = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot=disheveled_shot,
+            char_map=reg_chars,
+            style_dir="photorealistic cinema",
+            attached_char_refs=[("char_rin", "char_rin__head_bust.png")],
+            has_loc_ref=False,
+            intensity="explicit",
+            char_ref_kinds=["head_bust"],
+        )
+        assert "PARTIALLY UNDRESSED / DISRUPTED" not in disheveled_out, f"Leaked header must be cleaned: {disheveled_out}"
+        assert "torn" not in disheveled_out.lower(), f"Disheveled Thai shot must not contain 'torn': {disheveled_out}"
+        assert "dark red finger marks" not in disheveled_out.lower(), f"Blood-like phrasing must be softened: {disheveled_out}"
+        assert "pinkish-red flushed finger-shaped grip impressions" in disheveled_out.lower(), f"Expected bloodless grip flush: {disheveled_out}"
+
+        # Explicit blood & torn scenes must remain untouched
+        blood_torn_txt = _sanitize_disheveled_and_skin_marks_prompt(
+            "Her torn dress is stained with dark red marks near a bleeding wound.",
+            "ชุดฉีกขาดและมีเลือดออกที่บาดแผล",
+        )
+        assert "torn dress" in blood_torn_txt and "dark red marks" in blood_torn_txt
+        print("[PASS] Awake eyes-closed, nude/partial/clothed face_ecu guards, disheveled≠torn, non-blood marks & motorcycle lock")
+
+        # 28. Gossip / whispering / social scrutiny conditional pack, validator, fake-tag cleanup & crowd lock
+        p_intimate_whisper, packs_intimate_whisper = _build_storyboard_sys_prompt(
+            seg_text="เขากระซิบข้างหูเธอเบาๆ ด้วยความรักในห้องนอนเงียบสงบ",
+            seg_shot_count=2,
+            persona_directive="Stay faithful.",
+            cinema_style=DEFAULT_CINEMA_STYLES[0],
+            style_dir="photorealistic cinema",
+            intensity_dir="sensual tone",
+            intensity="sensual",
+            total_characters=2,
+        )
+        assert "gossip" not in packs_intimate_whisper, f"Private ear whisper must NOT trigger gossip pack: {packs_intimate_whisper}"
+
+        p_gossip, packs_gossip = _build_storyboard_sys_prompt(
+            seg_text="กานต์เดินกลับบ้านและได้ยินเสียงซุบซิบของชาวบ้านที่หน้าปากซอย",
+            seg_shot_count=4,
+            persona_directive="Stay faithful.",
+            cinema_style=DEFAULT_CINEMA_STYLES[0],
+            style_dir="photorealistic cinema",
+            intensity_dir="sfw tone",
+            intensity="sfw",
+            total_characters=1,
+        )
+        assert "gossip" in packs_gossip and "Foreground-Blur Gossip" in p_gossip and "[villager_1]" in p_gossip, (
+            f"Expected gossip pack rules, got packs={packs_gossip}"
+        )
+
+        bad_gossip_shot = {
+            "shot_id": 142,
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_karn"],
+            "thai_story_beat": "กานต์เดินกลับบ้านและได้ยินเสียงซุบซิบของชาวบ้านที่หน้าปากซอย",
+            "keyframe_prompt_en": (
+                "Photorealistic cinematic film still, 35mm lens. [Camera & Composition] Eye-level medium shot of a village entrance at night. "
+                "[Foreground] [char_karn] stands in three-quarter profile looking down toward the street. "
+                "[Midground] A row of villagers sit on wooden stools; [villager_1] leans in while [villager_2] gestures toward the house."
+            ),
+        }
+        bad_gossip_codes = {c for c, _ in audit_shot_physics(bad_gossip_shot, valid_char_ids={"char_karn"})}
+        assert "invalid_placeholder_tag" in bad_gossip_codes, f"Expected invalid_placeholder_tag, got {bad_gossip_codes}"
+        assert "gossip_missing_cinematic_staging" in bad_gossip_codes, f"Expected gossip_missing_cinematic_staging, got {bad_gossip_codes}"
+
+        good_gossip_front_blur = {
+            "shot_id": 142,
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_karn"],
+            "thai_story_beat": "กานต์เดินกลับบ้านและได้ยินเสียงซุบซิบของชาวบ้านที่หน้าปากซอย",
+            "keyframe_prompt_en": (
+                "Photorealistic cinematic film still, 35mm lens, shallow depth of field. "
+                "Closest to the lens on the left edge, a heavily out-of-focus shadowed huddle of three anonymous villagers lean heads close together in whispered conversation with unidentifiable obscured faces, one raised hand cupped loosely beside a cheek. "
+                "Deeper in the midground center-right in crisp focus, [char_karn], a 16-year-old Thai boy in a clean white button-down shirt and dark trousers, pauses in three-quarter profile gazing down toward the dim lane with a quiet, pained expression."
+            ),
+        }
+        good_gossip_codes = {c for c, _ in audit_shot_physics(good_gossip_front_blur, valid_char_ids={"char_karn"})}
+        assert "invalid_placeholder_tag" not in good_gossip_codes and "gossip_missing_cinematic_staging" not in good_gossip_codes, (
+            f"Clean front-blur gossip shot should pass gossip checks, got {good_gossip_codes}"
+        )
+
+        # Ensure Qwen21 compiler treats villagers as crowded extras (not "Single-subject frame with exactly 1 person") and strips [villager_1]
+        gossip_char_map = {
+            "char_karn": {
+                "id": "char_karn",
+                "name": "Karn",
+                "visual_anchor_en": "16-year-old Thai teenage boy with short neat black hair",
+                "default_outfit_en": "white button-down shirt and dark trousers",
+            }
+        }
+        gossip_compiled = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot=bad_gossip_shot,
+            char_map=gossip_char_map,
+            style_dir="photorealistic cinema",
+            attached_char_refs=[("char_karn", "char_karn__head_bust.png")],
+            has_loc_ref=False,
+            intensity="sfw",
+            char_ref_kinds=["head_bust"],
+        )
+        assert "Single-subject frame with exactly 1 person" not in gossip_compiled, (
+            f"Villagers gossip shot must NOT lock headcount to 1 person: {gossip_compiled}"
+        )
+        assert "[villager_1]" not in gossip_compiled and "[villager_2]" not in gossip_compiled, (
+            f"Fake [villager_N] tags must be stripped: {gossip_compiled}"
+        )
+        assert "[Camera & Composition]" in gossip_compiled and "organic, asymmetric, heavily out-of-focus" in gossip_compiled, (
+            f"Expected structural header preserved & gossip silhouette guidance appended: {gossip_compiled}"
+        )
+        print("[PASS] Gossip/whispering staging pack, validator, fake-tag cleanup & villager crowd lock")
 
     print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
 

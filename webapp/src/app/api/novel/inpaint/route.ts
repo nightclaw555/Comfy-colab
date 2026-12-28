@@ -295,7 +295,7 @@ export async function POST(req: NextRequest) {
                   return `${c.name}: COMPLETELY NUDE / UNCLOTHED (do NOT add clothes)`;
                 }
                 if (st?.wearState === 'partial') {
-                  return `${c.name}: PARTIALLY UNDRESSED / TORN / OPENED (${st.baseOutfitEn || c.default_outfit_en || ''})`;
+                  return `${c.name}: PARTIALLY UNDRESSED / DISHEVELED / OPENED (${st.baseOutfitEn || c.default_outfit_en || ''}; torn only if explicitly described)`;
                 }
                 return `${c.name}: ${st?.baseOutfitEn || c.default_outfit_en || ''}`;
               })
