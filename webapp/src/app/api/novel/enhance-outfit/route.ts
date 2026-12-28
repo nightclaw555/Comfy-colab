@@ -148,8 +148,10 @@ export async function POST(req: NextRequest) {
 
     // Persist immediately while preserving all uploaded_slots locks
     const prevSlots: string[] = Array.isArray(ch.uploaded_slots) ? ch.uploaded_slots : [];
+    const oldOutfitBefore = String(ch.default_outfit_en || '').trim();
     bible.characters[charIdx] = {
       ...ch,
+      ...(oldOutfitBefore && oldOutfitBefore !== outfitEn ? { previous_default_outfit_en: oldOutfitBefore } : {}),
       default_outfit_en: outfitEn,
       ...(hintTh ? { outfit_hint_th: hintTh } : {}),
       ...(prevSlots.length > 0 ? { uploaded_slots: prevSlots } : {}),

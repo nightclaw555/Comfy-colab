@@ -176,6 +176,13 @@ export async function POST(req: NextRequest) {
             }
           }
         }
+        const prevOutfit = String(prev.default_outfit_en || '').trim();
+        const incOutfit = String(inc.default_outfit_en || '').trim();
+        if (prevOutfit && incOutfit && prevOutfit !== incOutfit) {
+          merged.previous_default_outfit_en = prevOutfit;
+        } else if (prev.previous_default_outfit_en && !merged.previous_default_outfit_en) {
+          merged.previous_default_outfit_en = prev.previous_default_outfit_en;
+        }
         return merged;
       });
     }
@@ -232,7 +239,12 @@ export async function POST(req: NextRequest) {
         const prevSlots: string[] = Array.isArray(prev.uploaded_slots) ? prev.uploaded_slots : [];
         const incSlots: string[] = Array.isArray(body.character.uploaded_slots) ? body.character.uploaded_slots : [];
         const mergedSlots = Array.from(new Set([...prevSlots, ...incSlots].map((s) => String(s).toLowerCase())));
+        const prevOutfit = String(prev.default_outfit_en || '').trim();
+        const incOutfit = String(body.character.default_outfit_en || '').trim();
         chars[idx] = { ...prev, ...body.character };
+        if (prevOutfit && incOutfit && prevOutfit !== incOutfit) {
+          chars[idx].previous_default_outfit_en = prevOutfit;
+        }
         if (mergedSlots.length > 0) {
           chars[idx].uploaded_slots = mergedSlots;
         }

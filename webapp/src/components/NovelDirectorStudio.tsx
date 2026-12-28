@@ -410,6 +410,7 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
   const [savingBible, setSavingBible] = useState(false);
   const [translatingOutfitCharId, setTranslatingOutfitCharId] = useState<string | null>(null);
   const [enhancingOutfitCharId, setEnhancingOutfitCharId] = useState<string | null>(null);
+  const [syncingOutfitCharId, setSyncingOutfitCharId] = useState<string | null>(null);
   const [outfitFieldVer, setOutfitFieldVer] = useState<Record<string, number>>({});
   const isBibleDirtyRef = useRef(false);
   const prevBibleSlugRef = useRef<string | null>(null);
@@ -3147,6 +3148,58 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                   >
                                     <Eye className="w-3 h-3" />
                                     <span>Vision ล็อกหน้า</span>
+                                  </button>
+                                )}
+
+                                {(currentProject.storyboard?.shots?.length || 0) > 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={syncingOutfitCharId === char.id || activeJob?.status === 'running'}
+                                    onClick={async () => {
+                                      setSyncingOutfitCharId(char.id);
+                                      try {
+                                        const res = await fetch('/api/novel/sync-outfit', {
+                                          method: 'POST',
+                                          headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify({
+                                            project: currentProject.slug,
+                                            charId: char.id,
+                                            newOutfitEn: char.default_outfit_en,
+                                            llmUrl: connection.llmUrl,
+                                            llmModel: connection.llmModel,
+                                            llmApiKey: connection.llmApiKey,
+                                          }),
+                                        });
+                                        const data = await res.json().catch(() => ({}));
+                                        if (!res.ok || !data.ok) {
+                                          throw new Error(data.error || 'ซิงก์ชุดเข้า Storyboard ไม่สำเร็จ');
+                                        }
+                                        await loadProjects(true);
+                                        onNotify(
+                                          data.updatedCount > 0
+                                            ? `ซิงก์ชุดหลักของ ${char.name} เข้า Storyboard แล้ว ${data.updatedCount} ช็อต — กดรีเจนภาพช็อตที่ต้องการได้เลย`
+                                            : data.message || `ไม่พบช็อตที่ต้องอัปเดตชุดของ ${char.name}`,
+                                          'success'
+                                        );
+                                      } catch (err: any) {
+                                        onNotify(err?.message || 'ซิงก์ชุดเข้า Storyboard ไม่สำเร็จ', 'warn');
+                                      } finally {
+                                        setSyncingOutfitCharId(null);
+                                      }
+                                    }}
+                                    title="อัปเดตข้อความชุดหลัก (Default Outfit) ของตัวละครนี้ลงทุกช็อตใน Storyboard ที่ใช้ชุด default / default:partial เพื่อไม่ให้โมเดลผสมชุดเก่ากับชุดใหม่"
+                                    className="px-2.5 py-1 rounded-lg bg-sky-700/80 hover:bg-sky-600 disabled:opacity-50 text-white text-[11px] font-semibold flex items-center space-x-1"
+                                  >
+                                    {syncingOutfitCharId === char.id ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : (
+                                      <RefreshCw className="w-3 h-3" />
+                                    )}
+                                    <span>
+                                      {syncingOutfitCharId === char.id
+                                        ? 'กำลังซิงก์...'
+                                        : 'ซิงก์ชุดเข้า Storyboard'}
+                                    </span>
                                   </button>
                                 )}
                               </div>

@@ -62,6 +62,11 @@ MAX_SHOT_CHARACTERS = 8
 MAX_CHARACTER_REFS = 6
 MAX_TOTAL_REFS = 7  # Up to 6 character refs + optional 1 location ref
 
+# Ref-First dynamic wardrobe mode: keep storyboard prompts focused on action/blocking/camera/wear-state
+# instead of copying full outfits & hair into every shot; bind live garment labels from Bible at render time.
+# Set env NOVEL_REF_FIRST_PROMPTS=0 (or flip default to False) to revert to verbose per-shot descriptions.
+REF_FIRST_DYNAMIC_WARDROBE = os.environ.get("NOVEL_REF_FIRST_PROMPTS", "1").strip().lower() not in ("0", "false", "no", "off")
+
 DEFAULT_DIRECTOR_PERSONAS: List[Dict[str, Any]] = [
     {
         "id": "strict_faithful",
@@ -4104,6 +4109,20 @@ def expand_shot_prompt_pass2(
             card["eye_state_lock"] = "ASLEEP / UNCONSCIOUS — MUST write 'eyes completely closed'"
         char_cards.append(card)
 
+    ref_first_rule4 = (
+        "4. REF-FIRST WARDROBE & UNDRESSING CONTINUITY (DO NOT HARDCODE OUTFIT COLORS/FABRICS!): "
+        "Character/outfit reference cards are attached automatically and bound live from the Bible at render time. "
+        "Therefore, for `wear_state` = `full` (default or scene outfit), DO NOT copy full `default_outfit_en`, hair descriptions, or garment colors/fabrics into `keyframe_prompt_en` — write ONLY `[char_id]` + concise gender/age (`woman`/`man`/`boy`/`girl`) + frame position + action/pose/gaze/hands/blocking! "
+        "Only describe full clothes for `text_only_extra` supporting characters who have NO ref image. "
+        "If `wear_state` is `nude`, render them completely unclothed with ZERO garment words (no shirt/blouse/skirt/dress/uniform/pants). "
+        "If `wear_state` is `partial`, describe ONLY the garment STATE/DISPLACEMENT (e.g., `top pulled up to mid-torso revealing plain bra`, `bottoms pulled down to mid-thigh revealing panties`, `soaked with sweat`, `slipped off one shoulder`, `askew`, `rumpled` — NEVER write `torn`/`ripped` unless text says `ฉีก`/`ขาด`, and do NOT hardcode old outer garment colors; the renderer injects the live outfit name from Bible!). Never copy ALL-CAPS headers like 'PARTIALLY UNDRESSED / DISHEVELED' literally.\n"
+        if REF_FIRST_DYNAMIC_WARDROBE
+        else (
+            "4. LOCKED OUTFITS & UNDRESSING CONTINUITY (ZERO DRIFT / ZERO RE-CLOTHING): Copy each character's outfit colors/garments faithfully in natural cinema prose inside THAT character's own sentence ONLY (NEVER copy ALL-CAPS headers like 'PARTIALLY UNDRESSED / DISHEVELED' literally into `keyframe_prompt_en`!). "
+            "If `wear_state` is `nude`, render them completely unclothed with ZERO garment words (no shirt/blouse/skirt/dress/uniform/pants). "
+            "If `wear_state` is `partial`, distinguish carefully: for disheveled/partially-undone Thai terms (`หลุดลุ่ย`, `หลุดบางส่วน`, `หล่นจากไหล่`, `เอียง`, `ยับ`, `ปลดกระดุม`, `ร่นขึ้น/ลง`), describe **intact unripped fabric** worn askew, slipped off the shoulder, rumpled, unbuttoned, pulled aside, hiked up, or lowered — NEVER write `torn`, `ripped`, `shredded`, or `damaged` unless the excerpt explicitly says `ฉีก`, `ขาด`, `ขาดวิ่น`, or `ฉีกขาด`! NEVER restore a neatly dressed `default_outfit_en` or swap clothing colors between characters!\n"
+        )
+    )
     sys_prompt = (
         "You are an elite Film Cinematographer, Action Blocking Coordinator & Still-Frame Prompt Expander.\n"
         "You will expand ONE locked storyboard shot into a razor-sharp, richly detailed English still-frame prompt "
@@ -4114,9 +4133,7 @@ def expand_shot_prompt_pass2(
         "3. SPATIAL LAYERS STRUCTURE (CRITICAL FOR 2+ / 4+ CHARACTERS): Organize `keyframe_prompt_en` cleanly in this order:\n"
         "   [Camera & Composition] -> [Foreground Left/Right] -> [Midground Left/Center/Right] -> [Background & Extras] -> [Lighting & Atmosphere].\n"
         "   Write EACH visible character in their OWN clearly separated sentence starting with their exact `[char_id]` ONCE (never repeat `[char_id]`, never use an untagged alias like 'her son' or 'the woman' before `[char_id]`).\n"
-        "4. LOCKED OUTFITS & UNDRESSING CONTINUITY (ZERO DRIFT / ZERO RE-CLOTHING): Copy each character's outfit colors/garments faithfully in natural cinema prose inside THAT character's own sentence ONLY (NEVER copy ALL-CAPS headers like 'PARTIALLY UNDRESSED / DISHEVELED' literally into `keyframe_prompt_en`!). "
-        "If `wear_state` is `nude`, render them completely unclothed with ZERO garment words (no shirt/blouse/skirt/dress/uniform/pants). "
-        "If `wear_state` is `partial`, distinguish carefully: for disheveled/partially-undone Thai terms (`หลุดลุ่ย`, `หลุดบางส่วน`, `หล่นจากไหล่`, `เอียง`, `ยับ`, `ปลดกระดุม`, `ร่นขึ้น/ลง`), describe **intact unripped fabric** worn askew, slipped off the shoulder, rumpled, unbuttoned, pulled aside, hiked up, or lowered — NEVER write `torn`, `ripped`, `shredded`, or `damaged` unless the excerpt explicitly says `ฉีก`, `ขาด`, `ขาดวิ่น`, or `ฉีกขาด`! NEVER restore a neatly dressed `default_outfit_en` or swap clothing colors between characters!\n"
+        f"{ref_first_rule4}"
         "4B. NON-BLOOD SKIN MARKS (`รอยแดง`, `จ้ำแดง`, `รอยนิ้วมือ`, `รอยมือจับ`, `รอยบีบ`, `รอยแดงคล้ำ`, `รอยดูด`, `คิสมาร์ค`, `kiss mark`, `hickey`): "
         "Unless the excerpt explicitly describes blood or an open wound (`เลือด`/`บาดแผล`), describe them as **faint, soft pinkish-red / rose-tinted / muted plum subsurface skin flush or subtle hickey/grip impressions beneath smooth, clean, dry, intact skin** (positive phrasing only in `keyframe_prompt_en` — NEVER write `dark red`, `crimson`, `blood-red`, `scarlet`, `red stains`, or `smears`, which image models render as wet blood!). Put `blood, bleeding, bloody smears, open wound, cuts, scratches, gore, red paint, lipstick smear` in `negative_prompt_en`.\n"
         "4C. GARMENT DISPLACEMENT PHYSICS & UNDERWEAR LAYERING (REUSE `default:partial` / `outfit_id:partial`): "
@@ -4433,6 +4450,21 @@ def _build_storyboard_sys_prompt(
 
     cond_r2_text = ("\n" + "\n".join(conditional_rule2)) if conditional_rule2 else ""
 
+    kp_intro_rule = (
+        "   - Tag each visible character with `[char_id]` ONCE at intro (+ concise gender/age, frame position, pose/gaze). REF-FIRST MODE: Do NOT repeat full `default_outfit_en`, hair color, or physical appearance from the character card — attached ref images supply them live at render time! Never use generic nouns ('her son', 'the woman') before `[char_id]`; never write `<Picture 1>`.\n"
+        if REF_FIRST_DYNAMIC_WARDROBE
+        else "   - Tag each visible character with `[char_id]` ONCE at intro (+ gender/age, position, outfit, pose). Never use generic nouns ('her son', 'the woman') before `[char_id]`; never write `<Picture 1>`.\n"
+    )
+    kp_len_rule = (
+        "   - Write crisp English `keyframe_prompt_en` (ZERO Thai text): 75-125w (1-char), 125-185w (2-3 chars), 180-260w (4+ chars), or 60-115w (`face_ecu`/`body_detail`/`object_atmosphere`). Layer multi-char scenes `[Camera]->[FG]->[MG L/C/R]->[BG]->[Lighting]` (keep intimate partners flush, no gap).\n"
+        if REF_FIRST_DYNAMIC_WARDROBE
+        else "   - Write crisp English `keyframe_prompt_en` (ZERO Thai text): 105-165w (1-char), 155-220w (2-3 chars), 220-320w (4+ chars), or 70-130w (`face_ecu`/`body_detail`/`object_atmosphere`). Layer multi-char scenes `[Camera]->[FG]->[MG L/C/R]->[BG]->[Lighting]` (keep intimate partners flush, no gap).\n"
+    )
+    kp_wardrobe_line = (
+        "   - Separate each character in their OWN sentence. REF-FIRST MODE: For `default` or `scene_outfit:full`, do NOT hardcode garment colors/types in `keyframe_prompt_en` (only set `wardrobe[char_id]` — live ref card supplies the outfit!). For `partial`, describe ONLY the state/displacement (`damp with sweat`, `top pulled up to mid-torso revealing plain bra`, `bottoms lowered to mid-thigh revealing panties`) without duplicating old outfit colors. Only describe full clothes for text-only extras (`skip_ref`). When wearing `default_outfit_en`, set `wardrobe[char_id]` to `\"default\"` (or `\"default:partial\"`) and do NOT add it to `scene_outfits`. Only register genuinely DIFFERENT outfits in `scene_outfits` (fit location/activity & occupation, NOT personality).\n"
+        if REF_FIRST_DYNAMIC_WARDROBE
+        else "   - Separate each character in their OWN sentence so outfits never bleed. When wearing `default_outfit_en`, set `wardrobe[char_id]` to `\"default\"` (or `\"default:partial\"`) and do NOT add it to `scene_outfits`. Only register genuinely DIFFERENT outfits in `scene_outfits` (NEVER duplicate `default_outfit_en` or create separate `_partial` entries). Any new outfit MUST fit the **location/activity & character's occupation/role** (NOT personality adjectives like 'seductive' — e.g., hiking clothes on a trail, not short skirts).\n"
+    )
     sys_prompt = (
         "=== DIRECTOR PERSONA & FAITHFULNESS ===\n"
         f"{persona_directive}\n\n"
@@ -4448,14 +4480,14 @@ def _build_storyboard_sys_prompt(
         "     (d) Grand locations/new arrivals: `Extreme Wide` or `Wide Establishing`.\n"
         "2. SINGLE MOMENT & 3D OCCLUSION PHYSICS:\n"
         "   - Capture ONE frozen instant (no multi-step action sequences or 'moments later'/'then walks away').\n"
-        "   - Tag each visible character with `[char_id]` ONCE at intro (+ gender/age, position, outfit, pose). Never use generic nouns ('her son', 'the woman') before `[char_id]`; never write `<Picture 1>`.\n"
+        f"{kp_intro_rule}"
         "   - OCCLUDED/REAR/BURIED FACES: Write 'strictly seen from behind, back of head and shoulders only, face completely hidden away from camera' — NEVER describe eyes, mouth, gaze, or expression on an occluded face.\n"
         "   - NO OFF-FRAME HANDS: Anyone touching/holding a character in Medium/Wide shots must be fully inside the frame (body, slot, arms connected to shoulders)."
         f"{cond_r2_text}\n"
         "3. SPATIAL BLOCKING, HANDS & WARDROBE:\n"
-        "   - Write crisp English `keyframe_prompt_en` (ZERO Thai text): 105-165w (1-char), 155-220w (2-3 chars), 220-320w (4+ chars), or 70-130w (`face_ecu`/`body_detail`/`object_atmosphere`). Layer multi-char scenes `[Camera]->[FG]->[MG L/C/R]->[BG]->[Lighting]` (keep intimate partners flush, no gap).\n"
+        f"{kp_len_rule}"
         "   - Populate `action_blocking` per visible char (`spatial_slot`, `body_facing`, `right_hand`, `left_hand`, `prop_contact`) with static grip geometry (never vague 'holding'/'grabbing') and mirror it in `keyframe_prompt_en`. Natural proportions only (no 'voluptuous'/'huge'/'massive'/'busty').\n"
-        "   - Separate each character in their OWN sentence so outfits never bleed. When wearing `default_outfit_en`, set `wardrobe[char_id]` to `\"default\"` (or `\"default:partial\"`) and do NOT add it to `scene_outfits`. Only register genuinely DIFFERENT outfits in `scene_outfits` (NEVER duplicate `default_outfit_en` or create separate `_partial` entries). Any new outfit MUST fit the **location/activity & character's occupation/role** (NOT personality adjectives like 'seductive' — e.g., hiking clothes on a trail, not short skirts).\n"
+        f"{kp_wardrobe_line}"
         "   - Sync `wardrobe[char_id]` AND `keyframe_prompt_en`: `\"default\"` / `\"outfit_id:full\"` (clothed; write 'flip-flop sandals'), `\"default:partial\"` / `\"outfit_id:partial\"` (disheveled/slipped/unbuttoned/opened/lifted/lowered — use 'torn' ONLY when text says ฉีก/ขาด; keep pants down during penetration), or `\"nude\"` (all clothes off, zero conflicting clothing clauses; persist until dressed again). Lower garments only at waist/hips/thighs/knees/ankles/floor (never on elbows/arms).\n"
         f"{clothing_mark_text}" + ("\n" if clothing_mark_text else "") +
         f"{crowd_rule}"
@@ -8788,9 +8820,9 @@ def build_panel_prompt_with_refs(
             elif resolved_wstate == "partial":
                 m_paren = re.search(r"PARTIALLY UNDRESSED\s*/\s*(?:DISRUPTED|DISHEVELED|TORN)\s*\(([^)]+)\)", full_o_desc, re.IGNORECASE)
                 base_o_clean = m_paren.group(1).strip() if m_paren else str(c_obj_pre.get("default_outfit_en") or "").strip()
-                g_label = _concise_garment_label(base_o_clean, max_words=8)
+                g_label = _concise_garment_label(base_o_clean, max_words=14 if REF_FIRST_DYNAMIC_WARDROBE else 8)
             else:
-                g_label = _concise_garment_label(full_o_desc, max_words=8)
+                g_label = _concise_garment_label(full_o_desc, max_words=14 if REF_FIRST_DYNAMIC_WARDROBE else 8)
             if lock_pre and len(attached_char_refs) >= 2 and g_label:
                 garment_bindings[cid_pre] = g_label
             per_char_meta[cid_pre] = (is_head_pre, is_scene_o_pre, lock_pre, g_label, resolved_wstate)
