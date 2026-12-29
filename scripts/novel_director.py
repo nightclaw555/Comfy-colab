@@ -2134,9 +2134,34 @@ _LAYER_RANK_TABLES: Dict[str, Dict[str, int]] = {
 def _is_female_char_obj(c_obj: Optional[Dict[str, Any]]) -> bool:
     if not isinstance(c_obj, dict):
         return False
-    txt = f"{c_obj.get('visual_anchor_en') or ''} {c_obj.get('description_th') or ''}".lower()
-    is_f = bool(re.search(r"\b(?:woman|girl|female|lady|mother|wife)\b|หญิง|สาว|แม่|เมีย", txt))
-    is_m = bool(re.search(r"\b(?:man|boy|male|husband|father)\b|ชาย|หนุ่ม|พ่อ|สามี", txt))
+    vis_txt = f"{c_obj.get('visual_anchor_en') or ''} {c_obj.get('portrait_prompt_en') or ''}".lower()
+    vis_f = bool(re.search(r"\b(?:female|woman|girl|lady|mother|wife)\b", vis_txt))
+    vis_m = bool(re.search(r"\b(?:male|man|boy|husband|father)\b", vis_txt))
+    if vis_f and not vis_m:
+        return True
+    if vis_m and not vis_f:
+        return False
+
+    outfit_txt = f"{vis_txt} {c_obj.get('default_outfit_en') or ''}".lower()
+    if (
+        re.search(
+            r"\b(?:bust|breasts?|curvy\s+hips|skirt|dress|blouse|bra|panties|camisole|nightgown|bikini|she\s+wears)\b",
+            outfit_txt,
+        )
+        and not vis_m
+    ):
+        return True
+
+    desc_th = str(c_obj.get("description_th") or "")
+    head_th = desc_th[:40]
+    head_f = bool(re.search(r"หญิง|สาว|แม่|เมีย|เธอ", head_th))
+    head_m = bool(re.search(r"ชาย|หนุ่ม|พ่อ|สามี", head_th))
+    if head_f and not head_m:
+        return True
+    if head_m and not head_f:
+        return False
+    is_f = bool(re.search(r"หญิง|สาว|แม่|เมีย", desc_th))
+    is_m = bool(re.search(r"ชาย|หนุ่ม|พ่อ|สามี", desc_th))
     return is_f and not is_m
 
 
@@ -2253,7 +2278,7 @@ def _extract_clothing_layers_from_text(
     # BRA layer (women only)
     if is_female:
         if re.search(r"\b(?:braless|no\s+bra|bra\s+(?:is\s+)?(?:removed|off)|without\s+a\s+bra|bare\s+breasts?)\b", en, re.IGNORECASE) or (
-            re.search(r"ถอด(?:ยกทรง|บรา|ชุดชั้นใน)|โนบรา|ไม่ใส่(?:ยกทรง|บรา|ชุดชั้นใน)", th)
+            re.search(r"ถอด(?:ยกทรง|บรา|ชุดชั้นใน)|โนบรา|ไม่(?:ได้)?(?:ใส่|สวม|มี)(?:ทั้ง)?(?:ยกทรง|บรา|ชุดชั้นใน)", th)
         ):
             layers["bra"] = "removed"
         elif re.search(r"\bbra\b[^.]{0,35}\b(?:unhooked|pulled\s+(?:aside|down|up)|slipped|exposed|visible)\b", en, re.IGNORECASE) or (
@@ -2294,7 +2319,7 @@ def _extract_clothing_layers_from_text(
         r"pull(?:s|ed|ing)\s+(?:the\s+)?(?:panties|underwear|briefs|boxers)\s+off)\b",
         en,
         re.IGNORECASE,
-    ) or re.search(r"ถอดกางเกงใน|ถอดกกน\.?|ถอดกางเกงชั้นใน|ไม่ใส่กางเกงใน|ไม่ใส่กกน\.?", th):
+    ) or re.search(r"ถอด(?:กางเกงใน|กกน\.?|กางเกงชั้นใน)|ไม่(?:ได้)?(?:ใส่|สวม|มี)(?:ทั้ง)?(?:(?:ยกทรง|บรา|เสื้อใน)\s*(?:และ|กับ)\s*)?(?:กางเกงใน|กกน\.?|กางเกงชั้นใน|ชุดชั้นใน)", th):
         layers["panties"] = "removed"
     elif re.search(
         r"\b(?:hooking|hooks?|pulling|pulls?|sliding|slides?|pushing|pushes?)\b[^.]{0,35}\b(?:panties|underwear|briefs|boxers)\b|"
@@ -2324,6 +2349,27 @@ def _extract_clothing_layers_from_text(
     if prev_layers:
         layers = _merge_clothing_layers_monotonic(prev_layers, layers, is_female)
     return layers
+
+
+def _is_wet_only_false_partial(
+    clause_en: str,
+    beat_th: str,
+    is_female: bool,
+    thai_applies: bool = True,
+) -> bool:
+    """Return True when a 'partial' tag only reflects sweat/wet clothes with zero undressing/tearing."""
+    en = str(clause_en or "")
+    if en and _UNDRESS_OR_TORN_RE.search(en):
+        return False
+    raw_layers = _extract_clothing_layers_from_text(
+        clause_en=en,
+        beat_th=beat_th,
+        is_female=is_female,
+        wear_state="full",
+        prev_layers=None,
+        thai_applies=thai_applies,
+    )
+    return raw_layers.get("top") == "wet" and not _has_non_intact_undress_layer(raw_layers)
 
 
 def _format_clothing_layers_en(layers: Optional[Dict[str, str]], is_female: bool) -> str:
@@ -2459,14 +2505,15 @@ HIDDEN_FOOTWEAR_RE = re.compile(
     re.IGNORECASE,
 )
 _EXPLICIT_GAZE_OR_PROFILE_RE = re.compile(
-    r"\b(?:looking\s+(?:down|up|away|at|toward|across|out|sideways|over|into|back|past)|"
-    r"gazing\s+(?:at|toward|down|up|away|out|sideways|across|into)|"
-    r"staring\s+(?:at|down|into|toward|away)|"
-    r"glancing\s+(?:at|toward|down|away|sideways|over)|"
+    r"\b(?:looking\s+(?:down|up|away|at|toward|across|out|sideways|over|into|back|past|off[- ]?frame|ahead|forward\s+into|out\s+of\s+the\s+window|through\s+the)|"
+    r"gazing\s+(?:at|toward|down|up|away|out|sideways|across|into|off[- ]?frame|ahead|through\s+the)|"
+    r"staring\s+(?:at|down|into|toward|away|off[- ]?frame|across|ahead|through\s+the)|"
+    r"glancing\s+(?:at|toward|down|away|sideways|over|off[- ]?frame|across|ahead|through\s+the)|"
     r"peering\s+(?:at|into|through|down)|watching\s+|"
-    r"eyes?\s+(?:fixed|cast|directed|turned|lowered|averted|closed|shut|squeezed|heavy|half-closed|downcast|dart)|"
+    r"eyes?\s+(?:are\s+)?(?:fixed|cast|directed|turned|lowered|averted|closed|shut|squeezed|heavy|half[- ]?closed|half[- ]?shut|partially[- ]?closed|narrowed|focused\s+on|locked\s+on|shifting|roaming|scanning|following|glancing|watching|downcast|dart)|"
+    r"gaze\s+(?:fixed|directed|locked|averted|turned|drifting|resting|cast|lowered|focused|trained|shifted)|"
     r"side[\s-]profile|three[\s-]quarter(?:\s+(?:profile|view|angle))?|profile\s+(?:shot|view|angle)|"
-    r"head\s+(?:turned|tilted|bowed|lowered|buried)|"
+    r"head\s+(?:angled|cocked|craned|turned|tilted|bowed|lowered|buried)|"
     r"facing\s+(?:each\s+other|away|toward\s+(?:the\s+)?(?:wall|window|door|bed|table|floor|him|her))|"
     r"over-the-shoulder|from\s+behind|asleep|unconscious)\b",
     re.IGNORECASE,
@@ -2681,21 +2728,148 @@ def _repair_corrupted_char_tags(kp: str, char_map: Dict[str, Dict[str, Any]]) ->
     return re.sub(r"\[(char_[a-z0-9_]+)\]", _repl, kp, flags=re.IGNORECASE)
 
 
+_LEAKED_SECTION_HEADER_RE = re.compile(
+    r"\[(?:camera\s*&\s*composition|foreground(?:\s+left/right|\s+left|\s+right)?|"
+    r"midground(?:\s+left/center/right|\s+left|\s+center|\s+right)?|"
+    r"background(?:\s*&\s*extras)?|lighting(?:\s*&\s*atmosphere)?)\]\s*[:\-–—]?\s*",
+    re.IGNORECASE,
+)
+_OBJ_PREP_BEFORE_TAG_RE = re.compile(
+    r"\b(?:of|behind|beside|toward|towards|with|to|at|from|for|over|past|near|against|around|"
+    r"under|above|between|onto|into|on|in|by|watching|facing|holding|hugging|kissing|touching|"
+    r"grabbing|pulling|pushing|approaching|following|caressing|gripping|carrying)\s+$",
+    re.IGNORECASE,
+)
+_PLACEHOLDER_PROSE_MAP: Dict[str, str] = {
+    "villager": "an out-of-focus local villager",
+    "extra": "an out-of-focus bystander",
+    "bystander": "an out-of-focus bystander",
+    "onlooker": "an out-of-focus onlooker",
+    "stranger": "a blurred passerby",
+    "neighbor": "a blurred neighbor",
+    "neighbour": "a blurred neighbor",
+    "crowd": "an out-of-focus crowd",
+    "student": "an out-of-focus student",
+    "patron": "a blurred patron",
+    "guest": "a blurred guest",
+    "customer": "a blurred customer",
+    "worker": "an out-of-focus worker",
+    "guard": "an out-of-focus guard",
+    "staff": "an out-of-focus staff member",
+    "pedestrian": "a blurred passerby",
+    "local": "an out-of-focus local",
+    "man": "an out-of-focus man",
+    "boy": "an out-of-focus boy",
+    "woman": "an out-of-focus woman",
+    "girl": "an out-of-focus girl",
+}
+
+
+def _replace_placeholder_entity_tags(kp: str) -> str:
+    """Replace invented non-bible bracket tags like [villager_1] with anonymous prose."""
+    def _repl_fake(m: re.Match[str]) -> str:
+        raw = m.group(0).strip("[]{} ")
+        stem = re.sub(r"_?\d+$", "", raw).lower()
+        return _PLACEHOLDER_PROSE_MAP.get(stem, "an out-of-focus background figure")
+
+    out = _FAKE_ENTITY_TAG_RE.sub(_repl_fake, kp)
+    out = re.sub(r"\b(?:a|an)\s+(an?\s+out-of-focus|a\s+blurred)\b", r"\1", out, flags=re.IGNORECASE)
+    out = re.sub(r"\bthe\s+(?:an?\s+)(out-of-focus|blurred)\b", r"the \1", out, flags=re.IGNORECASE)
+    return out
+
+
+def _deduplicate_char_tags(kp: str, char_map: Optional[Dict[str, Dict[str, Any]]] = None) -> str:
+    """Keep only the 1st occurrence of each [char_id] tag; rewrite 2nd+ mentions to natural pronouns."""
+    if not kp:
+        return ""
+    seen: set[str] = set()
+    out_parts: List[str] = []
+    pos = 0
+    tag_re = re.compile(r"\[(char_[a-z0-9_]+)\]", re.IGNORECASE)
+    n_len = len(kp)
+
+    for m in tag_re.finditer(kp):
+        cid = m.group(1)
+        cid_low = cid.lower()
+        start = m.start()
+        end = m.end()
+        if start < pos:
+            continue
+        out_parts.append(kp[pos:start])
+        if cid_low not in seen:
+            seen.add(cid_low)
+            out_parts.append(m.group(0))
+            pos = end
+            continue
+
+        c_obj = (char_map or {}).get(cid)
+        if c_obj is None and char_map:
+            for k, v in char_map.items():
+                if k.lower() == cid_low:
+                    c_obj = v
+                    break
+        if c_obj and _is_female_char_obj(c_obj):
+            subj, obj, poss = "she", "her", "her"
+        else:
+            pron = _infer_gender_pronoun(c_obj)
+            if pron == "her":
+                subj, obj, poss = "she", "her", "her"
+            elif pron == "his":
+                subj, obj, poss = "he", "him", "his"
+            else:
+                subj, obj, poss = "they", "them", "their"
+
+        before_txt = "".join(out_parts)
+        at_sent_start = (not before_txt.strip()) or bool(re.search(r"(?:[.!?:]|\n)\s*$", before_txt))
+        after_txt = kp[end:min(n_len, end + 24)]
+
+        m_poss = re.match(r"^(?:'s|’s)\b", after_txt, re.IGNORECASE)
+        m_noun = re.match(r"^\s+(woman|girl|man|boy)\b", after_txt, re.IGNORECASE)
+        if m_poss:
+            rep = poss.capitalize() if at_sent_start else poss
+            out_parts.append(rep)
+            pos = end + m_poss.end()
+        elif m_noun:
+            noun = m_noun.group(1).lower()
+            rep = f"The {noun}" if at_sent_start else f"the {noun}"
+            out_parts.append(rep)
+            pos = end + m_noun.end()
+        elif _OBJ_PREP_BEFORE_TAG_RE.search(before_txt[-36:]):
+            rep = obj.capitalize() if at_sent_start else obj
+            out_parts.append(rep)
+            pos = end
+        else:
+            rep = subj.capitalize() if at_sent_start else subj
+            out_parts.append(rep)
+            pos = end
+
+    out_parts.append(kp[pos:])
+    return "".join(out_parts)
+
+
 def sanitize_shot_prompt_deterministic(
     keyframe_prompt_en: str,
     thai_story_beat: str = "",
     dialogue_th: str = "",
     sleeping_char_ids: Optional[set[str]] = None,
     char_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    deduplicate_tags: bool = True,
+    strip_headers: bool = True,
 ) -> str:
     """Apply safe, zero-cost deterministic fixes to prevent recurring diffusion & Qwen-Image defects."""
     kp = (keyframe_prompt_en or "").strip()
     if not kp:
         return ""
 
-    # 1. Repair corrupted [char_id] tags, strip unclosed trailing bracket tags, leaked Thai & ambiguous footwear
+    # 1. Repair corrupted [char_id] tags, strip leaked section headers, replace fake entity tags,
+    #    deduplicate repeated [char_id] tags, strip unclosed trailing bracket tags, leaked Thai & ambiguous footwear
     if char_map:
         kp = _repair_corrupted_char_tags(kp, char_map)
+    if strip_headers:
+        kp = _LEAKED_SECTION_HEADER_RE.sub("", kp)
+    kp = _replace_placeholder_entity_tags(kp)
+    if deduplicate_tags:
+        kp = _deduplicate_char_tags(kp, char_map)
     kp = re.sub(r"\[char_[a-z0-9_]*$", "", kp, flags=re.IGNORECASE).strip()
     kp = re.sub(r"[\u0E00-\u0E7F]+", "", kp)
     kp = re.sub(r"\b(?:rubber\s+)?thong\s+sandals\b", "flip-flop sandals", kp, flags=re.IGNORECASE)
@@ -3187,16 +3361,23 @@ def audit_shot_physics(
             )
         )
     elif framing_focus in ("full_scene", "face_ecu") and 1 <= len(cids) <= 2:
+        is_distant_wide = bool(
+            re.search(
+                r"\b(?:extreme\s+wide|wide\s+establishing|establishing\s+shot|aerial|bird'?s[- ]?eye|high[- ]?angle\s+wide)\b",
+                f"{st} {ca}",
+                re.IGNORECASE,
+            )
+        )
         all_sleep_or_occ = (
             (bool(sleeping_char_ids) and set(cids).issubset(sleeping_char_ids))
             or all(_is_character_face_occluded(kp, c) for c in cids)
             or (len(cids) == 1 and bool(EYES_CLOSED_PROMPT_RE.search(kp)))
         )
-        if not all_sleep_or_occ and not _EXPLICIT_GAZE_OR_PROFILE_RE.search(kp):
+        if not is_distant_wide and not all_sleep_or_occ and not _EXPLICIT_GAZE_OR_PROFILE_RE.search(kp):
             issues.append(
                 (
                     "missing_gaze_direction",
-                    "Specify BOTH a natural head angle (three-quarter profile / side profile / head tilted down) AND a concrete physical gaze target inside the scene (e.g., looking down at the object in hand, eyes fixed on partner, gazing off-frame left) — omitting gaze direction causes image models to copy direct lens eye-contact from the character portrait reference.",
+                    "Specify BOTH a natural level head angle (three-quarter profile / side profile / three-quarter rear view — avoid bowing or tilting the head down unless the scene explicitly looks at something below) AND a concrete physical gaze target inside the scene (e.g., eyes fixed on partner, looking across the room toward the doorway, gazing off-frame left) — omitting gaze direction causes image models to copy direct lens eye-contact from the character portrait reference.",
                 )
             )
 
@@ -3983,6 +4164,29 @@ def audit_storyboard_wardrobe_continuity(
             char_clause_raw = _extract_char_prompt_clause(kp, cid)
             clause_is_full_nude = bool(char_clause_raw and FULL_NUDITY_PROMPT_RE.search(char_clause_raw))
             clause_is_undressed = bool(char_clause_raw and _is_char_undressed_or_disrupted(kp, cid, shot=None))
+            thai_applies_cur = (
+                len(cids) == 1
+                or str(c_obj.get("name") or "") in beat_title
+                or (
+                    is_female
+                    and bool(re.search(r"เธอ|พิม|เมีย|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_title))
+                )
+            )
+            # Wet/sweat-soaked outer clothes remain Stage 0 (full) — prevent cascading unexpected_redress
+            if (
+                cur_state == "partial"
+                and (not is_same_scene or prev_state == "full")
+                and not clause_is_full_nude
+                and not clause_is_undressed
+                and _is_wet_only_false_partial(
+                    clause_en=char_clause_raw or (kp if len(cids) == 1 else ""),
+                    beat_th=beat_title,
+                    is_female=is_female,
+                    thai_applies=thai_applies_cur,
+                )
+            ):
+                cur_state = "full"
+                enforced_fixes.setdefault(idx_s, {})[cid] = effective_base or "default"
             if cur_state == "full" and (clause_is_full_nude or clause_is_undressed):
                 target_state = "nude" if clause_is_full_nude else "partial"
                 expected_entry = "nude" if target_state == "nude" else format_wardrobe_entry(effective_base, "partial")
@@ -4043,7 +4247,7 @@ def audit_storyboard_wardrobe_continuity(
                 is_female=is_female,
                 wear_state=cur_state,
                 prev_layers=None,
-                thai_applies=(len(cids) == 1 or str(c_obj.get("name") or "") in beat_title or (is_female and bool(re.search(r"เธอ|พิม|เมีย|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_title)))),
+                thai_applies=thai_applies_cur,
             )
             prev_stage_int = int(prev_entry.get("unwrap_stage", -1)) if isinstance(prev_entry, dict) else -1
             if prev_stage_int < 0:
@@ -4332,6 +4536,22 @@ def _compute_rolling_wardrobe_state(
             prev_base = str(prev_meta.get("base_outfit_id") or "").strip()
             prev_state = str(prev_meta.get("wear_state") or "full").strip().lower()
             prev_layers = prev_meta.get("clothing_layers") if isinstance(prev_meta.get("clothing_layers"), dict) else None
+            thai_applies_s = (
+                len(vis_s) == 1
+                or (bool(c_obj_s.get("name")) and str(c_obj_s["name"]) in beat_s)
+                or (is_female_s and bool(re.search(r"เธอ|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_s)))
+            )
+            if (
+                wstate == "partial"
+                and (not prev_meta or not same_scene_s or prev_state == "full")
+                and _is_wet_only_false_partial(
+                    clause_en=c_clause or (kp_s if len(vis_s) == 1 else ""),
+                    beat_th=beat_s,
+                    is_female=is_female_s,
+                    thai_applies=thai_applies_s,
+                )
+            ):
+                wstate = "full"
             eff_base = base_oid or prev_base
             switched_outfit = bool(prev_base and eff_base and eff_base != prev_base and has_outfit_change)
 
@@ -4342,11 +4562,6 @@ def _compute_rolling_wardrobe_state(
                     wstate = prev_state
 
             saved_l = saved_layers_map.get(cid_s) if isinstance(saved_layers_map.get(cid_s), dict) else None
-            thai_applies_s = (
-                len(vis_s) == 1
-                or (bool(c_obj_s.get("name")) and str(c_obj_s["name"]) in beat_s)
-                or (is_female_s and bool(re.search(r"เธอ|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_s)))
-            )
             extracted_l = _extract_clothing_layers_from_text(
                 clause_en=c_clause or (kp_s if len(vis_s) == 1 else ""),
                 beat_th=beat_s,
@@ -4882,8 +5097,9 @@ def expand_shot_prompt_pass2(
         "STRICT RULES:\n"
         f"1. TARGET LENGTH: Write `keyframe_prompt_en` in crisp concrete English ({word_target}), ZERO Thai text.\n"
         "2. SINGLE FROZEN MOMENT: Depict ONE single physical peak instant (never chain sequential time jumps like 'then walks away' or 'moments later').\n"
-        "3. SPATIAL LAYERS STRUCTURE (CRITICAL FOR 2+ / 4+ CHARACTERS): Organize `keyframe_prompt_en` cleanly in this order:\n"
-        "   [Camera & Composition] -> [Foreground Left/Right] -> [Midground Left/Center/Right] -> [Background & Extras] -> [Lighting & Atmosphere].\n"
+        "3. SPATIAL LAYERS STRUCTURE (CRITICAL FOR 2+ / 4+ CHARACTERS): Organize `keyframe_prompt_en` cleanly in plain prose in this order: "
+        "camera & composition -> foreground left/right -> midground left/center/right -> background & extras -> lighting & atmosphere. "
+        "(NEVER print bracketed labels like `[Camera & Composition]` or `[Foreground Left/Right]` in `keyframe_prompt_en`!).\n"
         "   Write EACH visible character in their OWN clearly separated sentence starting with their exact `[char_id]` ONCE (never repeat `[char_id]`, never use an untagged alias like 'her son' or 'the woman' before `[char_id]`).\n"
         f"{ref_first_rule4}"
         "4B. NON-BLOOD SKIN MARKS (`รอยแดง`, `จ้ำแดง`, `รอยนิ้วมือ`, `รอยมือจับ`, `รอยบีบ`, `รอยแดงคล้ำ`, `รอยดูด`, `คิสมาร์ค`, `kiss mark`, `hickey`): "
@@ -5357,7 +5573,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
             "default_outfit_en": c.get("default_outfit_en", ""),
         }
         compact_char_entries.append(entry)
-        char_lookup[c["id"]] = entry
+        char_lookup[c["id"]] = c
     compact_chars = json.dumps(compact_char_entries, ensure_ascii=False)
     compact_locs = json.dumps(
         [
@@ -5808,6 +6024,76 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 )
                 outfit_remap_table.update(_new_remap)
 
+            # Compute Pass-2 flags upfront so Pass-1 Repair won't duplicate work Pass-2 is about to rewrite
+            expand_prompts_enabled = not bool(getattr(args, "no_expand_prompts", False))
+            force_expand_prompts = bool(getattr(args, "force_expand_prompts", False))
+            is_local_ollama_llm = (":11434" in (llm_url or "").lower()) or ("ollama" in (llm_url or "").lower())
+
+            def _will_run_pass2_for_shot(shot_candidate: Dict[str, Any]) -> bool:
+                if not expand_prompts_enabled:
+                    return False
+                if not _shot_needs_pass2_expansion(shot_candidate):
+                    return False
+                if is_local_ollama_llm and not force_expand_prompts:
+                    _p2_focus = infer_framing_focus(shot_candidate)
+                    _p2_cids = [str(c) for c in (shot_candidate.get("character_ids") or []) if str(c).strip()]
+                    _p2_wc = len(str(shot_candidate.get("keyframe_prompt_en") or "").split())
+                    _p2_floor = (200 if len(_p2_cids) >= 4 else (130 if len(_p2_cids) >= 2 else 85)) if _p2_focus == "full_scene" else 55
+                    _has_blocking = bool(shot_candidate.get("action_blocking")) or _p2_focus != "full_scene" or not _p2_cids
+                    if _p2_wc >= _p2_floor and _has_blocking:
+                        return False
+                return True
+
+            def _presanitize_raw_shot(rs_item: Dict[str, Any], synth_shot_id: int) -> None:
+                for th_field in ("thai_story_beat", "dialogue_or_narration_th"):
+                    if isinstance(rs_item.get(th_field), str):
+                        val_th = re.sub(
+                            r"(\b\w+\b)(?:\s+\1){4,}", r"\1", rs_item[th_field], flags=re.IGNORECASE
+                        ).strip()
+                        if re.search(r"([\u0E00-\u0E7F]{1,5})(?:.{0,3}\1){4,}", val_th):
+                            val_th = re.sub(r"([\u0E00-\u0E7F]{1,5})(?:.{0,3}\1){3,}", "", val_th).strip(" .…-")
+                            if th_field == "dialogue_or_narration_th" and len(val_th) < 4:
+                                val_th = ""
+                        rs_item[th_field] = val_th
+                kp_check_pre = _repair_corrupted_char_tags(str(rs_item.get("keyframe_prompt_en") or ""), char_lookup)
+                rs_item["keyframe_prompt_en"] = kp_check_pre
+                present_tags_pre = list(
+                    dict.fromkeys(
+                        c for c in re.findall(r"\[(char_[a-z0-9_]+)\]", kp_check_pre, re.IGNORECASE) if c in valid_char_ids
+                    )
+                )
+                rs_focus_pre = infer_framing_focus(rs_item)
+                if (
+                    rs_focus_pre == "object_atmosphere"
+                    and present_tags_pre
+                    and re.search(r"\b(?:hands?|fingers?|wrists?|arms?|feet|legs?|shoulders?)\b", kp_check_pre, re.IGNORECASE)
+                ):
+                    rs_item["framing_focus"] = "body_detail"
+                    rs_focus_pre = "body_detail"
+                if rs_focus_pre != "object_atmosphere" and present_tags_pre:
+                    existing_valid_pre = [str(c) for c in (rs_item.get("character_ids") or []) if str(c) in present_tags_pre]
+                    for t_c in present_tags_pre:
+                        if t_c not in existing_valid_pre:
+                            existing_valid_pre.append(t_c)
+                    rs_item["character_ids"] = existing_valid_pre[:MAX_SHOT_CHARACTERS]
+                sleep_pre = infer_sleeping_chars_across_shots(
+                    running_shots_for_continuity + [{**rs_item, "shot_id": synth_shot_id, "chapter_index": ch_idx}],
+                    char_lookup,
+                ).get(synth_shot_id, set())
+                if isinstance(rs_item.get("keyframe_prompt_en"), str):
+                    rs_item["keyframe_prompt_en"] = sanitize_shot_prompt_deterministic(
+                        rs_item["keyframe_prompt_en"],
+                        thai_story_beat=str(rs_item.get("thai_story_beat") or ""),
+                        dialogue_th=str(rs_item.get("dialogue_or_narration_th") or ""),
+                        sleeping_char_ids=sleep_pre or None,
+                        char_map=char_lookup,
+                    )
+
+            # Run zero-cost deterministic sanitizer BEFORE linting so free fixes never trigger LLM Repair
+            _pre_base_id = max([int(s.get("shot_id", 0) or 0) for s in running_shots_for_continuity], default=0) + 1
+            for _pre_off, _pre_rs in enumerate(raw_shots[:seg_shot_count]):
+                _presanitize_raw_shot(_pre_rs, _pre_base_id + _pre_off)
+
             # Run Deterministic 3D Physics, Line-of-Sight & Cinema Rhythm Linter
             def _collect_shot_issues_map(shots_list: List[Dict[str, Any]]) -> Dict[int, List[Tuple[str, str]]]:
                 by_idx: Dict[int, List[Tuple[str, str]]] = {}
@@ -5872,20 +6158,43 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     by_idx.setdefault(idx_s, []).extend(w_issues)
                 return by_idx
 
+            _SOFT_ONLY_REPAIR_CODES = {"monotonous_consecutive_shot_type"}
             issues_by_shot = _collect_shot_issues_map(raw_shots)
-            total_issues = sum(len(v) for v in issues_by_shot.values())
-            if issues_by_shot:
+            repair_issues_by_shot: Dict[int, List[Tuple[str, str]]] = {}
+            deferred_pass2_cnt = 0
+            skipped_soft_shots = 0
+            for idx_s, pairs in issues_by_shot.items():
+                filtered_pairs = list(pairs)
+                if 1 <= idx_s <= len(raw_shots) and _will_run_pass2_for_shot(raw_shots[idx_s - 1]):
+                    new_pairs = [p for p in filtered_pairs if p[0] != "vague_hand_prop_interaction"]
+                    deferred_pass2_cnt += len(filtered_pairs) - len(new_pairs)
+                    filtered_pairs = new_pairs
+                if not filtered_pairs:
+                    continue
+                if all(code in _SOFT_ONLY_REPAIR_CODES for code, _ in filtered_pairs):
+                    skipped_soft_shots += 1
+                    continue
+                repair_issues_by_shot[idx_s] = filtered_pairs
+
+            total_issues = sum(len(v) for v in repair_issues_by_shot.values())
+            if not repair_issues_by_shot and (deferred_pass2_cnt or skipped_soft_shots):
+                print(
+                    f"  [Physics/Rhythm Linter] Chapter {ch_idx} part {seg_idx}: "
+                    f"no hard defects needing Pass-1 repair "
+                    f"(deferred_to_pass2={deferred_pass2_cnt}, soft_warnings_skipped={skipped_soft_shots})."
+                )
+            if repair_issues_by_shot:
                 flat_summary = [
                     f"shot#{idx_s} [{code}]: {msg}"
-                    for idx_s, pairs in issues_by_shot.items()
+                    for idx_s, pairs in repair_issues_by_shot.items()
                     for code, msg in pairs
                 ]
                 print(
                     f"  [Physics/Rhythm Linter] Chapter {ch_idx} part {seg_idx} caught {total_issues} issue(s) "
-                    f"across {len(issues_by_shot)} shot(s) ({'; '.join(flat_summary[:3])}) "
+                    f"across {len(repair_issues_by_shot)} shot(s) ({'; '.join(flat_summary[:3])}) "
                     "-> running AI Surgical Self-Critic Auto-Repair..."
                 )
-                defect_codes_all = {code for pairs in issues_by_shot.values() for code, _ in pairs}
+                defect_codes_all = {code for pairs in repair_issues_by_shot.values() for code, _ in pairs}
                 repair_extra_lines: List[str] = []
                 if any("motorcycle" in c for c in defect_codes_all):
                     repair_extra_lines.append(
@@ -5920,7 +6229,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     "- End `keyframe_prompt_en` with a complete sentence and period; ZERO Thai text in English fields.\n"
                     'Return ONLY valid JSON: {"fixes": [{"shot_index": 2, "shot": { ...complete repaired shot object... }}]}'
                 )
-                broken_indices = sorted(issues_by_shot.keys())
+                broken_indices = sorted(repair_issues_by_shot.keys())
                 # Batch broken shots (max 3 per call) so repair fits easily inside an 8K context window
                 batch_size = 3
                 repaired_any = False
@@ -5937,7 +6246,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                         batch_payload.append(
                             {
                                 "shot_index": idx_s,
-                                "defects": [f"[{code}]: {msg}" for code, msg in issues_by_shot[idx_s]],
+                                "defects": [f"[{code}]: {msg}" for code, msg in repair_issues_by_shot[idx_s]],
                                 "shot": shot_item,
                             }
                         )
@@ -5985,18 +6294,33 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                                     candidate = fx
                                 else:
                                     continue
-                                if target_idx not in issues_by_shot or not (1 <= target_idx <= len(raw_shots)):
+                                if target_idx not in repair_issues_by_shot or not (1 <= target_idx <= len(raw_shots)):
                                     continue
                                 merged = dict(raw_shots[target_idx - 1])
                                 merged.update({k: v for k, v in candidate.items() if v is not None})
+                                if isinstance(merged.get("keyframe_prompt_en"), str):
+                                    merged["keyframe_prompt_en"] = sanitize_shot_prompt_deterministic(
+                                        merged["keyframe_prompt_en"],
+                                        thai_story_beat=str(merged.get("thai_story_beat") or ""),
+                                        dialogue_th=str(merged.get("dialogue_or_narration_th") or ""),
+                                        char_map=char_lookup,
+                                    )
                                 before_phys_cnt = len(
-                                    audit_shot_physics(raw_shots[target_idx - 1], valid_char_ids=valid_char_ids)
+                                    audit_shot_physics(raw_shots[target_idx - 1], valid_char_ids=valid_char_ids, char_map=char_lookup)
                                 )
-                                after_phys_cnt = len(audit_shot_physics(merged, valid_char_ids=valid_char_ids))
+                                after_phys_cnt = len(
+                                    audit_shot_physics(merged, valid_char_ids=valid_char_ids, char_map=char_lookup)
+                                )
+                                before_total_cnt = len(issues_by_shot.get(target_idx, []))
+                                cand_raw_list = list(raw_shots)
+                                cand_raw_list[target_idx - 1] = merged
+                                after_map = _collect_shot_issues_map(cand_raw_list)
+                                after_total_cnt = len(after_map.get(target_idx, []))
                                 if after_phys_cnt <= before_phys_cnt and (
-                                    before_phys_cnt > 0 or after_phys_cnt == 0
+                                    after_total_cnt < before_total_cnt or after_total_cnt == 0
                                 ):
                                     raw_shots[target_idx - 1] = merged
+                                    issues_by_shot = after_map
                                     repaired_any = True
                     except Exception as repair_exc:
                         print(
@@ -6054,59 +6378,8 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     f"in Chapter {ch_idx} part {seg_idx}."
                 )
 
-            expand_prompts_enabled = not bool(getattr(args, "no_expand_prompts", False))
-            force_expand_prompts = bool(getattr(args, "force_expand_prompts", False))
-            is_local_ollama_llm = (":11434" in (llm_url or "").lower()) or ("ollama" in (llm_url or "").lower())
             for rs in raw_shots[:seg_shot_count]:
-                # Scrub any residual repetition or garbled Thai character loop in beat & dialogue
-                for th_field in ("thai_story_beat", "dialogue_or_narration_th"):
-                    if isinstance(rs.get(th_field), str):
-                        val_th = re.sub(
-                            r"(\b\w+\b)(?:\s+\1){4,}", r"\1", rs[th_field], flags=re.IGNORECASE
-                        ).strip()
-                        if re.search(r"([\u0E00-\u0E7F]{1,5})(?:.{0,3}\1){4,}", val_th):
-                            val_th = re.sub(r"([\u0E00-\u0E7F]{1,5})(?:.{0,3}\1){3,}", "", val_th).strip(" .…-")
-                            if th_field == "dialogue_or_narration_th" and len(val_th) < 4:
-                                val_th = ""
-                        rs[th_field] = val_th
-
-                # Bidirectional [char_id] <-> character_ids sync + body_detail rescue before sleep inference
-                kp_check = _repair_corrupted_char_tags(str(rs.get("keyframe_prompt_en") or ""), char_lookup)
-                rs["keyframe_prompt_en"] = kp_check
-                present_tags = list(
-                    dict.fromkeys(
-                        c for c in re.findall(r"\[(char_[a-z0-9_]+)\]", kp_check, re.IGNORECASE) if c in valid_char_ids
-                    )
-                )
-                rs_focus = infer_framing_focus(rs)
-                if (
-                    rs_focus == "object_atmosphere"
-                    and present_tags
-                    and re.search(r"\b(?:hands?|fingers?|wrists?|arms?|feet|legs?|shoulders?)\b", kp_check, re.IGNORECASE)
-                ):
-                    rs["framing_focus"] = "body_detail"
-                    rs_focus = "body_detail"
-                if rs_focus != "object_atmosphere" and present_tags:
-                    existing_valid = [str(c) for c in (rs.get("character_ids") or []) if str(c) in present_tags]
-                    for t_c in present_tags:
-                        if t_c not in existing_valid:
-                            existing_valid.append(t_c)
-                    rs["character_ids"] = existing_valid[:MAX_SHOT_CHARACTERS]
-
-                inferred_sleep_for_rs = infer_sleeping_chars_across_shots(
-                    running_shots_for_continuity + [{**rs, "shot_id": next_shot_id, "chapter_index": ch_idx}],
-                    char_lookup,
-                ).get(next_shot_id, set())
-
-                # Apply zero-cost deterministic physics & anatomy sanitizers
-                if isinstance(rs.get("keyframe_prompt_en"), str):
-                    rs["keyframe_prompt_en"] = sanitize_shot_prompt_deterministic(
-                        rs["keyframe_prompt_en"],
-                        thai_story_beat=str(rs.get("thai_story_beat") or ""),
-                        dialogue_th=str(rs.get("dialogue_or_narration_th") or ""),
-                        sleeping_char_ids=inferred_sleep_for_rs or None,
-                        char_map=char_lookup,
-                    )
+                _presanitize_raw_shot(rs, next_shot_id)
                 shot_obj = build_empty_shot(
                     shot_id=next_shot_id,
                     chapter_index=ch_idx,
@@ -6172,11 +6445,33 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     same_loc_now = False
                 computed_layers: Dict[str, Dict[str, str]] = {}
                 computed_stages: Dict[str, Dict[str, Any]] = {}
+                inferred_sleep_for_rs = infer_sleeping_chars_across_shots(
+                    running_shots_for_continuity + [{**rs, "shot_id": next_shot_id, "chapter_index": ch_idx}],
+                    char_lookup,
+                ).get(next_shot_id, set())
                 for cid_vis in shot_obj.get("character_ids") or []:
                     rm = rolling_now.get(cid_vis)
                     c_obj_vis = char_lookup.get(cid_vis) or {}
                     is_fem_vis = _is_female_char_obj(c_obj_vis)
                     in_same_ctx = bool(rm and (same_loc_now or rm.get("location_id") == shot_obj.get("location_id")))
+                    if cid_vis in clean_wardrobe:
+                        cb_wet, cs_wet = parse_wardrobe_entry(clean_wardrobe[cid_vis])
+                        r_state_wet = str((rm or {}).get("wear_state") or "full").strip()
+                        if (
+                            cs_wet == "partial"
+                            and (not in_same_ctx or r_state_wet == "full")
+                            and _is_wet_only_false_partial(
+                                clause_en=_extract_char_prompt_clause(kp_now_r, cid_vis) or (kp_now_r if len(shot_obj.get("character_ids") or []) == 1 else ""),
+                                beat_th=beat_now_r,
+                                is_female=is_fem_vis,
+                                thai_applies=(
+                                    len(shot_obj.get("character_ids") or []) == 1
+                                    or (bool(c_obj_vis.get("name")) and str(c_obj_vis["name"]) in beat_now_r)
+                                    or (is_fem_vis and bool(re.search(r"เธอ|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_now_r)))
+                                ),
+                            )
+                        ):
+                            clean_wardrobe[cid_vis] = cb_wet or "default"
                     if cid_vis not in clean_wardrobe and in_same_ctx and rm:
                         r_base = str(rm.get("base_outfit_id") or "").strip()
                         r_state = str(rm.get("wear_state") or "full").strip()
@@ -6188,36 +6483,51 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                         switched_o = bool(r_base and cur_b and cur_b != r_base and has_outfit_change_now)
                         if not switched_o and _WEAR_STATE_RANK.get(cur_s, 0) < _WEAR_STATE_RANK.get(r_state, 0):
                             clean_wardrobe[cid_vis] = "nude" if r_state == "nude" else format_wardrobe_entry(r_base or cur_b, r_state)
-                    # Compute & store monotonic per-layer clothing state + 5-stage unwrap ladder
-                    _cb, eff_st = parse_wardrobe_entry(clean_wardrobe.get(cid_vis, ""))
-                    c_clause_r = _extract_char_prompt_clause(kp_now_r, cid_vis)
-                    vis_list_r = shot_obj.get("character_ids") or []
-                    thai_app_r = (
-                        len(vis_list_r) == 1
-                        or (bool(c_obj_vis.get("name")) and str(c_obj_vis["name"]) in beat_now_r)
-                        or (is_fem_vis and bool(re.search(r"เธอ|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_now_r)))
-                    )
-                    prev_l_r = (
-                        rm.get("clothing_layers")
-                        if (in_same_ctx and rm and not has_redress_now and isinstance(rm.get("clothing_layers"), dict))
-                        else None
-                    )
-                    merged_l = _extract_clothing_layers_from_text(
-                        clause_en=c_clause_r or (kp_now_r if len(vis_list_r) == 1 else ""),
-                        beat_th=beat_now_r,
-                        is_female=is_fem_vis,
-                        wear_state=eff_st,
-                        prev_layers=prev_l_r,
-                        thai_applies=thai_app_r,
-                    )
-                    st_int_v, st_name_v, st_sub_v = _compute_unwrap_stage(merged_l, eff_st, is_fem_vis)
-                    if eff_st != "full" or _has_non_intact_undress_layer(merged_l) or st_int_v > 0:
-                        computed_layers[cid_vis] = merged_l
-                        computed_stages[cid_vis] = {"stage": st_int_v, "name": st_name_v, "sublabel": st_sub_v}
-                if computed_layers:
-                    shot_obj["clothing_layers"] = computed_layers
-                if computed_stages:
-                    shot_obj["unwrap_stage"] = computed_stages
+
+                def _recompute_shot_clothing_layers(target_shot: Dict[str, Any]) -> None:
+                    kp_l = str(target_shot.get("keyframe_prompt_en") or "")
+                    vis_list_r = target_shot.get("character_ids") or []
+                    out_layers: Dict[str, Dict[str, str]] = {}
+                    out_stages: Dict[str, Dict[str, Any]] = {}
+                    for cid_vis_l in vis_list_r:
+                        rm_l = rolling_now.get(cid_vis_l)
+                        c_obj_l = char_lookup.get(cid_vis_l) or {}
+                        is_fem_l = _is_female_char_obj(c_obj_l)
+                        in_same_l = bool(rm_l and (same_loc_now or rm_l.get("location_id") == target_shot.get("location_id")))
+                        _cb_l, eff_st_l = parse_wardrobe_entry(clean_wardrobe.get(cid_vis_l, ""))
+                        c_clause_l = _extract_char_prompt_clause(kp_l, cid_vis_l)
+                        thai_app_l = (
+                            len(vis_list_r) == 1
+                            or (bool(c_obj_l.get("name")) and str(c_obj_l["name"]) in beat_now_r)
+                            or (is_fem_l and bool(re.search(r"เธอ|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_now_r)))
+                        )
+                        prev_l_r = (
+                            rm_l.get("clothing_layers")
+                            if (in_same_l and rm_l and not has_redress_now and isinstance(rm_l.get("clothing_layers"), dict))
+                            else None
+                        )
+                        merged_l = _extract_clothing_layers_from_text(
+                            clause_en=c_clause_l or (kp_l if len(vis_list_r) == 1 else ""),
+                            beat_th=beat_now_r,
+                            is_female=is_fem_l,
+                            wear_state=eff_st_l,
+                            prev_layers=prev_l_r,
+                            thai_applies=thai_app_l,
+                        )
+                        st_int_v, st_name_v, st_sub_v = _compute_unwrap_stage(merged_l, eff_st_l, is_fem_l)
+                        if eff_st_l != "full" or _has_non_intact_undress_layer(merged_l) or st_int_v > 0:
+                            out_layers[cid_vis_l] = merged_l
+                            out_stages[cid_vis_l] = {"stage": st_int_v, "name": st_name_v, "sublabel": st_sub_v}
+                    if out_layers:
+                        target_shot["clothing_layers"] = out_layers
+                    else:
+                        target_shot.pop("clothing_layers", None)
+                    if out_stages:
+                        target_shot["unwrap_stage"] = out_stages
+                    else:
+                        target_shot.pop("unwrap_stage", None)
+
+                _recompute_shot_clothing_layers(shot_obj)
                 if clean_wardrobe:
                     shot_obj["wardrobe"] = clean_wardrobe
                     for wcid, wval in clean_wardrobe.items():
@@ -6230,18 +6540,8 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                                     used_list.append(next_shot_id)
 
                 # Pass 2: Per-Shot Cinematic Prompt & Action-Blocking Expander
-                # On slow local Ollama servers, skip Pass-2 for shots that already meet their word floor
-                # and have action_blocking on full_scene, unless --force-expand-prompts is passed.
-                _needs_pass2 = _shot_needs_pass2_expansion(shot_obj)
-                if _needs_pass2 and is_local_ollama_llm and not force_expand_prompts:
-                    _p2_focus = infer_framing_focus(shot_obj)
-                    _p2_cids = [str(c) for c in (shot_obj.get("character_ids") or []) if str(c).strip()]
-                    _p2_wc = len(str(shot_obj.get("keyframe_prompt_en") or "").split())
-                    _p2_floor = (200 if len(_p2_cids) >= 4 else (130 if len(_p2_cids) >= 2 else 85)) if _p2_focus == "full_scene" else 55
-                    _has_blocking = bool(shot_obj.get("action_blocking")) or _p2_focus != "full_scene" or not _p2_cids
-                    if _p2_wc >= _p2_floor and _has_blocking:
-                        _needs_pass2 = False
-                if expand_prompts_enabled and _needs_pass2:
+                _needs_pass2 = _will_run_pass2_for_shot(shot_obj)
+                if _needs_pass2:
                     print(
                         f"  [Pass-2 Expander] Expanding Shot #{next_shot_id:03d} "
                         f"({len(shot_obj.get('character_ids') or [])} chars, {shot_obj.get('shot_type')})...",
@@ -6298,13 +6598,31 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                         after_issues = audit_shot_physics(
                             cand_shot, valid_char_ids=valid_char_ids, sleeping_char_ids=inferred_sleep_for_rs or None, char_map=char_lookup
                         )
+                        _PASS2_HARD_DEFECT_PREFIXES = (
+                            "duplicate_tag",
+                            "missing_tag",
+                            "unlisted_tagged_char",
+                            "invalid_placeholder_tag",
+                            "truncated_prompt",
+                            "thai_leak",
+                            "occluded_face_contradiction",
+                            "camera_staring_or_staged_pose",
+                            "impossible_",
+                            "anatomical_garment_misplacement",
+                        )
                         before_cnt = len(before_issues)
                         after_cnt = len(after_issues)
+                        before_hard = sum(1 for c, _ in before_issues if c.startswith(_PASS2_HARD_DEFECT_PREFIXES))
+                        after_hard = sum(1 for c, _ in after_issues if c.startswith(_PASS2_HARD_DEFECT_PREFIXES))
                         orig_wc = len(str(shot_obj.get("keyframe_prompt_en") or "").split())
                         cand_wc = len(cand_kp.split())
                         p2_focus_chk = infer_framing_focus(shot_obj)
                         stub_floor = 90 if p2_focus_chk == "full_scene" else 65
-                        is_stub_upgrade = orig_wc < stub_floor and cand_wc >= max(int(orig_wc * 1.4), 70)
+                        is_stub_upgrade = (
+                            orig_wc < stub_floor
+                            and cand_wc >= max(int(orig_wc * 1.4), 70)
+                            and after_hard <= before_hard
+                        )
                         if cand_wc >= orig_wc * 0.85 and (after_cnt <= before_cnt or is_stub_upgrade):
                             if after_cnt > before_cnt:
                                 print(
@@ -6312,10 +6630,11 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                                     f"({orig_wc}w->{cand_wc}w, remaining physics warnings: {[c for c, _ in after_issues]})"
                                 )
                             shot_obj = cand_shot
+                            _recompute_shot_clothing_layers(shot_obj)
                         else:
                             print(
                                 f"  [Pass-2 Expander] Kept Pass-1 prompt for Shot #{next_shot_id:03d} "
-                                f"({orig_wc}w->{cand_wc}w, physics issues {before_cnt}->{after_cnt})"
+                                f"({orig_wc}w->{cand_wc}w, physics issues {before_cnt}->{after_cnt}, hard {before_hard}->{after_hard})"
                             )
 
                 existing_shots.append(shot_obj)
@@ -9253,6 +9572,8 @@ def build_panel_prompt_with_refs(
         dialogue_th=str(shot.get("dialogue_or_narration_th") or ""),
         sleeping_char_ids=sleeping_set or None,
         char_map=char_map,
+        deduplicate_tags=False,
+        strip_headers=False,
     )
 
     # Preserve original prompt before tag substitution for occlusion detection
@@ -9548,7 +9869,7 @@ def build_panel_prompt_with_refs(
         elif is_multi_char:
             gaze_steer_prefix = "Subjects captured in candid three-quarter and side profile looking toward each other within the scene. "
         else:
-            gaze_steer_prefix = "Subject captured in candid three-quarter profile with eyes directed sideways or downward into the scene. "
+            gaze_steer_prefix = "Subject captured in candid three-quarter profile with head level and eyes directed off-frame to the side within the scene. "
     if has_pose_ref:
         framing_prefix = ""
         gaze_steer_prefix = ""
@@ -9610,7 +9931,7 @@ def build_panel_prompt_with_refs(
         else:
             candid_tail = (
                 "Strictly candid unposed fly-on-the-wall cinema still; subject in natural three-quarter or side profile "
-                "with eyes directed sideways or downward into the scene, true-to-reference natural body proportions, coherent 3D perspective."
+                "with head level and eyes directed off-frame to the side within the scene, true-to-reference natural body proportions, coherent 3D perspective."
             )
     else:
         if all_sleeping:
@@ -9773,7 +10094,7 @@ def build_panel_prompt_with_refs(
                 elif is_multi_char:
                     pose_tail = "; body and face turned naturally toward their conversation partner or scene action as described"
                 else:
-                    pose_tail = "; head turned naturally in three-quarter or side profile with eyes directed sideways or downward toward their scene action"
+                    pose_tail = "; head held level and turned naturally in three-quarter or side profile with eyes directed toward their scene action"
                 outfit_tag_note = f" [{g_short_label}]" if g_short_label else ""
                 if head_tag:
                     ref_parts.append(
@@ -12005,7 +12326,7 @@ def run_self_test() -> None:
             attached_char_refs=[("char_neuy", "neuy.png")],
             has_loc_ref=False,
         )
-        assert "captured in candid three-quarter profile with eyes directed sideways or downward" in p_steered_gaze.lower()
+        assert "captured in candid three-quarter profile with head level and eyes directed off-frame to the side" in p_steered_gaze.lower()
         assert "slightly off-axis to the side" in p_master.lower()
 
         # 9. Local Qwen-Image 2.1 model routing, turbo LoRA logic, low-VRAM workflow & FLUX tag sanitization
@@ -13404,6 +13725,95 @@ def run_self_test() -> None:
         _, tr_fixes = audit_storyboard_wardrobe_continuity(tr_sub_shots, char_lookup=m_chars)
         assert tr_fixes.get(2, {}).get("char_2f59f3") == "nude", f"sub_space transition must keep nude state, got {tr_fixes}"
         print("[PASS] 5-stage gift-unwrapping ladder, nested sub-space vs zone change, scene_transition & tag repair")
+
+        # 25. Set A + B regression guards: gender detection, Thai 'ไม่มีทั้ง' underwear regex,
+        #     wet-only partial demotion, tag deduplication/header/fake-tag stripping & gaze wide skip
+        assert _is_female_char_obj({
+            "visual_anchor_en": "Thai female, 38 years old, curvy build.",
+            "description_th": "หญิงม่ายผู้ยอมเป็นของเล่นทางเพศของเสี่ยและสามีเก่า",
+        }) is True
+        assert _is_female_char_obj({
+            "visual_anchor_en": "Thai, 14 years old, petite build, very fair skin.",
+            "description_th": "เด็กสาววัย 14 ปี",
+        }) is True
+        assert _is_female_char_obj({
+            "visual_anchor_en": "Thai male, 18 years old, tall lean build.",
+            "description_th": "ชายหนุ่มสุภาพที่คอยดูแลเนย",
+        }) is False
+
+        no_und_layers = _extract_clothing_layers_from_text(
+            clause_en="[char_b42d97] stands in the hallway.",
+            beat_th="ความรู้สึกเสียวซ่านเมื่อไม่มีทั้งยกทรงและกางเกงใน ทำให้เธอครางแผ่วเบา",
+            is_female=True,
+            wear_state="partial",
+            thai_applies=True,
+        )
+        assert no_und_layers["bra"] == "removed" and no_und_layers["panties"] == "removed", f"Got {no_und_layers}"
+        assert _compute_unwrap_stage(no_und_layers, "partial", True)[0] == 3
+
+        wet_shots = [
+            {
+                "shot_id": 1, "chapter_index": 1, "location_id": "loc_j", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3"], "wardrobe": {"char_2f59f3": "default:partial"},
+                "thai_story_beat": "พิมเดินป่า เสื้อผ้าเปียกโชกแนบเนื้อ",
+                "keyframe_prompt_en": "[char_2f59f3] walks forward, her top damp and darkened from sweat.",
+            },
+            {
+                "shot_id": 2, "chapter_index": 1, "location_id": "loc_j", "continuity_mode": "continue_prev",
+                "character_ids": ["char_2f59f3"], "wardrobe": {"char_2f59f3": "default"},
+                "thai_story_beat": "พิมเดินต่ออย่างเหน็ดเหนื่อย",
+                "keyframe_prompt_en": "[char_2f59f3] keeps walking steadily down the trail.",
+            },
+        ]
+        wet_iss, wet_fixes = audit_storyboard_wardrobe_continuity(wet_shots, char_lookup=m_chars)
+        assert not any(c.startswith("unexpected_redress") for pairs in wet_iss.values() for c, _ in pairs), f"Wet-only shot must not cascade unexpected_redress: {wet_iss}"
+        assert wet_fixes.get(1, {}).get("char_2f59f3") == "default", f"Expected wet-only shot 1 demoted to default, got {wet_fixes}"
+
+        san_dedup_chars = {
+            "char_b42d97": {"id": "char_b42d97", "name": "เนย", "visual_anchor_en": "Thai, 14 years old", "description_th": "เด็กสาววัย 14 ปี"},
+            "char_6309de": {"id": "char_6309de", "name": "กานต์", "visual_anchor_en": "Thai male, 18 years old", "description_th": "ชายหนุ่ม"},
+        }
+        raw_dup_kp = (
+            "[Camera & Composition] Over-the-shoulder shot from behind [char_b42d97]. "
+            "[Foreground Left/Right] The back of [char_b42d97] is visible while [char_b42d97]'s hair sways. "
+            "[char_b42d97] woman watches [char_6309de] talking to [villager_1] and [char_6309de] nods."
+        )
+        cleaned_kp = sanitize_shot_prompt_deterministic(raw_dup_kp, char_map=san_dedup_chars)
+        assert "[Camera & Composition]" not in cleaned_kp and "[Foreground Left/Right]" not in cleaned_kp, cleaned_kp
+        assert "[villager_1]" not in cleaned_kp, cleaned_kp
+        assert cleaned_kp.lower().count("[char_b42d97]") == 1, cleaned_kp
+        assert cleaned_kp.lower().count("[char_6309de]") == 1, cleaned_kp
+        assert "The woman" in cleaned_kp and "of her" in cleaned_kp and "her hair" in cleaned_kp, cleaned_kp
+        dedup_issues = {c for c, _ in audit_shot_physics({
+            "shot_type": "Over-the-Shoulder",
+            "camera_angle": "Eye-level",
+            "character_ids": ["char_b42d97", "char_6309de"],
+            "keyframe_prompt_en": cleaned_kp,
+        }, valid_char_ids=set(san_dedup_chars.keys()), char_map=san_dedup_chars)}
+        assert not any(c.startswith("duplicate_tag") or c == "invalid_placeholder_tag" for c in dedup_issues), dedup_issues
+
+        wide_gaze_iss = {c for c, _ in audit_shot_physics({
+            "shot_type": "Wide Establishing",
+            "camera_angle": "High-angle",
+            "character_ids": ["char_neuy"],
+            "keyframe_prompt_en": "A vast university library filled with towering wooden shelves and warm skylights, where [char_neuy] walks quietly down the distant aisle between rows of books.",
+        })}
+        assert "missing_gaze_direction" not in wide_gaze_iss, wide_gaze_iss
+        partial_eyes_iss = {c for c, _ in audit_shot_physics({
+            "shot_type": "Medium Close-up",
+            "camera_angle": "Eye-level",
+            "character_ids": ["char_neuy"],
+            "keyframe_prompt_en": "In a sunlit hallway, [char_neuy] stands quietly near the window, her eyes are partially closed with a soft blush.",
+        })}
+        assert "missing_gaze_direction" not in partial_eyes_iss, partial_eyes_iss
+        gaze_fixed_iss = {c for c, _ in audit_shot_physics({
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "character_ids": ["char_neuy"],
+            "keyframe_prompt_en": "In a warm cafe, [char_neuy] sits calmly by the window, gaze fixed on the rainy street outside.",
+        })}
+        assert "missing_gaze_direction" not in gaze_fixed_iss, gaze_fixed_iss
+        print("[PASS] Set A+B guards: gender detection, Thai 'ไม่มีทั้ง', wet-only partial, tag dedup/headers/placeholders & wide gaze")
 
     print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
 

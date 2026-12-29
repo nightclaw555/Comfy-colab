@@ -572,9 +572,25 @@ function detectInteriorTag(text: string): string {
 }
 
 function isFemaleCharObj(charObj: any): boolean {
-  const txt = `${charObj?.visual_anchor_en || ''} ${charObj?.description_th || ''}`.toLowerCase();
-  const isF = /\b(?:female|woman|girl|mother|wife|lady)\b|หญิง|สาว|แม่|เมีย/.test(txt);
-  const isM = /\b(?:male|man|boy|husband|father)\b|ชาย|หนุ่ม|พ่อ|สามี/.test(txt);
+  const visTxt = `${charObj?.visual_anchor_en || ''} ${charObj?.portrait_prompt_en || ''}`.toLowerCase();
+  const visF = /\b(?:female|woman|girl|lady|mother|wife)\b/.test(visTxt);
+  const visM = /\b(?:male|man|boy|husband|father)\b/.test(visTxt);
+  if (visF && !visM) return true;
+  if (visM && !visF) return false;
+
+  const outfitTxt = `${visTxt} ${charObj?.default_outfit_en || ''}`.toLowerCase();
+  if (/\b(?:bust|breasts?|curvy\s+hips|skirt|dress|blouse|bra|panties|camisole|nightgown|bikini|she\s+wears)\b/.test(outfitTxt) && !visM) {
+    return true;
+  }
+
+  const descTh = String(charObj?.description_th || '');
+  const headTh = descTh.slice(0, 40);
+  const headF = /หญิง|สาว|แม่|เมีย|เธอ/.test(headTh);
+  const headM = /ชาย|หนุ่ม|พ่อ|สามี/.test(headTh);
+  if (headF && !headM) return true;
+  if (headM && !headF) return false;
+  const isF = /หญิง|สาว|แม่|เมีย/.test(descTh);
+  const isM = /ชาย|หนุ่ม|พ่อ|สามี/.test(descTh);
   return isF && !isM;
 }
 
@@ -631,7 +647,7 @@ function extractLayersFromText(
   }
 
   if (isFemale) {
-    if (/\b(?:braless|no\s+bra|bra\s+(?:is\s+)?(?:removed|off)|bare\s+breasts?)\b/i.test(en) || /ถอด(?:ยกทรง|บรา|ชุดชั้นใน)|โนบรา|ไม่ใส่(?:ยกทรง|บรา|ชุดชั้นใน)/.test(th)) {
+    if (/\b(?:braless|no\s+bra|bra\s+(?:is\s+)?(?:removed|off)|bare\s+breasts?)\b/i.test(en) || /ถอด(?:ยกทรง|บรา|ชุดชั้นใน)|โนบรา|ไม่(?:ได้)?(?:ใส่|สวม|มี)(?:ทั้ง)?(?:ยกทรง|บรา|ชุดชั้นใน)/.test(th)) {
       layers.bra = 'removed';
     } else if (/\bbra\b[^.]{0,35}\b(?:unhooked|pulled\s+(?:aside|down|up)|slipped|exposed|visible)\b/i.test(en) || /ปลดตะขอ|ปลดบรา|เปิดบรา|แหวกบรา/.test(th)) {
       layers.bra = 'displaced';
@@ -652,7 +668,7 @@ function extractLayersFromText(
     layers.bottom = 'rumpled';
   }
 
-  if (/\b(?:no\s+(?:panties|underwear|briefs|boxers)|commando|(?:panties|underwear|briefs|boxers)\s+(?:are\s+|is\s+)?(?:removed|off)|pull(?:s|ed|ing)\s+(?:the\s+)?(?:panties|underwear|briefs|boxers)\s+off)\b/i.test(en) || /ถอดกางเกงใน|ถอดกกน\.?|ถอดกางเกงชั้นใน|ไม่ใส่กางเกงใน|ไม่ใส่กกน\.?/.test(th)) {
+  if (/\b(?:no\s+(?:panties|underwear|briefs|boxers)|commando|(?:panties|underwear|briefs|boxers)\s+(?:are\s+|is\s+)?(?:removed|off)|pull(?:s|ed|ing)\s+(?:the\s+)?(?:panties|underwear|briefs|boxers)\s+off)\b/i.test(en) || /ถอด(?:กางเกงใน|กกน\.?|กางเกงชั้นใน)|ไม่(?:ได้)?(?:ใส่|สวม|มี)(?:ทั้ง)?(?:(?:ยกทรง|บรา|เสื้อใน)\s*(?:และ|กับ)\s*)?(?:กางเกงใน|กกน\.?|กางเกงชั้นใน|ชุดชั้นใน)/.test(th)) {
     layers.panties = 'removed';
   } else if (/\b(?:panties|underwear|briefs|boxers)\b[^.]{0,30}\b(?:pulled\s+(?:aside|down)|pushed\s+aside|lowered|around\s+(?:thighs?|knees?|ankles?))\b/i.test(en) || /ดึง(?:กางเกงใน|กกน\.?|กางเกงชั้นใน)(?:ลง|ออก)|แหวก(?:กางเกงใน|กกน\.?)|ร่น(?:กางเกงใน|กกน\.?)/.test(th)) {
     layers.panties = 'aside';
@@ -894,8 +910,28 @@ export function inferCarriedClothingStates(
           st.stateSourceShotId = sid;
         } else if (explicitEntry.wearState === 'partial') {
           if (st.wearState !== 'nude') {
-            st.wearState = 'partial';
-            st.stateSourceShotId = sid;
+            let isWetOnlyFalsePartial = false;
+            if (prevWearState === 'full') {
+              const clausePre = extractCharPromptClauses(kp, cid) || (visible.length === 1 && visible[0] === cid ? kp : '');
+              const thaiAppliesPre = isThaiActionTargetingChar(thaiAll, cObj, visible.length);
+              const sigPre = detectClothingSignalsInText(clausePre, thaiAll, thaiAppliesPre);
+              if (!sigPre.hasPartial && !sigPre.hasNude) {
+                const isFemPre = isFemaleCharObj(cObj);
+                const rawPre = extractLayersFromText(clausePre, thaiAll, isFemPre, 'full', thaiAppliesPre);
+                const noUndressLayer =
+                  TOP_RANK[rawPre.top] < 2 &&
+                  (!isFemPre || (rawPre.bra || 'on') === 'on') &&
+                  rawPre.bottom === 'intact' &&
+                  rawPre.panties === 'on';
+                if (rawPre.top === 'wet' && noUndressLayer) {
+                  isWetOnlyFalsePartial = true;
+                }
+              }
+            }
+            if (!isWetOnlyFalsePartial) {
+              st.wearState = 'partial';
+              st.stateSourceShotId = sid;
+            }
           }
         }
       }
