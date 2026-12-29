@@ -127,11 +127,20 @@ const PROMPT_CAMERA_SNIPPETS: PromptQuickSnippet[] = [
   },
   {
     label: '🪞 ข้ามไหล่ (OTS)',
-    en: 'over-the-shoulder perspective shot, foreground shoulder softly blurred,',
-    th: 'มุมกล้องมองข้ามไหล่ ด้านหน้าเบลอเล็กน้อย,',
+    en: "over-the-shoulder perspective shot looking past the foreground listener's blurred back of head and shoulder toward the sharp speaker,",
+    th: 'มุมกล้องมองข้ามไหล่ของตัวละครฝั่งผู้ฟัง (เห็นเฉพาะด้านหลังศีรษะและไหล่เบลอ ไม่เห็นหน้า) มองตรงไปยังใบหน้าผู้พูด,',
     prepend: true,
     cameraKind: 'shot_type',
     shotTypeValue: 'Over-the-Shoulder',
+    framingFocusValue: 'full_scene',
+  },
+  {
+    label: '📱 แบ่ง 2 ฝั่ง (Split-Screen)',
+    en: 'vertical split-screen (diptych) divided cleanly down the exact center by a crisp thin vertical line into two separate side-by-side locations showing both callers on mobile phones,',
+    th: 'แบ่งซีนเป็น 2 ด้านซ้าย-ขวา (Split-Screen) คั่นตรงกลางด้วยเส้นแบ่งแนวตั้งคมชัด แสดงตัวละครทั้งสองฝ่ายกำลังถือโทรศัพท์มือถือแนบหูคุยกันจากคนละสถานที่,',
+    prepend: true,
+    cameraKind: 'shot_type',
+    shotTypeValue: 'Split-Screen',
     framingFocusValue: 'full_scene',
   },
   {
@@ -4597,6 +4606,10 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                       {
                                         label: '🚗📱 แก้ฟิสิกส์รถ/จอมือถือ',
                                         text: 'แก้ทิศทางกล้องให้ถูกหลักฟิสิกส์ 3 มิติ: ห้ามโชว์ทั้งหน้าคนดูและภาพบนจอมือถือพร้อมกัน (เห็นแค่หลังเครื่องหรือเปลี่ยนเป็นมุม OTS) และในรถเบาะทุกแถวต้องหันไปข้างหน้าทิศเดียวกัน',
+                                      },
+                                      {
+                                        label: '📱 แบ่งซีน 2 ฝั่งคุยโทรศัพท์',
+                                        text: 'เปลี่ยนเป็นฉากแบ่งครึ่ง 2 ด้าน (Split-Screen) มีเส้นแบ่งแนวตั้งตรงกลางคมชัด แยกเป็นฝั่งซ้ายและฝั่งขวาจากคนละสถานที่ เพื่อให้เห็นชัดว่าใครกำลังโทรคุยกับใคร (ทั้งคู่ถือมือถือแนบหู ห้ามเอาคู่สายมายืนอยู่ในห้องเดียวกัน) ตั้ง shot_type="Split-Screen"',
                                       },
                                       {
                                         label: '👁️ ECU ดวงตา/ริมฝีปาก',

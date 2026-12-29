@@ -160,7 +160,7 @@ DEFAULT_CINEMA_STYLES: List[Dict[str, Any]] = [
         "shot_grammar_prompt": (
             "Directing Style: Emotion-Driven Cinema Direction (Every camera distance and angle MUST be motivated by the novel's emotional beat and character power dynamics — NEVER randomize angles).\n"
             "- WIDE / EXTREME WIDE (มุมกว้าง / เปิดฉาก): Use ONLY when establishing a new location, revealing architectural/landscape grandeur, framing 4+ characters together, or visually emphasizing loneliness, emotional distance, or a small vulnerable figure dwarfed by their surroundings.\n"
-            "- MEDIUM / TWO-SHOT / OVER-THE-SHOULDER (มุมกลาง / ข้ามไหล่): Use for natural physical actions, grounded movement, and back-and-forth dialogue where spatial relationship and eye-line between characters carry the scene.\n"
+            "- MEDIUM / TWO-SHOT / OVER-THE-SHOULDER (มุมกลาง / ข้ามไหล่): Use for natural physical actions, grounded movement, and back-and-forth dialogue where spatial relationship and eye-line between characters carry the scene. CRITICAL OTS RULE: Over-the-Shoulder is a 2-person camera viewpoint looking past ONE EXISTING character's blurred back-of-head/shoulder (strictly seen from behind — ZERO face, eyes, tears, or expression for that foreground person) toward the OTHER character's sharp visible face; NEVER add an extra unnamed 3rd foreground shoulder, and if BOTH characters' facial expressions must be seen at once, use a Medium Close-up / Close-up Two-Shot instead of Over-the-Shoulder.\n"
             "- FRAME-WITHIN-FRAME / CONCEALED PEEKING (แอบมอง / แอบซ่อนหลังเสา-ประตู-ม่าน): Use whenever a character hides, peeks, eavesdrops, or observes secretly behind a pillar, wall corner, doorway, ajar door, curtain, blinds, or foliage. Peeking shots do NOT need to show the observer's face — showing only a subtle partial cue (back of head/hair, faint edge of one ear, blurred shoulder, or dark edge silhouette) immediately signals secret observation and unlocks rear-view head reference (`__head_back.png`). Order Z-depth strictly CLOSEST-TO-LENS -> FARTHEST in positive visual language (describe the real obstacle color, material, and natural room shading; never describe a fake black bar): (1) full-height solid foreground obstacle -> (2) observer tucked right behind its edge from rear/back-3/4 view (back of head, ear edge, blurred shoulder; zero face/gaze words) -> (3) open spatial depth gap -> (4) target/pair smaller along the SAME forward line-of-sight in midground/background, unaware.\n"
             "- GOSSIP / WHISPERING / SOCIAL SCRUTINY (ชาวบ้านซุบซิบ / นินทา / สายตาเหยียดหยาม): Never line villagers up in a neat straight row or give unnamed extras sharp portrait faces or fake `[villager_1]` tags. Choose one cinematic pattern: (A) Foreground-blur gossip (blurred/silhouetted 2–3 person huddle leaning close with cupped hand, zero clear faces) framing the sharp focal character reacting in midground; (B) Over-the-Shoulder past the blurred back-of-head/shoulder of the focal character toward a soft-focus, backlit organic cluster of locals whispering together; or (C) Silhouette/Shadow cutaway of anonymous huddled figures under warm lantern/doorway backlight.\n"
             "- CLOSE-UP / EXTREME CLOSE-UP (ECU) / MACRO DETAIL (ซูมใกล้ / เจาะตา-ปาก-มือ): Use ONLY at genuine emotional peaks, quiet realizations, hidden tension, shock, heartbreak, intimacy, or a decisive micro-gesture/key prop explicitly described in the novel (e.g., trembling fingers, welling tears, clenched fist, whispered line). NEVER zoom in randomly during neutral exposition.\n"
@@ -1743,11 +1743,14 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
 EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE = re.compile(
     r"เปลี่ยนชุดเสร็จ|เปลี่ยนเป็นชุด|เปลี่ยนมาใส่|เปลี่ยนมาสวม|"
     r"เดิน(?:กลับ)?ออกมา(?:จากห้องแต่งตัว)?ในชุด|ออกมาในชุด|สวมชุดใหม่|ใส่ชุดใหม่|"
-    r"สวม(?:ใส่)?(?:ชุด|เดรส|เสื้อ)(?:ราตรี|บิกินี|ว่ายน้ำ|ชั้นใน|ซีทรู|วาบหวิว|นอน|ผ้าเช็ดตัว|เสื้อคลุม|ใหม่)|"
-    r"สวมใส่(?:ชุด|เดรส|เสื้อ)[^.]{0,20}(?:เรียบร้อย|เสร็จ|แล้ว)|"
+    r"(?<!สั่งให้)(?<!บอกให้)(?<!บังคับให้)(?<!อยากให้)(?<!ให้)(?:สวม(?:ใส่)?|ใส่)(?:ชุด|เดรส|เสื้อ|กระโปรง)(?:ลูกไม้|กระโปรง|ราตรี|บิกินี|ว่ายน้ำ|ชั้นใน|ซีทรู|วาบหวิว|นอน|ผ้าเช็ดตัว|คลุม|เสื้อคลุม|ใหม่|ทำงาน|นักเรียน|สูท|ลำลอง)|"
+    r"(?<!สั่งให้)(?<!บอกให้)(?<!บังคับให้)(?<!อยากให้)(?<!ให้)สวมใส่(?:ชุด|เดรส|เสื้อ)[^.]{0,20}(?:เรียบร้อย|เสร็จ|แล้ว)|"
+    r"หยิบ(?:ชุด|เดรส|เสื้อ|ผ้า)[^.\n]{0,20}มา(?:สวม|ใส่)|"
+    r"สวมทับ(?:ด้วย)?|คลุมทับ(?:ด้วย)?|คว้า(?:เสื้อคลุม|ชุดคลุม|ผ้าคลุม)[^.\n]{0,20}มา(?:สวม|ใส่|คลุม)|"
     r"อยู่ในชุด(?:ใหม่|ลูกไม้|ราตรี|สูท|นอน|ทำงาน|นักเรียน|บิกินี|ว่ายน้ำ|ชั้นใน|ซีทรู|วาบหวิว|ผ้าเช็ดตัว|เสื้อคลุม)|"
-    r"\b(?:changed?\s+into|emerges?\s+(?:wearing|in)|walks?\s+out\s+(?:wearing|in)|"
-    r"comes?\s+out\s+(?:wearing|in)|dressed\s+in\s+(?:a\s+|the\s+)?new|now\s+wearing)\b",
+    r"\b(?:changed?\s+into|slips?\s+into|emerges?\s+(?:wearing|in)|walks?\s+out\s+(?:wearing|in)|"
+    r"comes?\s+out\s+(?:wearing|in)|dressed\s+in\s+(?:a\s+|the\s+)?new|now\s+wearing|"
+    r"puts?\s+on\s+(?:the\s+|a\s+)?(?:white\s+|black\s+|sheer\s+|lace\s+|new\s+)?(?:lace|lingerie|dress|mini-?dress|gown|outfit|bikini|cloak|coat|robe|uniform))\b",
     re.IGNORECASE,
 )
 REDRESS_BEAT_RE = re.compile(
@@ -3195,30 +3198,105 @@ def audit_shot_physics(
                     "Front reaction shot CANNOT show screen/photo content — describe ONLY the plain dark back casing/lid + screen light illuminating the character's face (or switch to OTS from behind).",
                 )
             )
+    if (
+        _SHARED_SCREEN_WATCHING_RE.search(f"{beat_all} {kp}")
+        and not is_ots_or_pov
+        and not (cids and all(_is_character_face_occluded(kp, c) for c in cids))
+        and re.search(
+            r"\b(?:tv|television|tv\s+screen|television\s+screen|gaming\s+(?:screen|monitor)|large\s+(?:tv|television|screen))\b",
+            kp,
+            re.IGNORECASE,
+        )
+    ):
+        issues.append(
+            (
+                "impossible_tv_behind_viewers",
+                "TV/Gaming ONE-SIDE-ONLY rule (same law as phones): a single camera CANNOT show both the viewers' faces AND the TV screen! Choose STRICTLY ONE: (a) Front Reaction (faces visible, ZERO TV in frame) — remove ALL 'television' / 'TV' / 'TV screen' nouns from keyframe_prompt_en (even 'light of a television screen' makes image models draw a TV on the wall!) and write ONLY 'flickering cool blue off-frame light from in front illuminating their faces' with all viewers looking forward in the SAME direction; OR (b) Rear / OTS behind the sofa (TV visible ahead, viewers strictly seen from behind with ZERO face/eye/expression words).",
+            )
+        )
+
+    # 5A2. Unified-Focus / Crowd-Gaze Staging Geometry (prevent scattered gazes, both-sides enclosure & blurred-yet-sharp contradictions)
+    if re.search(r"\bblurred\s+silhouettes?\b", kp, re.IGNORECASE) and re.search(
+        r"\b(?:faces?\s+(?:are\s+)?sharply\s+focused|sharply\s+focused\s+(?:in\s+the\s+)?(?:lower|foreground))\b",
+        kp,
+        re.IGNORECASE,
+    ):
+        issues.append(
+            (
+                "contradictory_focus_depth",
+                "keyframe_prompt_en describes the same foreground group as BOTH 'blurred silhouettes' AND 'sharply focused faces' — remove 'blurred silhouettes' and render them clearly in 3/4 profile on ONE side of the foreground looking along a single sightline toward the focal target.",
+            )
+        )
+    if _UNIFIED_GAZE_TARGET_RE.search(f"{beat_all} {kp}") and re.search(
+        r"\b(?:sense\s+of\s+enclosure|surrounding\s+(?:her|him|them)\s+from\s+both\s+sides|flanking\s+(?:both\s+sides|left\s+and\s+right))\b",
+        kp,
+        re.IGNORECASE,
+    ):
+        issues.append(
+            (
+                "scattered_enclosure_gaze",
+                "UNIFIED SIGHTLINE RULE: Do NOT wrap onlookers around both left and right sides ('sense of enclosure' makes image models turn people toward each other instead of the target!). Cluster ALL onlookers together on ONE side (e.g. lower-left foreground) in 3/4 profile with every chin and pair of eyes pointing along ONE diagonal vector toward the single focal subject on the opposite side/elevation (e.g. upper-right midground).",
+            )
+        )
+
+    # 5B. Remote Phone Call with 2+ characters -> use Split-Screen instead of putting remote caller in same room/doorway
+    if (
+        len(cids) >= 2
+        and _PHONE_CALL_RE.search(f"{beat_all} {kp}")
+        and not _is_split_screen_shot(shot)
+        and re.search(
+            r"\b(?:holds?\s+(?:a\s+|her\s+|his\s+)?(?:smart\s?)?phone\s+to\s+(?:her|his)\s+ear|phone\s+pressed\s+to\s+(?:her|his)\s+ear|on\s+the\s+phone|phone\s+call)\b|โทรศัพท์|โทรมา|โทรหา|โทรคุย|คุยสาย|ปลายสาย|รับสาย",
+            f"{beat_all} {kp}",
+            re.IGNORECASE,
+        )
+    ):
+        issues.append(
+            (
+                "phone_call_needs_split_screen",
+                "Remote 2-person mobile phone call MUST NOT place the remote caller physically inside the same room/doorway! Set shot_type='Split-Screen' and format keyframe_prompt_en as a clean vertical split-screen (diptych) divided down the center by a crisp thin vertical line: LEFT PANEL showing [char_A] in their own location holding a smartphone to their ear, RIGHT PANEL showing [char_B] in their own separate location holding a smartphone to their ear (so both callers are clearly visible in their own spaces).",
+            )
+        )
 
     # 6. Occluded Face Contradiction (describing eyes/expression of someone seen from behind or face buried)
+    _OCCLUDED_VISIBLE_FACE_RE = re.compile(
+        r"\b(?:eyes?\s+(?:wide|half-closed|open|alert|observant|glistening|filled\s+with|locked\s+on|fixed\s+on|darting|narrowed|brimming)|"
+        r"(?:wide|glistening|tearful|fearful|terrified|shocked|angry|cold|piercing|narrowed|wide-open)(?:,\s*(?:wide|glistening|tearful|fearful))?\s+eyes?|"
+        r"(?:unshed\s+)?tears?\b|"
+        r"face\s+(?:turned\s+toward|is\s+(?:clearly\s+)?visible|visible\s+in\s+the\s+foreground|filled\s+with|showing\s+(?:fear|terror|shock|pain|anger))|"
+        r"visible\s+(?:terror|horror|fear|panic|shock)|"
+        r"expression\s+(?:is\s+|of\s+|filled\s+with\s+)?(?:calm|happy|sad|angry|serene|fear|terror|shock|pain|grief|disgust|contempt|calculating)|"
+        r"lips?\s+(?:parted|trembling|quivering|pressed|curved|curled)|"
+        r"(?:gentle|sinister|mocking|cruel|cold|faint|nervous|calculating)\s+(?:smile|smirk|grin|expression)|"
+        r"(?:observant|sincere|intense|knowing|watchful|tender|sad|angry|cold|piercing|worried|jealous|focused|calculating)\s+gaze)\b",
+        re.IGNORECASE,
+    )
     for cid in cids:
         if _is_character_face_occluded(kp, cid):
-            m_tag = re.search(rf"\[{re.escape(cid)}\]", kp, re.IGNORECASE)
-            if m_tag:
-                clause = kp[m_tag.end() : m_tag.end() + 260]
+            for m_tag in re.finditer(rf"\[{re.escape(cid)}\]", kp, re.IGNORECASE):
+                clause = kp[m_tag.end() : m_tag.end() + 280]
                 nxt = re.search(r"\[char_[a-z0-9_]+\]", clause, re.IGNORECASE)
                 if nxt:
                     clause = clause[: nxt.start()]
-                if re.search(
-                    r"\b(?:eyes?\s+(?:wide|half-closed|open|alert|observant|glistening)|expression\s+is\s+(?:calm|happy|sad|angry|serene)|lips?\s+parted|gentle\s+smile|(?:observant|sincere|intense|knowing|watchful|tender|sad|angry|cold|piercing|worried|jealous|focused)\s+gaze)\b",
-                    clause,
-                    re.IGNORECASE,
-                ):
+                if _OCCLUDED_VISIBLE_FACE_RE.search(clause):
                     issues.append(
                         (
                             f"occluded_face_contradiction:{cid}",
-                            f"[{cid}] is occluded/seen from behind — remove ALL eye/mouth/facial-expression descriptions for [{cid}] and describe only back of head, hair, and shoulders.",
+                            f"[{cid}] is the occluded/Over-the-Shoulder foreground subject seen from behind — NEVER describe [{cid}]'s face, eyes, tears, mouth, or expression (and NEVER tag [{cid}] a second time in the midground!). Either describe ONLY the blurred back of head/hair/shoulder of [{cid}], OR if BOTH characters' faces must be visible, switch shot_type to 'Medium Close-up'/'Medium Shot' (Two-Shot) and remove ALL 'over-the-shoulder' / 'blurred shoulder' phrasing.",
                         )
                     )
-    ots_fg = re.search(r"\bover-the-shoulder\s+(?:shot\s+)?from\s+behind\s+\[(char_[a-z0-9_]+)\]", kp, re.IGNORECASE)
+                    break
+    ots_fg = re.search(
+        r"\bover[\s-]?the[\s-]?shoulder\s+(?:(?:cinematic|medium|tight|close|dramatic|intimate)\s+){0,2}"
+        r"(?:(?:shot|view|perspective|angle)\s+)?(?:from\s+behind|looking\s+(?:past|over)|past)\s+"
+        r"(?:the\s+)?(?:(?:softly|heavily|lightly)\s+)?"
+        r"(?:(?:blurred|out-of-focus|dark|shadowed|foreground|partial|left|right)\s+){0,4}"
+        r"(?:(?:back\s+of\s+)?(?:head|shoulder|neck|silhouette|back)(?:\s+and\s+(?:head|shoulder|hair|back|neck))?\s+of\s+)?"
+        r"\[(char_[a-z0-9_]+)\]",
+        kp,
+        re.IGNORECASE,
+    )
     if ots_fg and re.search(
-        r"\b(?:her|his)\s+face\s+is\s+(?:clearly\s+)?visible\s+in\s+the\s+foreground\b|"
+        r"\b(?:her|his)\s+face\s+(?:is\s+)?(?:clearly\s+)?(?:visible\s+in\s+the\s+foreground|turned\s+toward)\b|"
         r"\bface\s+(?:is\s+)?visible\s+in\s+the\s+foreground,\s+filled\s+with\b",
         kp,
         re.IGNORECASE,
@@ -3228,9 +3306,21 @@ def audit_shot_physics(
             issues.append(
                 (
                     f"occluded_face_contradiction:{fg_cid}",
-                    f"[{fg_cid}] is the Over-the-Shoulder foreground subject seen from behind — NEVER state 'face is visible in the foreground' (only back of head/shoulder is visible).",
+                    f"[{fg_cid}] is the Over-the-Shoulder foreground subject seen from behind — NEVER describe [{fg_cid}]'s face/eyes/expression in the foreground (only back of head/shoulder is visible). If both faces must be visible, change shot_type to 'Medium Close-up' (Two-Shot) and remove all 'over-the-shoulder' phrasing.",
                 )
             )
+
+    # 6B. OTS Phantom Third Person (Over-the-Shoulder shot with 2+ chars where NEITHER char is the rear-view foreground shoulder)
+    is_ots_shot_check = bool(
+        re.search(r"\bover[\s-]?the[\s-]?shoulder\b", f"{st} {ca} {kp[:220]}", re.IGNORECASE)
+    )
+    if is_ots_shot_check and len(cids) >= 2 and not any(_is_character_face_occluded(kp, c) for c in cids):
+        issues.append(
+            (
+                "ots_phantom_third_person",
+                "Over-the-Shoulder shot with 2+ characters MUST assign ONE existing [char_id] as the rear-view foreground shoulder (strictly seen from behind, back of head and blurred shoulder only, ZERO face/eyes/expression) so the image model does NOT invent an extra 3rd person's shoulder. If BOTH characters' faces must be visible, change shot_type to 'Medium Close-up' or 'Medium Shot' (Two-Shot) and remove ALL 'over-the-shoulder' / 'blurred shoulder' wording.",
+            )
+        )
 
     # 7. Untagged Generic Person Alias Between 1st and 2nd [char_id] (causes character cloning!)
     tag_matches = list(re.finditer(r"\[(char_[a-z0-9_]+)\]", kp, re.IGNORECASE))
@@ -3454,6 +3544,147 @@ def audit_shot_physics(
                     "Replace vague holding/grabbing/handing verbs with Static Grip Geometry: specify WHICH hand (left/right), exact finger/palm placement on the prop (e.g. handle/edge/stem), prop height/orientation, and what the other hand rests on.",
                 )
             )
+
+    # 13B. Eating / Drinking Hand-to-Mouth Physical Contact Check (prevents floating cookies/food/utensils near lips)
+    if framing_focus == "full_scene" and len(cids) >= 1:
+        eating_probe = f"{kp} {bt}"
+        has_eating_context = bool(_RULE_TRIG_EATING_RE.search(eating_probe))
+        if has_eating_context:
+            has_food_near_mouth_en = bool(
+                re.search(
+                    r"\b(?:(?:cookie|biscuit|cracker|snack|pastry|cake|bread|toast|sandwich|burger|pizza|fruit|"
+                    r"food|morsel|bite|piece|slice|spoon|fork|chopsticks?|cup|mug|glass|bottle|straw|drink|noodles?|rice)"
+                    r"[^.]{0,55}\b(?:near|to|toward|towards|at|against|touching|between|into)\s+"
+                    r"(?:his|her|their)?\s*(?:lips?|mouth|teeth|chin)|"
+                    r"(?:eat(?:s|ing)?|bit(?:e|es|ing)|nibbl(?:e|es|ing)|munch(?:es|ing)?|sip(?:s|ping)?|drink(?:s|ing)?)\b)",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            has_passive_floating_food = bool(
+                re.search(
+                    r"\b(?:cookie|biscuit|cracker|snack|pastry|cake|bread|toast|sandwich|burger|pizza|fruit|"
+                    r"food|morsel|bite|piece|slice|spoon|fork|chopsticks?|cup|mug|glass|bottle|drink|noodles?)\s+"
+                    r"(?:held|lifted|raised|brought|poised|hovered|hovering|floating|suspended)\s+"
+                    r"(?:near|close\s+to|by|to|toward|towards|at|in\s+front\s+of|below)\s+"
+                    r"(?:his|her|their)?\s*(?:lips?|mouth|face|chin)\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            has_explicit_hand_food_grip = bool(
+                re.search(
+                    r"\b(?:(?:right|left)\s+(?:hand|fingers?|thumb|forefinger)|"
+                    r"(?:his|her|their)\s+(?:right|left)\s+(?:hand|fingers?)|"
+                    r"thumb\s+and\s+(?:index|fore|middle)\s+fingers?|"
+                    r"(?:pinch(?:es|ed|ing)|grip(?:s|ped|ping)|hold(?:s|ing)|clasp(?:s|ed|ing)|"
+                    r"wrapp(?:ed|ing)\s+(?:his|her|their)?\s*fingers?\s+around|"
+                    r"fingers?\s+(?:pinch(?:ed|ing)|gripp(?:ed|ing)|hold(?:ing)?|wrapped\s+around|curled\s+around))"
+                    r"[^.]{0,55}\b(?:cookie|biscuit|cracker|snack|pastry|cake|bread|toast|sandwich|burger|pizza|"
+                    r"fruit|food|morsel|piece|slice|spoon|fork|chopsticks?|handle|cup|mug|glass|rim|stem|bottle|straw|drink|noodles?))\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            if has_passive_floating_food or (has_food_near_mouth_en and not has_explicit_hand_food_grip):
+                issues.append(
+                    (
+                        "eating_floating_or_vague_contact",
+                        "Eliminate floating food/utensils: NEVER use passive phrasing like 'cookie held near her lips' without an explicit hand! "
+                        "Choose ONE frozen eating moment (lifting/biting/sipping vs chewing with mouth closed), explicitly specify WHICH raised hand (right/left) and exact fingers pinch/grip the food, utensil handle, or cup (with bent elbow/forearm raised to chin/mouth height), and anchor what the OTHER hand holds or rests on (e.g. opened package on lap, bowl, or table).",
+                    )
+                )
+
+    # 13C. Sleeping / Unconscious Dead-Weight Head Gravity Check (prevents lifted head / strained neck from portrait ref bleed)
+    if framing_focus == "full_scene" and len(cids) >= 1:
+        is_sleep_shot_13c = bool(sleeping_char_ids) or bool(
+            re.search(
+                r"หลับ|สลบ|หมดสติ|หลับใหล|หลับสนิท|ผล็อยหลับ|สิ้นสติ|ไร้สติ|"
+                r"\b(?:asleep|sleeping|unconscious|passed\s+out|unresponsive|drugged\s+sleep|deep\s+sleep)\b",
+                f"{kp} {bt}",
+                re.IGNORECASE,
+            )
+        )
+        is_lying_sleep_13c = bool(
+            re.search(
+                r"นอน|เตียง|ฟูก|หมอน|โซฟา|พื้น|"
+                r"\b(?:lying|lies|laid|reclining|sprawled|bed|mattress|pillow|sheet|sheets|sofa|couch|floor)\b",
+                f"{kp} {bt}",
+                re.IGNORECASE,
+            )
+        )
+        if is_sleep_shot_13c and is_lying_sleep_13c:
+            has_lifted_tense_head = bool(
+                re.search(
+                    r"\b(?:head\s+(?:lifted|raised|held\s+up|hovering|elevated)|"
+                    r"neck\s+(?:tense|strained|straining|rigid|arched\s+up)|"
+                    r"lifting\s+(?:his|her|their)\s+head|sitting\s+up\s+slightly)\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            has_head_gravity_anchor = bool(
+                re.search(
+                    r"\b(?:head\s+(?:resting|rests|sunk|sinking|pressed|lying|lies|turned|tilted|lolled|slumped)\s+"
+                    r"(?:heavily\s+|flat\s+|limply\s+|deeply\s+|sideways\s+|slackly\s+)?"
+                    r"(?:on|into|against)\s+(?:the\s+|a\s+)?(?:pillow|mattress|bed|sheet|sheets|cushion|sofa|couch|floor|blanket)|"
+                    r"(?:back\s+of\s+(?:his|her|their)\s+head|cheek|temple)\s+(?:resting|rests|pressed|sunk)\s+"
+                    r"(?:flat\s+|heavily\s+)?(?:on|into|against)\s+(?:the\s+|a\s+)?(?:pillow|mattress|bed|sheet|cushion|sofa|floor)|"
+                    r"limp(?:ly)?\s+(?:neck|head)|relaxed\s+neck|hair\s+(?:splayed|spread)\s+(?:flat\s+)?(?:across|over|on)\s+(?:the\s+)?(?:pillow|sheet|sheets|mattress|bed))\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            if has_lifted_tense_head or not has_head_gravity_anchor:
+                issues.append(
+                    (
+                        "sleeping_lifted_or_unanchored_head",
+                        "Anchor sleeping/unconscious head to gravity so upright portrait refs do not lift the head off the bed: "
+                        "explicitly describe the back/side of the head resting heavily and flat into the pillow/mattress, hair splayed flat across the sheet/pillow, "
+                        "completely limp relaxed neck with zero tension, shoulders flat against the mattress, and slack dead-weight limbs.",
+                    )
+                )
+
+        # 13D. Lying-on-Bed Centered Top-of-Mattress Alignment Check (prevents character slumped beside/against the side edge of the bed)
+        is_explicit_bed_lying = bool(
+            re.search(
+                r"\b(?:lying|lies|laid|reclining|sprawled|asleep|sleeping|unconscious)\b[^.]{0,60}\b(?:bed|mattress)\b|"
+                r"นอน(?:หลับ|หงาย|ตะแคง|คว่ำ|นิ่ง|หมดสติ|สลบ|แผ่)?[^.]{0,24}(?:บนเตียง|กลางเตียง|เตียงนอน)",
+                f"{kp} {bt}",
+                re.IGNORECASE,
+            )
+        )
+        is_intentionally_beside_bed = bool(
+            re.search(
+                r"ข้างเตียง|พื้นข้างเตียง|ตกเตียง|ขอบเตียง|นั่งข้างเตียง|"
+                r"\b(?:beside\s+the\s+bed|next\s+to\s+the\s+bed|floor\s+(?:beside|next\s+to)\s+the\s+bed|fell\s+off\s+the\s+bed|edge\s+of\s+the\s+bed)\b",
+                bt,
+                re.IGNORECASE,
+            )
+        )
+        if is_explicit_bed_lying and not is_intentionally_beside_bed:
+            has_centered_bed_top_anchor = bool(
+                re.search(
+                    r"\b(?:center(?:ed)?\s+(?:on|in\s+the\s+middle\s+of)\s+(?:the\s+)?(?:bed|mattress)|"
+                    r"middle\s+of\s+the\s+(?:bed|mattress)|"
+                    r"top\s+surface\s+of\s+the\s+(?:bed|mattress)|"
+                    r"horizontally\s+(?:across|along|on)\s+(?:the\s+)?(?:bed|mattress)|"
+                    r"stretched\s+(?:out\s+)?(?:horizontally\s+|flat\s+)?(?:across|along|on)\s+(?:the\s+)?(?:bed|mattress)|"
+                    r"(?:head|cheek|temple)\s+(?:resting|rests|sunk|sinking|pressed)\s+(?:heavily\s+|flat\s+|deeply\s+)?(?:on|into)\s+(?:the\s+|a\s+)?pillow(?:s)?\s+(?:near|at|against)\s+the\s+headboard|"
+                    r"aligned\s+along\s+the\s+(?:length\s+of\s+the\s+)?(?:bed|mattress)|"
+                    r"fully\s+on\s+top\s+of\s+the\s+(?:bed|mattress))\b",
+                    kp,
+                    re.IGNORECASE,
+                )
+            )
+            if not has_centered_bed_top_anchor:
+                issues.append(
+                    (
+                        "lying_bed_uncentered_placement",
+                        "Anchor the lying character squarely ON TOP OF THE CENTER OF THE MATTRESS so the model does not slump them against the side edge of the bed with empty pillows behind them: "
+                        "explicitly write that their full body is stretched horizontally across the center/middle of the top surface of the mattress, head resting flat on the pillows near the headboard, torso and legs aligned along the length of the bed, and use an elevated 3/4 High-Angle (30-45 deg looking down onto the mattress), Bed-Level Side Profile, or Top-Down Overhead angle.",
+                    )
+                )
 
     # 14. Concealed Peeking / Hiding Z-Depth Occlusion Check (prevents unobstructed character standing IN FRONT of pillar/wall)
     if framing_focus == "full_scene" and len(cids) >= 1:
@@ -3912,7 +4143,7 @@ _GARMENT_TOKEN_RE = re.compile(
     r"\b(?:black|white|red|crimson|burgundy|navy|blue|grey|gray|charcoal|cream|beige|pink|green|yellow|orange|brown|purple|gold|"
     r"silk|lace|satin|denim|leather|wool|cotton|sheer|"
     r"dress|mini|gown|nightgown|camisole|skirt|t-shirt|tee|polo|shirt|blouse|suit|blazer|jacket|tie|"
-    r"trousers|pants|slacks|joggers?|jeans|shorts|apron|uniform|bikini|swimsuit|lingerie|robe|pajamas|sweater|hoodie)\b",
+    r"trousers|pants|slacks|joggers?|jeans|shorts|apron|uniform|bikini|swimsuit|lingerie|robe|pajamas|pyjamas|loungewear|sleepwear|cloak|coat|trench|cape|cardigan|sweater|hoodie)\b",
     re.IGNORECASE,
 )
 _HELD_PROP_CLAUSE_RE = re.compile(
@@ -4200,26 +4431,37 @@ def audit_storyboard_wardrobe_continuity(
                     )
                 )
                 cur_state = target_state
-            elif framing_focus == "full_scene" and cur_state == "full" and len(variants) >= 2 and not flipped_invalid:
+            if framing_focus == "full_scene" and cur_state in ("full", "partial") and len(variants) >= 2 and not flipped_invalid:
                 sel_w = _lookup_variant(variants, effective_base) or variants[0]
-                clause = _strip_held_prop_garments(char_clause_raw)
+                clause = _strip_held_prop_garments(char_clause_raw or (kp if len(cids) == 1 else ""))
                 if clause and sel_w:
                     clause_tokens = _extract_garment_tokens(clause)
                     sel_tokens = _extract_garment_tokens(str(sel_w.get("outfit_en") or ""))
                     for other_w in variants:
-                        if str(other_w.get("id") or "") == str(sel_w.get("id") or ""):
+                        other_id = str(other_w.get("id") or "").strip()
+                        if not other_id or other_id == str(sel_w.get("id") or "").strip():
                             continue
                         other_tokens = _extract_garment_tokens(str(other_w.get("outfit_en") or ""))
                         diff_other = other_tokens - sel_tokens
                         diff_sel = sel_tokens - other_tokens
                         if len(clause_tokens & diff_other) >= 2 and len(clause_tokens & diff_sel) == 0:
-                            issues_by_shot.setdefault(idx_s, []).append(
-                                (
-                                    f"wardrobe_prompt_mismatch:{cid}",
-                                    f"keyframe_prompt_en describes [{cid}] wearing '{other_w.get('id')}' instead of wardrobe['{cid}']='{sel_w.get('id')}' — "
-                                    f"rewrite [{cid}]'s worn outfit strictly to: {sel_w.get('outfit_en')}.",
+                            if (has_completed_change or not is_same_scene) and not is_only_prospective:
+                                # Story explicitly changed outfit (or started a new scene) and prompt already describes
+                                # `other_w`, while `wardrobe[cid]` stayed stale on the previous outfit — auto-reconcile!
+                                target_wstate = "full" if (has_completed_change and not clause_is_undressed) else cur_state
+                                reconciled_entry = format_wardrobe_entry(other_id, target_wstate)
+                                enforced_fixes.setdefault(idx_s, {})[cid] = reconciled_entry
+                                effective_base = other_id
+                                cur_base = other_id
+                                cur_state = target_wstate
+                            else:
+                                issues_by_shot.setdefault(idx_s, []).append(
+                                    (
+                                        f"wardrobe_prompt_mismatch:{cid}",
+                                        f"keyframe_prompt_en describes [{cid}] wearing '{other_id}' instead of wardrobe['{cid}']='{sel_w.get('id')}' — "
+                                        f"rewrite [{cid}]'s worn outfit strictly to: {sel_w.get('outfit_en')}.",
+                                    )
                                 )
-                            )
                             break
 
             # Monotonic wear-state non-regression: never silently put clothes back on in the same scene
@@ -5121,8 +5363,24 @@ def expand_shot_prompt_pass2(
         "`left_hand` (exact fingers/palm + resting surface or grip), and `prop_contact` (exact 3D contact/orientation, or 'none'). "
         "Then mirror those exact hand/prop details inside `keyframe_prompt_en`! "
         "NEVER write vague verbs like 'holding a cup', 'grabbing his arm', or 'handing the letter' without stating WHICH hand, finger/palm contact point, and height.\n"
-        "6. 3D CAMERA, OCCLUSION, PEEKING & CANDID GAZE: Obey rear-view/OTS face occlusion (never describe eyes/expression of someone seen from behind), "
-        "one-sided screens/photos, forward-facing car seats, tandem inline motorcycle seating (passenger ALWAYS directly behind rider on rear pillion seat, NEVER side-by-side or facing each other over the tank/headlight; pick ONE explicit posture: STRADDLE vs SIDESADDLE — for SIDESADDLE use a 90-degree lateral Side Profile with the motorcycle horizontal across the frame and both legs hanging neatly off the camera-facing LEFT side away from the right-side exhaust pipe; for Front/Rear 3/4 views keep the passenger's lower body naturally occluded behind the rider along the centerline and NEVER twist legs sideways across the front), "
+        "5B. EATING & DRINKING HAND-TO-MOUTH CONTACT PHYSICS (กฎการกิน/ดื่ม — ZERO FLOATING FOOD OR UTENSILS): "
+        "NEVER use passive floating phrasing like 'a cookie held near her lips', 'food brought to mouth', or 'spoon near lips' without naming the EXACT raised hand & fingers holding it (image models otherwise leave both hands in the lap and float the food in mid-air!). "
+        "Pick ONE clear frozen moment and anchor BOTH hands: "
+        "(a) Lifting / About to Bite or Sip: state the ACTIVE eating hand explicitly (e.g. right elbow bent, forearm raised to chin/mouth height, right thumb and index finger visibly pinching the cookie/snack/bread OR gripping the spoon/fork/chopsticks handle OR fingers wrapped around the cup/glass handle with rim touching or 2-3 cm from slightly parted lips), AND anchor the SUPPORTING hand (e.g. left hand resting on lap steadying the opened cookie package/bowl/plate or resting flat on the table); "
+        "(b) Taking a Bite / Sipping: food edge or cup rim/straw touches slightly parted lips while STILL firmly pinched/gripped by the raised hand's fingers (natural softly parted lips, never a wide teeth-baring grin while biting/sipping); "
+        "(c) Chewing / Savoring Between Bites: mouth closed or softly relaxed with a gentle contented smile — ZERO food near lips, with the remaining snack/utensil held clearly down at chest/lap/table level in a specified hand or resting on the plate/package. "
+        "For chopsticks, specify one single pair held between right thumb and fingers gripping a small bite; for a straw, show the straw extending from inside the drink directly to her lips while her hand grips the cup.\n"
+        "5C. NATURAL LYING, SITTING & SLEEPING GRAVITY PHYSICS (กฎการนอน/นั่งบนเตียง โซฟา เก้าอี้ และคนหลับ/หมดสติ — ZERO SINKING, CLIPPING, FLOATING HEAD, OR HOVERING HIPS): "
+        "(a) SLEEPING / UNCONSCIOUS (หลับ/สลบ/หมดสติ): upright portrait refs bleed tense lifted necks into lying shots! Always write `eyes completely closed and eyelids shut` AND explicitly anchor full dead-weight gravity: back or side of head resting heavily and flat ON TOP OF the firm pillow/mattress (or slumped heavily against the solid chair backrest/armrest/shoulder if seated), hair splayed flat across the pillow/sheet, completely limp relaxed neck muscles (zero lifted head, zero straining neck), shoulders resting flat ON TOP OF the solid mattress surface, slack relaxed face, and limp dead-weight arms/hands. "
+        "(b) LYING ON BED / SOFA / FLOOR (นอนบนเตียง/โซฟา — SOLID SURFACE, ZERO SINKING INTO BED): NEVER write 'sinking into the bed/mattress' (image models literally clip/submerge the body inside the mattress!). ALWAYS place a character lying on a bed **centered horizontally ON TOP OF the firm solid surface of the mattress**, with their **head resting flat ON TOP OF the pillows near the headboard** and their full torso, hips, and legs clearly visible ABOVE the bedsheet along the length of the bed with crisp contact shadows underneath (NEVER slumped against the vertical side edge of the bed, sliding off the mattress, or merged/submerged into the mattress!). Use a slightly elevated **3/4 High-Angle (30-45° looking down onto the mattress)**, **Bed-Level Side Profile**, or **Top-Down Overhead** camera angle so the solid top plane of the mattress clearly supports the full body. State sheet/blanket layering unambiguously (either lying ON TOP OF the smooth duvet, OR tucked neatly beneath a folded blanket pulled up to waist/chest with upper torso & arms clearly above the mattress). "
+        "(c) SITTING ON CHAIR / SOFA / BED EDGE (นั่งบนเก้าอี้/โซฟา/ขอบเตียง — SOLID 3-POINT CONTACT): anchor all 3 solid contact points so limbs never clip through furniture: (1) spine/back clearly supported against the solid backrest (or leaning forward with elbows braced on thighs/table), (2) hips and thighs resting squarely ON TOP OF the firm seat cushion/mattress edge with a crisp boundary between clothing and upholstery (zero hovering, zero sinking/phasing into the cushion), and (3) knees bent cleanly over the front edge of the seat with feet planted flat on the floor (or legs curled clearly ON TOP OF the cushion; omit hidden lower legs/shoes when behind a solid table), and arms resting clearly ON TOP OF armrests, lap, or table.\n"
+        "6. 3D CAMERA, OCCLUSION, OTS 2-PERSON GEOMETRY, PEEKING & CANDID GAZE: Obey rear-view/OTS face occlusion strictly! "
+        "OVER-THE-SHOULDER (OTS) IS A CAMERA VIEWPOINT PAST ONE EXISTING `[char_id]`'S SHOULDER — NEVER A 3RD PHANTOM SHOULDER: "
+        "In a 2-person OTS shot (`[char_A]` & `[char_B]`), there are EXACTLY 2 PEOPLE TOTAL: (1) foreground OTS anchor (`[char_A]`) seen strictly from behind at one foreground edge (ONLY blurred back of head, hair, ear edge, and ONE shoulder/upper-back clothing — ZERO face, eyes, tears, mouth, expression, or front clothing, and NEVER tag `[char_A]` a second time!), and (2) sharp focal subject (`[char_B]`) in the midground facing `[char_A]` (the ONLY visible face). "
+        "NEVER write generic/unowned 'from behind a blurred shoulder' while showing both characters' faces, and NEVER describe `[char_A]`'s face after placing the camera behind `[char_A]`'s shoulder! "
+        "If BOTH characters' facial expressions must be visible at once (e.g. menacing whisper + terrified teary reaction), DO NOT use OTS — frame as a Two-Shot (`Medium Close-up`/`Medium Shot`) with zero 'over-the-shoulder'/'blurred shoulder' phrasing. Also obey "
+        "one-sided screens/photos, MOBILE PHONE CALL SPLIT-SCREEN (ฉากคุยโทรศัพท์มือถือ 2 ฝั่ง — when 2 characters in separate locations talk on mobile phones, NEVER put the remote caller physically in the background/doorway of the same room! Use `shot_type: 'Split-Screen'` — a clean vertical split-screen diptych divided down the center by a crisp thin vertical line: LEFT PANEL shows `[char_A]` in their own room/location holding a smartphone to their ear in 3/4 profile facing slightly right toward the divider, RIGHT PANEL shows `[char_B]` in their own separate room/location holding a smartphone to their ear in 3/4 profile facing slightly left toward the divider, with distinct lighting/background on each side; NEVER put 'split screen' or 'multi-panel' in `negative_prompt_en` for Split-Screen shots!), TV/GAMING/WATCHING-SCREEN ONE-SIDE-ONLY LAW (identical to phones — a single camera CANNOT show both viewers' faces AND the TV screen! Choose STRICTLY ONE: (a) Front Reaction showing faces ONLY, ZERO TV in frame — NEVER write the nouns 'television', 'TV', 'TV screen', or 'monitor' anywhere in keyframe_prompt_en, not even 'light of a television screen', because image models will draw a TV on the wall behind them! Write ONLY 'flickering cool blue-and-cyan off-frame light from in front illuminating their faces', with all viewers seated facing the SAME forward/diagonal off-frame direction holding controllers aimed forward, and put 'tv, television, tv screen, monitor' in negative_prompt_en; OR (b) Rear/OTS behind the sofa showing ONLY the backs of their heads/shoulders — ZERO face/eye/expression words — looking straight ahead toward the glowing TV screen on the far wall), "
+        "forward-facing car seats, tandem inline motorcycle seating (passenger ALWAYS directly behind rider on rear pillion seat, NEVER side-by-side or facing each other over the tank/headlight; pick ONE explicit posture: STRADDLE vs SIDESADDLE — for SIDESADDLE use a 90-degree lateral Side Profile with the motorcycle horizontal across the frame and both legs hanging neatly off the camera-facing LEFT side away from the right-side exhaust pipe; for Front/Rear 3/4 views keep the passenger's lower body naturally occluded behind the rider along the centerline and NEVER twist legs sideways across the front), "
         "no shoes/lower legs when seated behind solid tables, zero off-frame unseen hands in `full_scene`, "
         "and zero camera-staring (give every awake visible character an explicit head angle + off-camera gaze target inside the scene). "
         "For GOSSIP / WHISPERING / RUMOR / SOCIAL SCRUTINY scenes (ชาวบ้านซุบซิบ / นินทา / สายตาเหยียดหยาม), NEVER line villagers up in a straight row, give unnamed extras sharp faces, invent `[villager_1]` tags, or write abstract 'public scrutiny'. Use ONE cinematic staging pattern: "
@@ -5232,10 +5490,77 @@ _RULE_TRIG_PEEKING_RE = re.compile(
     re.IGNORECASE,
 )
 _RULE_TRIG_PHONES_RE = re.compile(
-    r"มือถือ|โทรศัพท์|สมาร์ทโฟน|หน้าจอ|คอม(?:พิวเตอร์)?|โน้ตบุ๊ก|แล็ปท็อป|แท็บเล็ต|ทีวี|โทรทัศน์|"
+    r"มือถือ|โทรศัพท์|สมาร์ทโฟน|โทรหา|โทรมา|โทรไป|โทรคุย|คุยสาย|รับสาย|วางสาย|ต่อสาย|สายเรียกเข้า|ปลายสาย|"
+    r"หน้าจอ|คอม(?:พิวเตอร์)?|โน้ตบุ๊ก|แล็ปท็อป|แท็บเล็ต|ทีวี|โทรทัศน์|"
+    r"เกม|เกมส์|เล่นเกม|ดูเกม|ดูทีวี|ดูหนัง|ดูซีรีส์|ดูบอล|จอย(?:เกม)?|คอนโซล|เพลย์สเตชัน|"
     r"รูปถ่าย|ภาพถ่าย|กรอบรูป|หนังสือ|เอกสาร|จดหมาย|แชท|ไลน์|คลิป|วิดีโอ|"
-    r"\b(?:smart\s?phone|phone|screen|monitor|laptop|computer|tablet|tv|television|"
+    r"\b(?:smart\s?phone|phone\s+call|on\s+the\s+phone|telephone|phone|screen|monitor|laptop|computer|tablet|tv|television|"
+    r"video\s+games?|gaming|console|controller|gamepad|playstation|xbox|"
     r"photo(?:graph)?|picture\s+frame|book|letter|document|newspaper|video|clip|chat|text\s+message)\b",
+    re.IGNORECASE,
+)
+_PHONE_CALL_RE = re.compile(
+    r"โทรศัพท์(?:มา|ไป|หา|คุย)?|โทรมา|โทรหา|โทรไป|โทรคุย|คุยโทรศัพท์|คุยสาย|รับสาย|วางสาย|ต่อสาย|สายเรียกเข้า|ปลายสาย|เสียง(?:จาก|ใน|ตาม)สาย|"
+    r"\b(?:phone\s+call|on\s+the\s+phone|talking\s+on\s+(?:the\s+|a\s+|her\s+|his\s+)?(?:smart\s?)?phone|"
+    r"calls?\s+(?:her|him|them)\s+on\s+the\s+phone|calling\s+(?:her|him|them)|telephone\s+call|"
+    r"(?:holds?|holding|presses?|pressing)\s+(?:a\s+|her\s+|his\s+)?(?:smart\s?)?phone\s+to\s+(?:her|his)\s+ear)\b",
+    re.IGNORECASE,
+)
+_SPLIT_SCREEN_SHOT_RE = re.compile(
+    r"\b(?:split[\s-]?screen|diptych|two[\s-]?panel|side[\s-]?by[\s-]?side\s+(?:split|panel|frame)|vertical\s+divid(?:er|ing\s+line))\b|"
+    r"แบ่งซีน|แบ่งครึ่ง|แบ่ง\s*2\s*(?:ด้าน|ฝั่ง)|แบ่งสอง(?:ด้าน|ฝั่ง)",
+    re.IGNORECASE,
+)
+
+
+def _is_split_screen_shot(shot: Dict[str, Any]) -> bool:
+    probe = f"{shot.get('shot_type') or ''} {shot.get('camera_angle') or ''} {str(shot.get('keyframe_prompt_en') or '')[:320]}"
+    return bool(_SPLIT_SCREEN_SHOT_RE.search(probe))
+
+
+def _strip_split_screen_from_negative(neg: str) -> str:
+    if not neg:
+        return ""
+    parts = [p.strip() for p in neg.split(",") if p.strip()]
+    filtered = [
+        p
+        for p in parts
+        if not re.search(r"\b(?:split[\s-]?screen|multi[\s-]?panel|diptych|two[\s-]?panel)\b", p, re.IGNORECASE)
+    ]
+    return ", ".join(filtered)
+_SHARED_SCREEN_WATCHING_RE = re.compile(
+    r"เล่นเกม|ดูเกม|ดูทีวี|ดูโทรทัศน์|ดูหนัง|ดูซีรีส์|ดูบอล|จอย(?:เกม)?|หน้าจอทีวี|จอทีวี|"
+    r"\b(?:play(?:s|ing|ed)?\s+(?:a\s+)?(?:video\s+)?games?|watch(?:es|ing|ed)?\s+(?:a\s+|the\s+)?(?:tv|television|game|video\s+game|movie|film|match|show|screen)|"
+    r"television\s+screen|tv\s+screen|gaming\s+(?:monitor|screen|console)|game\s+controllers?|gamepads?)\b",
+    re.IGNORECASE,
+)
+_GROUP_CHAR_RE = re.compile(
+    r"กลุ่ม|พวกเพื่อน|ฝูงชน|ชาวบ้าน|เพื่อนๆ|"
+    r"\b(?:group\s+of|crowd\s+of|gang\s+of|bunch\s+of|classmates|friends|teenagers|teenage\s+boys|teenage\s+girls|bystanders|onlookers|villagers|neighbors|neighbours|housewives|shoppers|patrons|students)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_group_char_obj(c_obj: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(c_obj, dict):
+        return False
+    probe = " ".join(
+        str(c_obj.get(k) or "")
+        for k in ("name", "description_th", "visual_anchor_en", "portrait_prompt_en")
+    )
+    return bool(_GROUP_CHAR_RE.search(probe))
+
+
+_UNIFIED_GAZE_TARGET_RE = re.compile(
+    r"จ้องมอง|แอบมอง|หันมอง|เหลียวมอง|มองตาม|มองขึ้น|มองลง|รุมมอง|มุงดู|ดูนั่น|ชี้ไปที่|ชี้ให้ดู|"
+    r"สายตา(?:หิวกระหาย|ตำหนิ|เยาะเย้ย|หื่น|อยากรู้อยากเห็น|ทุกคู่|ของผู้คน)|ท่ามกลางสายตา|"
+    r"\b(?:voyeuristic\s+gaze|predatory\s+gaze|hungry[,\s]+(?:mocking\s+)?gazes?|"
+    r"staring\s+(?:up(?:ward)?\s+|down(?:ward)?\s+|intently\s+)?at|"
+    r"gazes?\s+(?:directed|locked|fixed|following)\s+(?:up(?:ward)?|down(?:ward)?|on|at|toward|her|him)|"
+    r"eyes?\s+(?:locked|fixed|glued|wide)\s+(?:up(?:ward)?\s+|down(?:ward)?\s+)?(?:on|at|toward)|"
+    r"all\s+(?:eyes|heads|faces|gazes)\s+(?:turned|tilted|focused|directed|locked)|"
+    r"onlookers?|bystanders?|gawking|ogling|leering\s+(?:up(?:ward)?\s+)?at|"
+    r"pointing\s+(?:up(?:ward)?\s+)?at|watching\s+(?:her|him|them)\s+(?:from|as|walk|ascend|leave|pass))\b",
     re.IGNORECASE,
 )
 _RULE_TRIG_VEHICLES_RE = re.compile(
@@ -5256,6 +5581,26 @@ _RULE_TRIG_MOTORCYCLE_RE = re.compile(
 _RULE_TRIG_TABLE_RE = re.compile(
     r"โต๊ะ(?:อาหาร|ทำงาน|กาแฟ|จีน|ประชุม|เครื่องแป้ง)?|เคาน์เตอร์|บาร์(?:น้ำ|เหล้า)?|"
     r"\b(?:table|desk|counter|dining\s+table|booth)\b",
+    re.IGNORECASE,
+)
+_RULE_TRIG_EATING_RE = re.compile(
+    r"กิน|ทาน(?:ข้าว|อาหาร|ขนม|คุกกี้|เค้ก|ผลไม้|อย่าง)?|เคี้ยว|กัด(?:ขนม|คุกกี้|คำ|กิน|ผลไม้|ขนมปัง|ชิ้น)|"
+    r"งับ|ตัก(?:ข้าว|ซุป|แกง|กิน|ทาน|เข้าปาก)|จิบ|ดื่ม|ซด|กลืน|ชิม|ป้อน(?:ข้าว|ขนม|อาหาร|น้ำ)?|"
+    r"คุกกี้|ขนม(?:ปัง|เค้ก|ขบเคี้ยว|หวาน)?|ห่อคุกกี้|ห่อขนม|ถุงขนม|ก๋วยเตี๋ยว|บะหมี่|ช้อน|ส้อม|ตะเกียบ|หลอดดูด|"
+    r"\b(?:eat(?:s|ing)?|ate|bit(?:e|es|ing)|bitten|chew(?:s|ing)?|nibbl(?:e|es|ing)|munch(?:es|ing)?|"
+    r"snack(?:s|ing)?|sip(?:s|ping)?|drink(?:s|ing)?|drank|tast(?:e|es|ing)|feed(?:s|ing)?|"
+    r"cookie|cookies|biscuit|cracker|pastry|cake|bread|toast|sandwich|burger|pizza|chips|"
+    r"noodles?|ramen|soup|chopsticks?|fork|spoon|straw)\b",
+    re.IGNORECASE,
+)
+_RULE_TRIG_LYING_SITTING_RE = re.compile(
+    r"นอน(?:หลับ|หงาย|ตะแคง|คว่ำ|บน|อยู่|แผ่|นิ่ง|หมดสติ|สลบ|ซบ|พิง|เอน|ลง)?|ล้มตัวลงนอน|เอนกาย|เอนหลัง|"
+    r"นั่ง(?:บน|ลง|อยู่|พิง|ไขว่ห้าง|ขัดสมาธิ|ขอบเตียง|เก้าอี้|โซฟา|ม้านั่ง|นิ่ง|ก้มหน้า)?|"
+    r"หลับ(?:ตา|ใหล|สนิท|ลึก|ไป)|สลบ|หมดสติ|สิ้นสติ|ไร้สติ|เตียง(?:นอน)?|ฟูก|หมอน|โซฟา|เก้าอี้|ม้านั่ง|สตูล|"
+    r"\b(?:l(?:ie|ies|ying)\s+(?:on|down|flat|back|asleep|unconscious|motionless|still)|"
+    r"reclin(?:e|es|ing)|sprawl(?:ed|ing)|asleep|sleeping|unconscious|passed\s+out|"
+    r"sit(?:s|ting)?\s+(?:on|in|down|back|at)|seated\s+(?:on|in|at)|"
+    r"bed|mattress|pillow|sofa|couch|armchair|chair|stool|bench)\b",
     re.IGNORECASE,
 )
 _RULE_TRIG_CROWD_RE = re.compile(
@@ -5331,7 +5676,11 @@ def _build_storyboard_sys_prompt(
     if _RULE_TRIG_PHONES_RE.search(txt):
         active_packs.append("phones")
         conditional_rule2.append(
-            "   - PHONES/SCREENS/BOOKS/PHOTOS (one side only): never show both viewer's front face and screen/page/photo content. Choose either (a) front reaction showing only plain solid dark back casing (zero image/text) OR (b) OTS from behind / tight POV insert of hands showing the front."
+            "   - PHONES/SCREENS/BOOKS/PHOTOS (one side only): never show both viewer's front face and screen/page/photo content. Choose either (a) front reaction showing only plain solid dark back casing (zero image/text) OR (b) OTS from behind / tight POV insert of hands showing the front.\n"
+            "   - MOBILE PHONE CALLS (ฉากคุยโทรศัพท์มือถือ 2 ฝั่ง — USE SPLIT-SCREEN TO SHOW BOTH CALLERS CLEARLY!): Whenever two characters in DIFFERENT locations talk on mobile phones (e.g. caller calling/threatening/speaking to receiver), NEVER place the remote caller physically inside the same room/doorway/background! Instead, set `shot_type: \"Split-Screen\"`, include BOTH `[char_A]` and `[char_B]` in `character_ids`, and open `keyframe_prompt_en` with: `Vertical split-screen (diptych) divided cleanly down the exact center by a crisp thin vertical line into two separate side-by-side locations:` -> `LEFT PANEL:` `[char_A]` in their own room/setting holding a smartphone to their ear (facing slightly right in 3/4 profile toward the center divider, clear emotion & lighting); `RIGHT PANEL:` `[char_B]` in their own distinct room/setting holding a smartphone to their ear (facing slightly left in 3/4 profile toward the center divider, clear contrasting expression & lighting). CRITICAL: NEVER put `split screen` or `multi-panel` in `negative_prompt_en` on Split-Screen shots!\n"
+            "   - TV / GAMING / WATCHING A SCREEN TOGETHER (STRICT ONE-SIDE-ONLY LAW — SAME AS PHONES! Never try to show BOTH the viewers' faces AND the TV screen in one shot!): Choose STRICTLY ONE:\n"
+            "     (a) Front Reaction (show faces ONLY, ZERO TV in frame): everyone sits on the sofa facing the SAME forward/diagonal off-frame direction holding controllers aimed forward. CRITICAL: NEVER write the nouns `television`, `TV`, `TV screen`, or `monitor` in `keyframe_prompt_en` (even 'light of a television screen' makes image models draw a TV on the wall behind them!) — describe ONLY `flickering cool blue-and-cyan off-frame light from in front illuminating their faces`, and add `tv, television, tv screen, monitor` to `negative_prompt_en`;\n"
+            "     (b) Rear / OTS behind the sofa (show TV screen ONLY, ZERO faces): camera behind the sofa looking past the backs of their heads/shoulders (strictly seen from behind, ZERO face/eye/expression words!) straight toward the glowing TV/gaming screen on the far wall ahead."
         )
     if _RULE_TRIG_VEHICLES_RE.search(txt):
         active_packs.append("vehicles")
@@ -5349,6 +5698,24 @@ def _build_storyboard_sys_prompt(
         active_packs.append("table")
         conditional_rule2.append(
             "   - SEATED AT TABLE/DESK/COUNTER: never describe hidden shoes, pumps, socks, stockings, or lower legs behind solid furniture."
+        )
+    if _RULE_TRIG_EATING_RE.search(txt):
+        active_packs.append("eating_drinking")
+        conditional_rule2.append(
+            "   - EATING & DRINKING HAND-TO-MOUTH PHYSICS (กฎการกิน/ดื่ม — ZERO FLOATING FOOD OR UTENSILS): "
+            "NEVER use passive floating phrasing like 'a piece of cookie held near her lips', 'food brought to mouth', or 'spoon near lips' without naming WHICH hand & fingers hold it (models otherwise keep both hands on the lap and float the food in mid-air!). "
+            "Pick ONE frozen moment and explicitly anchor BOTH hands: "
+            "(a) Lifting / Biting / Sipping: active hand explicitly raised with bent elbow/forearm to chin/mouth height, thumb & index/middle fingers visibly pinching the cookie/snack/bread OR gripping the spoon/fork/chopsticks handle OR fingers wrapped around the cup/glass handle/body with edge/rim touching or 2-3 cm from slightly parted lips (natural softly parted mouth, never a wide teeth-baring grin while biting/sipping); supporting hand anchored holding the opened package/bowl/plate on lap or resting flat on the table; "
+            "(b) Chewing / Savoring Between Bites: mouth closed or softly relaxed with a gentle contented smile — ZERO food near lips, remaining food/utensil held clearly down at chest/lap/table level in a specified hand or resting on the plate/package. "
+            "Add `floating food, levitating food, food floating near mouth, floating utensil, floating chopsticks, disembodied hand, food clipping through lips` to `negative_prompt_en`."
+        )
+    if _RULE_TRIG_LYING_SITTING_RE.search(txt):
+        active_packs.append("lying_sitting_gravity")
+        conditional_rule2.append(
+            "   - NATURAL LYING, SITTING & SLEEPING GRAVITY PHYSICS (กฎการนอน/นั่งบนเตียง โซฟา เก้าอี้ และคนหลับ/หมดสติ — ZERO SINKING, CLIPPING, LIFTED NECK, OR HOVERING HIPS):\n"
+            "     (a) SLEEPING / UNCONSCIOUS (หลับ/สลบ/หมดสติ): upright portrait refs bleed lifted tense necks into lying shots! Always write `eyes completely closed and eyelids shut` AND explicitly anchor dead-weight gravity: back/side of head resting heavily and flat ON TOP OF the firm pillow/mattress (or slumped sideways/back against solid chair backrest/shoulder if seated), hair splayed flat across pillow/sheet, completely limp relaxed neck (zero lifted head, zero straining neck tendons), shoulders resting flat ON TOP OF the solid bed surface, relaxed slack face, and limp heavy arms/hands. Add `lifting head, head raised off pillow, straining neck, tense neck muscles` to `negative_prompt_en`.\n"
+            "     (b) LYING ON BED / SOFA / FLOOR (นอนกลางเตียง — SOLID SURFACE, ZERO SINKING INTO BED): NEVER write 'sinking into the bed/mattress' (models literally clip/submerge the body into the mattress!). ALWAYS place a character lying on a bed **horizontally across the CENTER / MIDDLE ON TOP OF the firm solid surface of the mattress**, with their **head resting flat ON TOP OF the pillows near the headboard** and their full torso, hips, and legs clearly visible ABOVE the bedsheet along the length of the bed with crisp contact shadows underneath (NEVER slumped against the vertical side of the bed, sliding off the edge, or submerged/merged into the mattress!). Frame with an elevated **3/4 High-Angle (30-45° looking down onto the mattress)**, **Bed-Level Side Profile**, or **Top-Down Overhead** angle. State blanket layering cleanly (ON TOP OF the duvet vs tucked neatly under a folded blanket up to waist/chest). Add `sinking into bed, submerged in mattress, body clipping through bed, merged with mattress, leaning against side of bed, slumped beside bed, sliding off bed, empty pillows behind head` to `negative_prompt_en`.\n"
+            "     (c) SITTING ON CHAIR / SOFA / BED EDGE (SOLID 3-POINT CONTACT): anchor all 3 solid contact points: (1) back/spine resting against the solid backrest (or leaning forward with elbows braced on thighs/table), (2) hips and thighs seated squarely ON TOP OF the firm seat cushion/mattress edge with a crisp clothing-to-cushion boundary (zero hovering, zero sinking/phasing into the seat), and (3) knees bent cleanly over the front seat edge with feet planted flat on the floor (or legs curled clearly ON TOP OF the cushion; omit hidden lower legs/shoes behind a solid table), and arms resting clearly ON TOP OF armrests/lap/table. Add `clipping through chair, legs passing through sofa, sinking into couch, merged with furniture, floating hips above seat` to `negative_prompt_en`."
         )
 
     crowd_rule = ""
@@ -5461,7 +5828,7 @@ def _build_storyboard_sys_prompt(
         "1. VISIBLE CHARACTERS & SHOT SCALE:\n"
         "   - Put ONLY physically visible characters in `character_ids` (0-8; focal FIRST, background/rear LAST; `[]` only for zero-person `object_atmosphere`). Never add off-screen people.\n"
         "     (a) `Close-up`/`MCU`/`ECU`/`Macro Body Detail`: 1-2 focal chars max (never cram 4+!).\n"
-        "     (b) `Over-the-Shoulder (OTS)`: 2 chars (focal speaker FIRST, foreground rear-view person SECOND).\n"
+        "     (b) `Over-the-Shoulder (OTS)`: 2 chars TOTAL (focal speaker FIRST, foreground rear-view listener SECOND). CRITICAL: OTS is a camera viewpoint past ONE EXISTING `[char_id]`'s blurred back-of-head/shoulder (strictly from behind — ZERO face, eyes, tears, expression, or 2nd tag for that foreground person!) looking at the OTHER character's sharp visible face. NEVER add an unowned/3rd foreground shoulder! If BOTH characters' facial expressions must be visible at once, DO NOT use `Over-the-Shoulder` — use `Medium Close-up` or `Medium Shot` (Two-Shot) instead!\n"
         f"{group_rule}"
         "     (d) Grand locations/new arrivals: `Extreme Wide` or `Wide Establishing`.\n"
         "2. SINGLE MOMENT & 3D OCCLUSION PHYSICS:\n"
@@ -5487,6 +5854,7 @@ def _build_storyboard_sys_prompt(
         f"6. Style: {style_dir}\n"
         f"7. Tone: {intensity_dir}\n"
         "8. 100% CANDID CINEMA & GAZE: Never write 'facing/looking at camera'. For every awake char, state head orientation (3/4, side profile, tilted down, rear 3/4) + concrete gaze target. Talking partners face EACH OTHER with opposite L/R profiles and direct eye-line (never cheat both outward toward camera).\n"
+        "   - UNIFIED SIGHTLINE (ONE-WAY / CROWD / SHARED-OBJECT GAZE): Whenever onlookers, a group, or multiple characters stare at ONE focal person (e.g. walking past, ascending stairs/escalator) OR inspect ONE shared object/event, cluster ALL onlookers on ONE side of the frame (e.g. lower-left foreground) and place the focal target on the OPPOSITE side/elevation (e.g. upper-right midground) using a 3/4 diagonal side-angle so every head, chin, and pair of eyes points along ONE unified vector toward that exact target (NEVER wrap onlookers on both left & right sides, NEVER write 'sense of enclosure', and NEVER mix 'blurred silhouettes' with 'sharply focused faces' for the same group!).\n"
         f"{intimate_rule}"
         "9. RHYTHM & FRAMING: Match shot scale/angle to emotion & power (`Wide`/`Extreme Wide` = establish/scale/isolation; `Medium`/`Two-Shot`/`OTS` = dialogue/action; `Frame-within-Frame` = concealed peeking; `CU`/`ECU`/`Macro` = emotional peak/decisive detail only; `High-angle`/`Top-down` = vulnerable/defeated/helpless; `Low-angle`/`Worm's-eye` = dominant/menacing/triumph; `Eye-level` = neutral; `Dutch` = panic/betrayal sparingly). Avoid unmotivated back-to-back repeats.\n"
         "   - `framing_focus`: `body_detail` (tight macro on hands/limbs/feet, face cropped out, tag `[char_id]` once), `face_ecu` (eyes/lips/tear), `object_atmosphere` (`character_ids: []`, prop/light/shadow), or `full_scene`.\n\n"
@@ -5502,7 +5870,7 @@ def _build_storyboard_sys_prompt(
         '    "action_blocking": {"char_id_1": {"spatial_slot": "midground-left", "body_facing": "...", "right_hand": "...", "left_hand": "...", "prop_contact": "..."}},\n'
         '    "needs_pose_ref": false, "pose_hint_en": "",\n'
         '    "location_id": "loc_id_1",\n'
-        '    "shot_type": "Wide Establishing|Medium Shot|Medium Close-up|Close-up|Extreme Close-up (ECU)|Macro Body Detail|Symbolic Insert|Over-the-Shoulder|Frame-within-Frame|Reflection Shot|Silhouette / Shadow|Top-Down Overhead|Low-Floor / Worm\'s-Eye|POV Subjective",\n'
+        '    "shot_type": "Wide Establishing|Medium Shot|Medium Close-up|Close-up|Extreme Close-up (ECU)|Macro Body Detail|Symbolic Insert|Over-the-Shoulder|Frame-within-Frame|Split-Screen|Reflection Shot|Silhouette / Shadow|Top-Down Overhead|Low-Floor / Worm\'s-Eye|POV Subjective",\n'
         '    "camera_angle": "Eye-level|Low-angle|High-angle|Top-down overhead|Worm\'s-eye|Dutch angle",\n'
         '    "camera_movement": "static|slow push-in|pan left|tracking shot|subtle orbit",\n'
         '    "mood": "Tense|Romantic|Dramatic|Melancholic",\n'
@@ -6218,6 +6586,14 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     repair_extra_lines.append(
                         "- `monotonous_consecutive_shot_type`: vary shot scale/angle naturally to match emotion and power dynamic."
                     )
+                if any("eating" in c for c in defect_codes_all):
+                    repair_extra_lines.append(
+                        "- `eating_floating_or_vague_contact`: NEVER leave food/utensils passively 'held near lips' without an explicit hand! Explicitly describe WHICH raised hand (right/left, bent elbow, forearm raised to chin/mouth height) and exact fingers pinch/grip the food, utensil handle, or cup rim, AND anchor what the other hand holds or rests on (e.g. opened package on lap, bowl, or table); OR if chewing between bites, keep mouth closed with zero food near lips and food held down at lap/table level."
+                    )
+                if any("sleeping_lifted" in c or "lying_bed_uncentered" in c for c in defect_codes_all):
+                    repair_extra_lines.append(
+                        "- `sleeping_lifted_or_unanchored_head` / `lying_bed_uncentered_placement`: Place the character squarely **stretched horizontally across the center/middle of the top surface of the mattress**, head resting heavily and flat on the pillows near the headboard (hair splayed flat across pillow/sheet, completely limp relaxed neck with zero head lifting, shoulders flat against the bed, full torso and legs aligned along the length of the bed — NEVER slumped against the side of the bed with empty pillows behind them), and use an elevated 3/4 High-Angle (30-45° looking down onto the bed), Bed-Level Side Profile, or Top-Down Overhead camera angle."
+                    )
                 repair_extra_block = ("\n" + "\n".join(repair_extra_lines)) if repair_extra_lines else ""
                 repair_sys_prompt = (
                     "You are a 3D Cinematography, Occlusion Physics & Prompt QA Repair Editor.\n"
@@ -6606,6 +6982,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                             "truncated_prompt",
                             "thai_leak",
                             "occluded_face_contradiction",
+                            "ots_phantom_third_person",
                             "camera_staring_or_staged_pose",
                             "impossible_",
                             "anatomical_garment_misplacement",
@@ -8849,8 +9226,17 @@ def _extract_char_role_and_traits(char_obj: Dict[str, Any]) -> Tuple[str, str, L
 
 
 _OCCLUDED_BEFORE_RE = re.compile(
-    r"(?:over-the-shoulder\s+(?:shot\s+)?from\s+behind|shot\s+from\s+behind|camera\s+(?:placed\s+)?behind|"
-    r"viewed\s+from\s+behind|seen\s+from\s+behind|from\s+behind)\s*$",
+    r"(?:(?:over[\s-]?the[\s-]?shoulder\s+(?:(?:cinematic|medium|tight|close|dramatic|intimate)\s+){0,2}"
+    r"(?:(?:shot|view|perspective|angle)\s+)?(?:from\s+behind|looking\s+(?:past|over)|past)|"
+    r"shot\s+from\s+behind|camera\s+(?:placed\s+|positioned\s+)?behind|"
+    r"viewed\s+from\s+behind|seen\s+from\s+behind|from\s+behind|"
+    r"(?:looking|peering|framed)\s+(?:past|over))\s+"
+    r"(?:(?:the\s+)?(?:(?:softly|heavily|lightly)\s+)?"
+    r"(?:(?:blurred|out-of-focus|dark|shadowed|foreground|partial|left|right)\s+){0,4}"
+    r"(?:(?:back\s+of\s+)?(?:head|shoulder|neck|silhouette|back)(?:\s+and\s+(?:head|shoulder|hair|back|neck))?\s+of\s+)?)?|"
+    r"(?:the\s+)?(?:(?:softly|heavily|lightly)\s+)?"
+    r"(?:(?:blurred|out-of-focus|foreground)\s+){1,3}"
+    r"(?:(?:left|right)\s+)?(?:(?:back\s+of\s+)?(?:head|shoulder|silhouette)(?:\s+and\s+(?:head|shoulder|hair|back))?\s+of\s+))$",
     re.IGNORECASE,
 )
 _OCCLUDED_AFTER_RE = re.compile(
@@ -8891,13 +9277,24 @@ def _is_character_face_occluded(raw_prompt: str, cid: str) -> bool:
     m = re.search(rf"[\[\{{]\s*{re.escape(cid)}\s*[\]\}}]", raw_prompt, re.IGNORECASE)
     if not m:
         return False
-    before = raw_prompt[max(0, m.start() - 60) : m.start()]
+    before = raw_prompt[max(0, m.start() - 120) : m.start()]
     if _OCCLUDED_BEFORE_RE.search(before):
         return True
     after_slice = raw_prompt[m.end() : m.end() + 280]
     next_tag = re.search(r"[\[\{]\s*char_[a-z0-9_]+\s*[\]\}]", after_slice, re.IGNORECASE)
     if next_tag:
         after_slice = after_slice[: next_tag.start()]
+    # Possessive OTS foreground phrasing: "over-the-shoulder ... [char_a]'s blurred shoulder"
+    if re.match(
+        r"^'s\s+(?:(?:softly|heavily|lightly)\s+)?(?:(?:blurred|out-of-focus|foreground|left|right)\s+){0,3}(?:shoulder|back\s+of\s+head)",
+        after_slice,
+        re.IGNORECASE,
+    ) and re.search(
+        r"\b(?:over[\s-]?the[\s-]?shoulder|from\s+behind|looking\s+(?:past|over)|past|framed\s+over)\b",
+        before,
+        re.IGNORECASE,
+    ):
+        return True
 
     hard_occluded = False
     soft_occluded = False
@@ -9380,6 +9777,9 @@ def should_attach_location_ref(
     if framing_focus in ("body_detail", "face_ecu"):
         return False, f"focus={framing_focus}"
 
+    if _is_split_screen_shot(shot):
+        return False, "split-screen two-location call"
+
     shot_type = str(shot.get("shot_type") or "")
     camera_angle = str(shot.get("camera_angle") or "")
     raw_prompt_head = str(shot.get("keyframe_prompt_en") or "")[:320]
@@ -9395,6 +9795,17 @@ def should_attach_location_ref(
 
     if beat_th and _DYNAMIC_CAMERA_ANGLE_TH_RE.search(beat_th):
         return False, "dynamic camera angle (th)"
+
+    # Front-reaction TV / gaming shots MUST NOT attach the base living-room Location Ref image
+    # (which typically shows the TV wall itself and causes CFG=1.0 models to paste a giant TV behind the viewers!).
+    dlg_th = str(shot.get("dialogue_or_narration_th") or "")
+    full_kp = str(shot.get("keyframe_prompt_en") or "")
+    if _SHARED_SCREEN_WATCHING_RE.search(f"{beat_th} {dlg_th} {full_kp}") and not re.search(
+        r"\b(?:over[\s-]?the[\s-]?shoulder|\bots\b|from\s+behind|rear\s+view|back\s+view)\b",
+        framing_meta,
+        re.IGNORECASE,
+    ):
+        return False, "front TV/gaming reaction (skip TV-wall loc ref)"
 
     return True, "eye-level wide/medium"
 
@@ -9595,6 +10006,13 @@ def build_panel_prompt_with_refs(
         raw_prompt,
         flags=re.IGNORECASE,
     )
+    # Prevent diffusion/Qwen21 from literally submerging/clipping bodies into beds, sofas, or chairs
+    raw_prompt = re.sub(
+        r"\b(?:sinking|sinks|sunk)\s+(?:(?:deeply|heavily|naturally|gently|softly|slowly)\s+)?into\s+(?:the\s+|a\s+)?(bed|mattress|pillow|sofa|couch|cushion|chair|armchair)\b",
+        r"resting solidly on top of the firm \1",
+        raw_prompt,
+        flags=re.IGNORECASE,
+    )
 
     lighting = (shot.get("lighting_lock_en") or "").strip()
     shot_type = (shot.get("shot_type") or "").strip()
@@ -9659,7 +10077,8 @@ def build_panel_prompt_with_refs(
     is_pov = bool(
         re.search(r"\b(?:\bpov\b|first[\s-]?person)\b", meta_cam_probe, re.IGNORECASE)
     )
-    is_frame_within_frame = (not is_ots) and (not is_rear_view) and (not is_pov) and bool(
+    is_split_screen = _is_split_screen_shot(shot)
+    is_frame_within_frame = (not is_ots) and (not is_rear_view) and (not is_pov) and (not is_split_screen) and bool(
         re.search(
             r"\b(?:frame[\s-]?within[\s-]?frame|peeking\s+shot|concealed\s+peeking|peeking\s+(?:from\s+)?behind|hidden\s+observer)\b",
             explicit_cam_probe,
@@ -9691,6 +10110,11 @@ def build_panel_prompt_with_refs(
             f"Poetic atmospheric insert film still (no people in frame), {', '.join(framing_parts)} camera perspective. "
             if framing_parts
             else "Poetic atmospheric insert film still (no people in frame), artistic insert camera perspective. "
+        )
+    elif is_split_screen:
+        framing_prefix = (
+            "Cinematic vertical split-screen (diptych) film still divided cleanly down the exact center by a crisp thin dark vertical dividing line into two completely separate side-by-side panels showing two characters talking on mobile phones from different locations: "
+            "LEFT PANEL and RIGHT PANEL each show one unique character in their own distinct room and lighting holding a smartphone to their ear (never placing both characters in the same room). "
         )
     elif is_worms_eye:
         framing_prefix = (
@@ -9742,10 +10166,24 @@ def build_panel_prompt_with_refs(
             "visibly canted tilted horizon line (15-20 degree diagonal roll), skewed vertical architectural lines creating dynamic off-balance perspective. "
         )
     elif is_ots:
-        framing_prefix = (
-            f"Candid film still, {framing_label} camera perspective — "
-            "diagonal over-the-shoulder composition looking past the described foreground character's shoulder toward the focal subject across the space (strictly NO extra unnamed foreground person or extra shoulder). "
+        _ots_has_crowd = bool(
+            re.search(
+                r"\b(?:crowd|villagers?|neighbors?|neighbours?|locals?|bystanders?|gossipers?|patrons|students|guests|passers?by)\b",
+                orig_raw_prompt,
+                re.IGNORECASE,
+            )
         )
+        if len(attached_char_refs) <= 2 and len(active_cids_for_peek) <= 2 and not _ots_has_crowd:
+            framing_prefix = (
+                f"Candid film still, {framing_label} camera perspective — "
+                "two-person diagonal over-the-shoulder composition: ONLY the foreground listener's softly blurred back of head, hair, and one shoulder frame the close foreground edge (seen strictly from behind), "
+                "looking directly across toward the sharply focused speaker facing them in the midground. "
+            )
+        else:
+            framing_prefix = (
+                f"Candid film still, {framing_label} camera perspective — "
+                "diagonal over-the-shoulder composition looking past the foreground character's softly blurred back of head and shoulder toward the sharply focused subject across the space. "
+            )
     elif is_reverse_angle:
         framing_prefix = (
             f"Candid film still, {framing_label} camera perspective — "
@@ -9809,10 +10247,58 @@ def build_panel_prompt_with_refs(
     is_gossip_scene = framing_focus == "full_scene" and is_crowded_scene and bool(
         _RULE_TRIG_GOSSIP_RE.search(f"{beat_th} {shot.get('dialogue_or_narration_th') or ''} {orig_raw_prompt}")
     )
+    is_shared_screen_watching = framing_focus == "full_scene" and bool(
+        _SHARED_SCREEN_WATCHING_RE.search(f"{beat_th} {shot.get('dialogue_or_narration_th') or ''} {orig_raw_prompt}")
+    )
+    is_front_tv_reaction = (
+        is_shared_screen_watching
+        and not is_ots
+        and not is_rear_view
+        and not (active_cids and all(_is_character_face_occluded(orig_raw_prompt, c) for c in active_cids))
+    )
+    if is_front_tv_reaction:
+        # Strip literal TV/television/screen nouns from front-reaction prompts so CFG=1.0 models (Qwen21/Flux)
+        # do NOT draw a physical TV screen on the wall behind the viewers while showing their faces.
+        raw_prompt = re.sub(
+            r"\b(?:light|glow)\s+of\s+(?:a|the)\s+(?:large\s+|big\s+|glowing\s+|bright\s+|flickering\s+){0,3}(?:television|tv|gaming)\s*(?:screen|monitor|set)?\b",
+            "flickering cool off-frame light from in front",
+            raw_prompt,
+            flags=re.IGNORECASE,
+        )
+        raw_prompt = re.sub(
+            r"\b(?:toward|at|on)\s+(?:the\s+)?(?:off-frame\s+)?(?:large\s+|big\s+|glowing\s+){0,2}(?:television|tv|gaming)\s*(?:screen|monitor|set)?\b",
+            "forward off-frame ahead",
+            raw_prompt,
+            flags=re.IGNORECASE,
+        )
+        raw_prompt = re.sub(
+            r"\b(?:a|the)\s+(?:large\s+|big\s+|glowing\s+|bright\s+){0,2}(?:television|tv)\s+(?:screen|set)\b",
+            "off-frame light source",
+            raw_prompt,
+            flags=re.IGNORECASE,
+        )
+
+    has_group_char = any(_is_group_char_obj(char_map.get(c)) for c in (active_cids or []))
+    is_unified_gaze_scene = (
+        framing_focus == "full_scene"
+        and is_multi_char
+        and not is_foreground_observer_peek
+        and not is_front_tv_reaction
+        and not is_shared_screen_watching
+        and not is_split_screen
+        and not is_ots
+        and bool(
+            _UNIFIED_GAZE_TARGET_RE.search(f"{beat_th} {shot.get('dialogue_or_narration_th') or ''} {orig_raw_prompt}")
+            or (
+                any(_is_character_face_occluded(orig_raw_prompt, c) for c in active_cids)
+                and any(not _is_character_face_occluded(orig_raw_prompt, c) for c in active_cids)
+            )
+        )
+    )
 
     # Explicit headcount & anti-cloning lock for full_scene shots to stop diffusion/Qwen21 from cloning duplicate people
     headcount_prefix = ""
-    if framing_focus == "full_scene" and 1 <= n_visible_chars <= 3 and not is_crowded_scene:
+    if framing_focus == "full_scene" and 1 <= n_visible_chars <= 3 and not is_crowded_scene and not has_group_char:
         role_counts: Dict[str, int] = {}
         role_order: List[str] = []
         source_ids = [cid for cid, _ in attached_char_refs]
@@ -9831,18 +10317,21 @@ def build_panel_prompt_with_refs(
         )
         if n_visible_chars == 1:
             headcount_prefix = f"Single-subject frame with exactly 1 person ({breakdown}). "
+        elif is_split_screen and n_visible_chars == 2:
+            headcount_prefix = f"Vertical split-screen diptych with exactly 2 people total ({breakdown}) — strictly 1 person in the LEFT panel and 1 person in the RIGHT panel; each character appears strictly once in their own separate half. "
         else:
             headcount_prefix = f"Scene with exactly {n_visible_chars} people ({breakdown}); each character appears strictly once. "
-    elif framing_focus == "full_scene" and is_crowded_scene and attached_char_refs:
-        if len(attached_char_refs) == 1:
+    elif framing_focus == "full_scene" and (is_crowded_scene or has_group_char) and attached_char_refs:
+        non_group_refs = [cid for cid, _ in attached_char_refs if not _is_group_char_obj(char_map.get(cid))]
+        if len(non_group_refs) == 1:
             headcount_prefix = (
                 "The referenced main character appears strictly once as a single unique individual; "
-                "all other background people and extras have completely different faces, hair, and outfits. "
+                "all other group members, background people, and extras have completely different varied faces and hair (never cloned twins). "
             )
         else:
             headcount_prefix = (
                 "Each referenced main character appears strictly once as a single unique individual; "
-                "all other background people and extras have completely different faces, hair, and outfits. "
+                "all other group members, background people, and extras have completely different varied faces and hair (never cloned twins). "
             )
 
     attached_cids_list = [cid for cid, _ in attached_char_refs]
@@ -9866,6 +10355,14 @@ def build_panel_prompt_with_refs(
             gaze_steer_prefix = "Captured in candid three-quarter profile with eyes directed off-frame to the side. "
         elif is_foreground_observer_peek:
             gaze_steer_prefix = "The distant main subjects are captured in candid profile facing ONLY each other, completely unaware of the hidden observer behind the foreground obstacle. "
+        elif is_front_tv_reaction and is_multi_char:
+            gaze_steer_prefix = "All subjects oriented in the SAME forward direction with heads, eyes, and bodies focused intently toward the off-frame focal point ahead in front of them, faces lit by soft flickering cool light from off-frame in front. "
+        elif is_shared_screen_watching and is_multi_char:
+            gaze_steer_prefix = "All subjects seen from behind oriented in the SAME forward direction toward the glowing screen ahead of them. "
+        elif is_split_screen and is_multi_char:
+            gaze_steer_prefix = "Each character is framed in their own separate half of the vertical split-screen in candid three-quarter profile holding a smartphone to their ear, gazing slightly inward toward the center dividing line. "
+        elif is_unified_gaze_scene:
+            gaze_steer_prefix = "Unified one-way sightline: all onlookers/observers keep their heads, chins, and eyes aligned strictly toward the single shared focal subject/target as described — never looking at each other or off in scattered directions. "
         elif is_multi_char:
             gaze_steer_prefix = "Subjects captured in candid three-quarter and side profile looking toward each other within the scene. "
         else:
@@ -9878,7 +10375,7 @@ def build_panel_prompt_with_refs(
 
     if has_pose_ref:
         sleep_tail_note = (
-            "Any sleeping/unconscious character keeps eyes completely closed with eyelids fully shut. "
+            "Any sleeping/unconscious character keeps eyes completely closed with eyelids fully shut, head resting heavily and supported with a completely limp relaxed neck and dead-weight limbs. "
             if (all_sleeping or any_sleeping)
             else ""
         )
@@ -9890,7 +10387,7 @@ def build_panel_prompt_with_refs(
     elif framing_focus == "face_ecu":
         if all_sleeping:
             candid_tail = (
-                "Intimate 35mm macro cinema still, razor-thin depth of field, natural skin pores, eyes completely closed and eyelids shut in deep sleep."
+                "Intimate 35mm macro cinema still, razor-thin depth of field, natural skin pores, eyes completely closed and eyelids shut in deep sleep, head resting heavily and limp against the pillow/surface with relaxed facial muscles."
             )
         else:
             candid_tail = (
@@ -9902,7 +10399,11 @@ def build_panel_prompt_with_refs(
             "Artistic cinema insert frame, zero extra people added, tactile surface detail, atmospheric depth of field."
         )
     elif is_multi_char:
-        sleep_tail_note = " Any sleeping/unconscious character keeps eyes completely closed with eyelids shut." if any_sleeping else ""
+        sleep_tail_note = (
+            " Any sleeping/unconscious character keeps eyes completely closed with eyelids shut, head resting heavily and flat on the pillow/mattress (or slumped against backrest) with a completely limp relaxed neck and dead-weight limbs."
+            if any_sleeping
+            else ""
+        )
         if is_foreground_observer_peek:
             distant_action_tail = (
                 "while the distant riders continue forward along the road on the motorcycle and remain unaware"
@@ -9915,6 +10416,35 @@ def build_panel_prompt_with_refs(
                 "true-to-reference natural body proportions with clear perspective depth (larger foreground observer, smaller distant midground pair), coherent 3D perspective."
                 + sleep_tail_note
             )
+        elif is_front_tv_reaction:
+            candid_tail = (
+                "Strictly candid unposed fly-on-the-wall cinema still; all subjects oriented together facing the SAME forward/diagonal off-frame direction "
+                "(eyes, faces, and bodies focused intently off-frame ahead, lit from the front by flickering cool off-frame light; plain living-room wall behind them), "
+                "accurate relative heights and true-to-reference natural body proportions matching perspective depth, clearly separated limbs, coherent 3D perspective."
+                + sleep_tail_note
+            )
+        elif is_shared_screen_watching:
+            candid_tail = (
+                "Strictly candid unposed fly-on-the-wall cinema still; all subjects oriented together seen from behind facing forward "
+                "toward the glowing screen on the far wall ahead, "
+                "accurate relative heights and true-to-reference natural body proportions matching perspective depth, clearly separated limbs, coherent 3D perspective."
+                + sleep_tail_note
+            )
+        elif is_split_screen:
+            candid_tail = (
+                "Strictly candid cinematic vertical split-screen diptych divided cleanly down the exact center by a crisp thin vertical line; "
+                "each character remains strictly inside their own separate half-frame location holding a smartphone to their ear in natural three-quarter profile (never merged into the same room), "
+                "true-to-reference natural body proportions, coherent lighting per panel."
+                + sleep_tail_note
+            )
+        elif is_unified_gaze_scene:
+            candid_tail = (
+                "Strictly candid unposed fly-on-the-wall cinema still; unified one-way sightline — "
+                "all onlookers/observers keep their heads, chins, and eyes aligned strictly along ONE shared direction toward the single focal subject/target as described "
+                "(NEVER turning toward each other or gazing in scattered unrelated directions), "
+                "accurate relative heights and true-to-reference natural body proportions matching perspective depth, clearly separated limbs, coherent 3D perspective."
+                + sleep_tail_note
+            )
         else:
             candid_tail = (
                 "Strictly candid unposed fly-on-the-wall cinema still; subjects turned in natural three-quarter or side profile "
@@ -9925,7 +10455,8 @@ def build_panel_prompt_with_refs(
     elif attached_char_refs:
         if all_sleeping:
             candid_tail = (
-                "Strictly candid unposed fly-on-the-wall cinema still; subject is asleep with eyes completely closed and eyelids fully shut, "
+                "Strictly candid unposed fly-on-the-wall cinema still; subject is deeply asleep/unconscious with eyes completely closed and eyelids fully shut, "
+                "head resting heavily and flat ON TOP OF the firm pillow/mattress with completely limp relaxed neck and dead-weight body resting solidly ON TOP OF the firm mattress surface (full body clearly above the bedsheet, crisp contact shadow beneath, zero sinking or clipping into the bed), "
                 "true-to-reference natural body proportions, coherent 3D perspective."
             )
         else:
@@ -9935,7 +10466,7 @@ def build_panel_prompt_with_refs(
             )
     else:
         if all_sleeping:
-            candid_tail = "Strictly candid unposed fly-on-the-wall cinema still, subject asleep with eyes completely closed, coherent 3D perspective."
+            candid_tail = "Strictly candid unposed fly-on-the-wall cinema still, subject deeply asleep with eyes completely closed and head resting heavily and flat with limp relaxed neck, coherent 3D perspective."
         else:
             candid_tail = "Strictly candid unposed fly-on-the-wall cinema still, natural three-quarter profile with eyes directed within the scene, coherent 3D perspective."
 
@@ -10008,6 +10539,34 @@ def build_panel_prompt_with_refs(
                 g_label = _concise_garment_label(base_o_clean, max_words=14 if REF_FIRST_DYNAMIC_WARDROBE else 8)
             else:
                 g_label = _concise_garment_label(full_o_desc, max_words=14 if REF_FIRST_DYNAMIC_WARDROBE else 8)
+            # Render-time anti-mismatch guard: if `keyframe_prompt_en` clearly describes a different outfit than
+            # a stale `wardrobe[cid]` tag (e.g. white lace under a dark cloak while stale wardrobe says silk loungewear),
+            # never inject the contradicting stale garment label into the image prompt.
+            if g_label and resolved_wstate in ("full", "partial") and not lock_pre:
+                clause_pre = _strip_held_prop_garments(
+                    _extract_char_prompt_clause(orig_raw_prompt, cid_pre)
+                    or (orig_raw_prompt if len(active_cids) == 1 else "")
+                )
+                clause_toks_pre = _extract_garment_tokens(clause_pre)
+                g_toks_pre = _extract_garment_tokens(g_label)
+                if clause_toks_pre and g_toks_pre and len(clause_toks_pre & g_toks_pre) == 0:
+                    matched_alt_desc = ""
+                    for _o_entry in outfits_lookup_eff.values():
+                        if not isinstance(_o_entry, dict) or str(_o_entry.get("char_id") or "").strip() != cid_pre:
+                            continue
+                        _alt_desc = str(_o_entry.get("outfit_prompt_en") or _o_entry.get("outfit_en") or "").strip()
+                        if not _alt_desc:
+                            continue
+                        _alt_toks = _extract_garment_tokens(_alt_desc)
+                        if len(clause_toks_pre & (_alt_toks - g_toks_pre)) >= 2:
+                            matched_alt_desc = _alt_desc
+                            break
+                    if matched_alt_desc:
+                        g_label = _concise_garment_label(
+                            matched_alt_desc, max_words=14 if REF_FIRST_DYNAMIC_WARDROBE else 8
+                        )
+                    elif resolved_wstate == "partial" and len(clause_toks_pre) >= 2:
+                        g_label = ""
             if lock_pre and len(attached_char_refs) >= 2 and g_label:
                 garment_bindings[cid_pre] = g_label
             per_char_meta[cid_pre] = (is_head_pre, is_scene_o_pre, lock_pre, g_label, resolved_wstate)
@@ -10043,7 +10602,8 @@ def build_panel_prompt_with_refs(
                 locked_outfit_count += 1
 
             sleep_override = (
-                "; SLEEPING/UNCONSCIOUS — override open eyes from reference and render eyes completely closed, eyelids fully shut"
+                "; SLEEPING/UNCONSCIOUS — override open eyes from reference and override upright neck posture: render eyes completely closed with eyelids fully shut, "
+                "head resting heavily and flat ON TOP OF the firm pillow/mattress (or slumped heavily against solid backrest if seated) with completely limp relaxed neck (zero lifted head or tense neck) and dead-weight limbs resting solidly ABOVE the solid mattress/seat surface (never sinking or clipping into the bed)"
                 if is_sleeping_char
                 else ""
             )
@@ -10087,16 +10647,29 @@ def build_panel_prompt_with_refs(
                         f"{g_noun} (single individual seen from behind in rear three-quarter silhouette; match hair from behind, back silhouette, natural body proportions{outfit_clause} of {tag})"
                     )
             elif lock_outfit:
+                is_group_c = _is_group_char_obj(c_obj)
                 if is_sleeping_char:
                     pose_tail = sleep_override
                 elif has_pose_ref:
                     pose_tail = ""
+                elif is_front_tv_reaction:
+                    pose_tail = "; body, head, and gaze oriented together in the same forward off-frame viewing direction as described"
+                elif is_shared_screen_watching:
+                    pose_tail = "; body, head, and gaze oriented forward toward the glowing screen ahead"
+                elif is_split_screen:
+                    pose_tail = "; framed inside their own separate split-screen panel holding a smartphone to their ear in candid three-quarter profile"
+                elif is_unified_gaze_scene:
+                    pose_tail = "; head, chin, and eyes aligned strictly along the single unified sightline toward the shared focal subject/target as described (never looking at each other or away)"
                 elif is_multi_char:
                     pose_tail = "; body and face turned naturally toward their conversation partner or scene action as described"
                 else:
                     pose_tail = "; head held level and turned naturally in three-quarter or side profile with eyes directed toward their scene action"
                 outfit_tag_note = f" [{g_short_label}]" if g_short_label else ""
-                if head_tag:
+                if is_group_c:
+                    ref_parts.append(
+                        f"group of distinct individuals (match the general age, ethnicity, and clothing style from {tag}{outfit_tag_note} with varied natural faces — NOT cloned identical twins{pose_tail})"
+                    )
+                elif head_tag:
                     ref_parts.append(
                         f"{g_noun} (single unique individual; lock EXACT face, eyes, nose, lips, skin tone, and hairstyle strictly from {head_tag}, and lock exact outfit/clothing design and natural body proportions from {tag}{outfit_tag_note}{pose_tail})"
                     )
@@ -10105,10 +10678,19 @@ def build_panel_prompt_with_refs(
                         f"{g_noun} (single unique individual; keep exact face, hair, skin tone, natural body proportions, AND exact outfit/clothing design from {tag}{outfit_tag_note}{pose_tail})"
                     )
             else:
+                is_group_c = _is_group_char_obj(c_obj)
                 if is_sleeping_char:
                     pose_tail = sleep_override
                 elif has_pose_ref:
                     pose_tail = ""
+                elif is_front_tv_reaction:
+                    pose_tail = "; body, head, and gaze oriented together in the same forward off-frame viewing direction as described"
+                elif is_shared_screen_watching:
+                    pose_tail = "; body, head, and gaze oriented forward toward the glowing screen ahead"
+                elif is_split_screen:
+                    pose_tail = "; framed inside their own separate split-screen panel holding a smartphone to their ear in candid three-quarter profile"
+                elif is_unified_gaze_scene:
+                    pose_tail = "; head, chin, and eyes aligned strictly along the single unified sightline toward the shared focal subject/target as described (never looking at each other or away)"
                 elif is_multi_char:
                     pose_tail = "; body and face turned naturally toward their conversation partner or scene action as described"
                 else:
@@ -10155,9 +10737,14 @@ def build_panel_prompt_with_refs(
                     wear_directive = f"CLOTHED in [{g_short_label}] (lock ONLY face, hair, and skin tone from {tag} — do NOT render bare shoulders/chest from reference)"
                 else:
                     wear_directive = "render the exact clothing or undressing state described in the scene prompt"
-                ref_parts.append(
-                    f"{g_noun} (single unique individual; match exact face, hair, and skin tone of {tag}; {wear_directive}{pose_tail})"
-                )
+                if is_group_c:
+                    ref_parts.append(
+                        f"group of distinct individuals (match the general age, ethnicity, and clothing style from {tag} with varied natural faces — NOT cloned identical twins; {wear_directive}{pose_tail})"
+                    )
+                else:
+                    ref_parts.append(
+                        f"{g_noun} (single unique individual; match exact face, hair, and skin tone of {tag}; {wear_directive}{pose_tail})"
+                    )
 
         loc_tag_idx = loc_ref_index if loc_ref_index is not None else (len(attached_char_refs) + 1)
         loc_tag = f"<image{loc_tag_idx}>" if engine == "qwen21" else f"<Picture {loc_tag_idx}>"
@@ -10227,6 +10814,13 @@ def build_panel_prompt_with_refs(
                         prefix += f"Background Bokeh & Lighting Tone: {loc_light}. "
                 else:
                     loc_snippet = _strip_directional_layout_terms(loc_vis.split(".")[0].strip()) if loc_vis else ""
+                    if is_front_tv_reaction and loc_snippet:
+                        loc_snippet = re.sub(
+                            r",?\s*(?:with|featuring|including)?\s*(?:a\s+|the\s+)?(?:large\s+|big\s+|giant\s+|glowing\s+|wall-mounted\s+|flat[\s-]?screen\s+){0,3}(?:television|tv|gaming\s+monitor|gaming\s+screen|tv\s+screen|television\s+screen)(?:\s+(?:mounted\s+on\s+the\s+wall|displaying[^,;.]*|showing[^,;.]*|on\s+the\s+wall))?",
+                            "",
+                            loc_snippet,
+                            flags=re.IGNORECASE,
+                        ).strip(" ,;")
                     if loc_snippet and loc_snippet.lower()[:28] not in raw_prompt.lower():
                         prefix += f"Setting Continuity (materials & atmosphere ONLY — freely re-frame to this shot's camera angle, do NOT keep the original establishing layout): {loc_snippet}. "
         # Deterministic motorcycle tandem geometry guard (100% positive screen-space X-order for cfg=1.0 Qwen21/MiniMax)
@@ -10923,13 +11517,27 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
             loc_ref_index=loc_ref_index,
             scene_outfits_map=scene_outfits_lookup,
         )
+        is_split_screen_neg_shot = _is_split_screen_shot(shot)
         neg = (
             shot.get("negative_prompt_en")
             or "blurry, deformed anatomy, bad proportions, disproportionate body scale, fused limbs, extra limbs, extra fingers, watermark, text"
         )
-        anti_candid_and_sheet_terms = [
-            t
-            for t in (
+        if is_split_screen_neg_shot:
+            neg = _strip_split_screen_from_negative(neg)
+            base_sheet_terms = (
+                "looking at camera",
+                "eye contact with viewer",
+                "staring at lens",
+                "posing for camera",
+                "character sheet",
+                "turnaround sheet",
+                "both characters in same room",
+                "standing together in same room",
+                "duplicate character",
+                "cloned head",
+            )
+        else:
+            base_sheet_terms = (
                 "looking at camera",
                 "eye contact with viewer",
                 "staring at lens",
@@ -10940,14 +11548,47 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
                 "multi-panel",
                 "collage",
             )
+        anti_candid_and_sheet_terms = [
+            t
+            for t in base_sheet_terms
             if t not in neg.lower()
         ]
         if anti_candid_and_sheet_terms:
             neg = f"{neg.rstrip(', ')}, {', '.join(anti_candid_and_sheet_terms)}"
         if shot_sleeping_cids and effective_cids and set(effective_cids).issubset(shot_sleeping_cids):
-            sleep_neg_terms = [t for t in ("open eyes", "awake", "wide-open eyes") if t not in neg.lower()]
+            sleep_neg_terms = [
+                t
+                for t in (
+                    "open eyes",
+                    "awake",
+                    "wide-open eyes",
+                    "lifting head",
+                    "head raised off pillow",
+                    "head hovering off mattress",
+                    "straining neck",
+                    "tense neck muscles",
+                    "doing a sit-up",
+                    "floating head",
+                )
+                if t not in neg.lower()
+            ]
             if sleep_neg_terms:
                 neg = f"{neg.rstrip(', ')}, {', '.join(sleep_neg_terms)}"
+        elif shot_sleeping_cids and effective_cids and (set(effective_cids) & shot_sleeping_cids):
+            partial_sleep_neg_terms = [
+                t
+                for t in (
+                    "lifting head",
+                    "head raised off pillow",
+                    "head hovering off mattress",
+                    "straining neck",
+                    "tense neck muscles",
+                    "floating head",
+                )
+                if t not in neg.lower()
+            ]
+            if partial_sleep_neg_terms:
+                neg = f"{neg.rstrip(', ')}, {', '.join(partial_sleep_neg_terms)}"
         if len(shot.get("character_ids") or []) >= 2 or len(attached_char_refs) >= 2:
             extra_neg_terms = [
                 t
@@ -10963,6 +11604,33 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
             ]
             if extra_neg_terms:
                 neg = f"{neg.rstrip(', ')}, {', '.join(extra_neg_terms)}"
+        is_ots_neg_shot = bool(
+            re.search(
+                r"\bover[\s-]?the[\s-]?shoulder\b",
+                f"{shot.get('shot_type') or ''} {shot.get('camera_angle') or ''} {str(shot.get('keyframe_prompt_en') or '')[:240]}",
+                re.IGNORECASE,
+            )
+        )
+        if is_ots_neg_shot and len(effective_cids) <= 2 and not re.search(
+            r"\b(?:crowd|villagers?|neighbors?|locals?|bystanders?|gossipers?|patrons|students|guests|passers?by)\b",
+            str(shot.get("keyframe_prompt_en") or ""),
+            re.IGNORECASE,
+        ):
+            ots_neg_terms = [
+                t
+                for t in (
+                    "extra person",
+                    "third person",
+                    "extra foreground shoulder",
+                    "extra blurred shoulder",
+                    "phantom shoulder",
+                    "duplicate character",
+                    "cloned head",
+                )
+                if t not in neg.lower()
+            ]
+            if ots_neg_terms:
+                neg = f"{neg.rstrip(', ')}, {', '.join(ots_neg_terms)}"
         shot_ctx_neg = f"{shot.get('thai_story_beat') or ''} {shot.get('dialogue_or_narration_th') or ''} {shot.get('keyframe_prompt_en') or ''}"
         if (
             (SKIN_MARKS_BEAT_RE.search(shot_ctx_neg) or SKIN_MARKS_EN_RE.search(shot_ctx_neg))
@@ -10986,6 +11654,100 @@ def stage_gen_panels(project_dir: Path, args: argparse.Namespace) -> None:
             ]
             if anti_tear_terms:
                 neg = f"{neg.rstrip(', ')}, {', '.join(anti_tear_terms)}"
+        if _SHARED_SCREEN_WATCHING_RE.search(shot_ctx_neg):
+            is_front_tv_reaction_neg = not bool(
+                re.search(
+                    r"\b(?:from\s+behind|rear\s+view|over[\s-]?the[\s-]?shoulder)\b",
+                    f"{shot.get('shot_type') or ''} {shot.get('camera_angle') or ''} {str(shot.get('keyframe_prompt_en') or '')[:260]}",
+                    re.IGNORECASE,
+                )
+            )
+            tv_neg_candidates = (
+                (
+                    "tv",
+                    "television",
+                    "tv screen",
+                    "television screen",
+                    "monitor",
+                    "glowing screen in background",
+                    "tv on wall",
+                    "tv behind characters",
+                    "television behind people",
+                    "backs turned to tv",
+                    "facing away from screen",
+                )
+                if is_front_tv_reaction_neg
+                else ("backs turned to tv", "facing away from television", "facing away from screen")
+            )
+            anti_tv_back_terms = [t for t in tv_neg_candidates if t not in neg.lower()]
+            if anti_tv_back_terms:
+                neg = f"{neg.rstrip(', ')}, {', '.join(anti_tv_back_terms)}"
+        if _RULE_TRIG_EATING_RE.search(shot_ctx_neg):
+            anti_floating_food_terms = [
+                t
+                for t in (
+                    "floating food",
+                    "levitating food",
+                    "food floating near mouth",
+                    "floating utensil",
+                    "floating chopsticks",
+                    "disembodied hand",
+                    "food clipping through lips",
+                )
+                if t not in neg.lower()
+            ]
+            if anti_floating_food_terms:
+                neg = f"{neg.rstrip(', ')}, {', '.join(anti_floating_food_terms)}"
+        if re.search(
+            r"\b(?:lying|lies|laid|reclining|sprawled|asleep|sleeping|unconscious)\b[^.]{0,60}\b(?:bed|mattress)\b|"
+            r"นอน(?:หลับ|หงาย|ตะแคง|คว่ำ|นิ่ง|หมดสติ|สลบ|แผ่)?[^.]{0,24}(?:บนเตียง|กลางเตียง|เตียงนอน)",
+            shot_ctx_neg,
+            re.IGNORECASE,
+        ) and not re.search(
+            r"ข้างเตียง|พื้นข้างเตียง|ตกเตียง|นั่งข้างเตียง|\b(?:beside\s+the\s+bed|next\s+to\s+the\s+bed|floor\s+beside\s+the\s+bed)\b",
+            f"{shot.get('thai_story_beat') or ''}",
+            re.IGNORECASE,
+        ):
+            anti_bed_side_slump_terms = [
+                t
+                for t in (
+                    "sinking into bed",
+                    "sinking into mattress",
+                    "submerged in mattress",
+                    "body clipping through bed",
+                    "merged with mattress",
+                    "swallowed by bed",
+                    "leaning against side of bed",
+                    "slumped beside bed",
+                    "sliding off bed",
+                    "sitting on floor next to bed",
+                    "empty pillows behind head",
+                    "body off the mattress",
+                )
+                if t not in neg.lower()
+            ]
+            if anti_bed_side_slump_terms:
+                neg = f"{neg.rstrip(', ')}, {', '.join(anti_bed_side_slump_terms)}"
+        if re.search(
+            r"\b(?:sit|sits|sitting|seated|perched|slumped|reclining|lounging)\b[^.]{0,50}\b(?:chair|armchair|sofa|couch|bench|stool|bed\s+edge|edge\s+of\s+the\s+bed)\b|"
+            r"นั่ง(?:อยู่)?[^.]{0,20}(?:เก้าอี้|โซฟา|ม้านั่ง|ขอบเตียง|เตียง)",
+            shot_ctx_neg,
+            re.IGNORECASE,
+        ):
+            anti_furniture_clip_terms = [
+                t
+                for t in (
+                    "clipping through chair",
+                    "legs passing through sofa",
+                    "sinking into couch",
+                    "merged with furniture",
+                    "floating hips above seat",
+                    "phasing through armrest",
+                )
+                if t not in neg.lower()
+            ]
+            if anti_furniture_clip_terms:
+                neg = f"{neg.rstrip(', ')}, {', '.join(anti_furniture_clip_terms)}"
         seed = int(time.time() * 1000 + sid * 97) % 2147483647
 
         def _fmt_ref_tag(idx_num: int) -> str:
@@ -12521,7 +13283,8 @@ def run_self_test() -> None:
             intensity="sfw",
         )
         assert "behind one person's" not in p_ots.lower(), f"Old phantom OTS phrasing still present: {p_ots}"
-        assert "no extra unnamed foreground person" in p_ots.lower(), f"Missing anti-extra-shoulder OTS guard: {p_ots}"
+        assert "two-person diagonal over-the-shoulder composition" in p_ots.lower(), f"Missing positive 2-person OTS guard: {p_ots}"
+        assert "no extra unnamed foreground person" not in p_ots.lower(), f"Pink-elephant negative phrasing must not appear in positive OTS prompt: {p_ots}"
         print("[PASS] Wardrobe continuity (wardrobe+scene_outfits), framing scale guards, Dual-Ref & same-gender anti-swap")
 
         # 18. Local Tela MiniMax-H3-Image settings & Qwen 2.1 preservation
@@ -12974,6 +13737,174 @@ def run_self_test() -> None:
         )
         print("[PASS] Multi-angle single-person head refs (side/back) & automatic angle-aware selection")
 
+        # 21B. OTS phantom 3rd-person & "from behind the blurred shoulder of [char_id]" regression tests
+        ots_blurred_of_prompt = (
+            "Over-the-shoulder cinematic shot from behind the blurred shoulder of [char_a]. "
+            "In the sharp midground, [char_b] leans in aggressively close to her ear with a sinister smirk. "
+            "[char_a] sits frozen in the foreground, her face turned toward him with wide, glistening eyes filled with unshed tears and visible terror."
+        )
+        assert _is_character_face_occluded(ots_blurred_of_prompt, "char_a") is True, (
+            "Expected _is_character_face_occluded to detect 'from behind the blurred shoulder of [char_a]'"
+        )
+        assert _is_character_face_occluded(ots_blurred_of_prompt, "char_b") is False
+        ots_broken_codes = {
+            c for c, _ in audit_shot_physics(
+                {
+                    "shot_type": "Over-the-Shoulder",
+                    "camera_angle": "Eye-level",
+                    "character_ids": ["char_b", "char_a"],
+                    "keyframe_prompt_en": ots_blurred_of_prompt,
+                },
+                valid_char_ids={"char_a", "char_b"},
+                char_map=roll_chars,
+            )
+        }
+        assert "occluded_face_contradiction:char_a" in ots_broken_codes, (
+            f"Expected occluded_face_contradiction:char_a on duplicate-tagged OTS face, got {ots_broken_codes}"
+        )
+        ots_phantom_codes = {
+            c for c, _ in audit_shot_physics(
+                {
+                    "shot_type": "Over-the-Shoulder",
+                    "camera_angle": "Eye-level",
+                    "character_ids": ["char_a", "char_b"],
+                    "keyframe_prompt_en": (
+                        "Over-the-shoulder perspective shot, foreground shoulder softly blurred. "
+                        "[char_a] sits on the left turning her face toward [char_b] with wide fearful eyes. "
+                        "[char_b] leans forward on the right with a cold smirk looking directly at her."
+                    ),
+                },
+                valid_char_ids={"char_a", "char_b"},
+                char_map=roll_chars,
+            )
+        }
+        assert "ots_phantom_third_person" in ots_phantom_codes, (
+            f"Expected ots_phantom_third_person when OTS has 2 visible faces and no occluded foreground char, got {ots_phantom_codes}"
+        )
+        ots_clean_codes = {
+            c for c, _ in audit_shot_physics(
+                {
+                    "shot_type": "Over-the-Shoulder",
+                    "camera_angle": "Eye-level",
+                    "character_ids": ["char_b", "char_a"],
+                    "keyframe_prompt_en": (
+                        "Over-the-shoulder cinematic shot from behind the softly blurred left shoulder and back of head of [char_a] "
+                        "(strictly seen from behind in foreground left, back of head and silk shoulder only, face completely hidden away from camera). "
+                        "In the sharp midground right, [char_b] leans slightly forward in three-quarter profile looking directly at her with a cold calculating smirk."
+                    ),
+                },
+                valid_char_ids={"char_a", "char_b"},
+                char_map=roll_chars,
+            )
+        }
+        assert "ots_phantom_third_person" not in ots_clean_codes and "occluded_face_contradiction:char_a" not in ots_clean_codes, (
+            f"Clean 2-person OTS must not trigger OTS defects, got {ots_clean_codes}"
+        )
+        assert "extra unnamed foreground person" not in p_occ_dual.lower(), (
+            f"Positive OTS framing_prefix must not contain pink-elephant negative wording: {p_occ_dual}"
+        )
+        print("[PASS] OTS 2-person geometry, 'from behind the blurred shoulder of [cid]' occlusion & phantom 3rd-person checks")
+
+        # 21C. TV / Gaming shared-screen viewing axis & multi-char gaze override regression tests
+        tv_game_shot = {
+            "title": "The Chaos of the Living Room",
+            "framing_focus": "full_scene",
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "thai_story_beat": "วินและกลุ่มเพื่อนกำลังนั่งดูเกมอย่างสนุกสนานบนโซฟา ท่ามกลางเสียงหัวเราะในห้องรับแขกที่วุ่นวาย",
+            "character_ids": ["char_a", "char_b"],
+            "keyframe_prompt_en": (
+                "Medium shot in a dimly lit living room. Seated side by side on the sofa, [char_a] leans forward holding a game controller, "
+                "eyes locked forward on the off-frame television screen ahead, face illuminated by the flickering blue light of the television screen. "
+                "Beside him, [char_b] cheers excitedly looking in the same forward direction toward the off-frame screen."
+            ),
+        }
+        p_tv_game = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot=tv_game_shot,
+            char_map=roll_chars,
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_a", "char_a.png"), ("char_b", "char_b.png")],
+            has_loc_ref=False,
+            intensity="sfw",
+        )
+        assert "facing directly toward each other" not in p_tv_game.lower(), (
+            f"TV/gaming shot must NOT tell characters to face each other: {p_tv_game}"
+        )
+        assert "looking toward each other" not in p_tv_game.lower(), (
+            f"TV/gaming shot must NOT inject 'looking toward each other': {p_tv_game}"
+        )
+        assert "toward their conversation partner" not in p_tv_game.lower(), (
+            f"TV/gaming shot must NOT inject 'toward their conversation partner': {p_tv_game}"
+        )
+        assert "television" not in p_tv_game.lower() and "tv screen" not in p_tv_game.lower(), (
+            f"Front-reaction TV/gaming shot must sanitize literal 'television'/'tv screen' nouns so model never draws a TV behind viewers: {p_tv_game}"
+        )
+        assert "forward off-frame" in p_tv_game.lower(), (
+            f"Front-reaction TV/gaming shot must orient all viewers in the same forward off-frame direction: {p_tv_game}"
+        )
+        attach_tv_loc, tv_loc_reason = should_attach_location_ref(tv_game_shot, framing_focus="full_scene")
+        assert attach_tv_loc is False, (
+            f"Front-reaction TV/gaming shot must auto-skip base Location Ref image so TV wall is not pasted behind viewers, got {(attach_tv_loc, tv_loc_reason)}"
+        )
+        p_tv_game_with_loc_map = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot={**tv_game_shot, "location_id": "loc_living"},
+            char_map=roll_chars,
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_a", "char_a.png"), ("char_b", "char_b.png")],
+            has_loc_ref=False,
+            loc_map={
+                "loc_living": {
+                    "visual_prompt_en": "A dimly lit modern Thai living room with dark green walls, plush beige sofa, and a large glowing flat-screen television mounted on the wall showing a video game.",
+                    "lighting_lock_en": "Dim moody indoor evening light",
+                }
+            },
+            intensity="sfw",
+        )
+        assert "television" not in p_tv_game_with_loc_map.lower() and "flat-screen" not in p_tv_game_with_loc_map.lower(), (
+            f"Text-only loc_snippet must strip TV nouns on front-reaction TV shots: {p_tv_game_with_loc_map}"
+        )
+        tv_paradox_codes = {
+            c for c, _ in audit_shot_physics(
+                {
+                    "shot_type": "Medium Shot",
+                    "camera_angle": "Eye-level",
+                    "thai_story_beat": "วินและเพื่อนเล่นเกมหน้าจอทีวีในห้องรับแขก",
+                    "character_ids": ["char_a", "char_b"],
+                    "keyframe_prompt_en": (
+                        "Medium shot in a dimly lit living room. [char_a] leans forward with his face illuminated by the blue light of a large television screen, "
+                        "while [char_b] cheers beside him."
+                    ),
+                },
+                valid_char_ids={"char_a", "char_b"},
+                char_map=roll_chars,
+            )
+        }
+        assert "impossible_tv_behind_viewers" in tv_paradox_codes, (
+            f"Expected impossible_tv_behind_viewers when front-reaction shot mentions 'television screen', got {tv_paradox_codes}"
+        )
+        tv_rear_clean_codes = {
+            c for c, _ in audit_shot_physics(
+                {
+                    "shot_type": "Over-the-Shoulder",
+                    "camera_angle": "Eye-level",
+                    "thai_story_beat": "วินและเพื่อนเล่นเกมหน้าจอทีวีในห้องรับแขก",
+                    "character_ids": ["char_a", "char_b"],
+                    "keyframe_prompt_en": (
+                        "Rear view from behind the sofa looking past [char_a] (strictly seen from behind, back of head and shoulders only) "
+                        "and [char_b] (strictly seen from behind, back of head and shoulders only) toward a large glowing television screen on the far wall ahead."
+                    ),
+                },
+                valid_char_ids={"char_a", "char_b"},
+                char_map=roll_chars,
+            )
+        }
+        assert "impossible_tv_behind_viewers" not in tv_rear_clean_codes, (
+            f"Rear-view TV-watching shot should be allowed to show the TV screen ahead, got {tv_rear_clean_codes}"
+        )
+        print("[PASS] TV/gaming one-side-only sanitizer, gaze override & impossible_tv_behind_viewers validator")
+
         # Concealed peeking / Frame-within-Frame validation & framing prefix regression tests
         broken_peek_shot = {
             "title": "The Hidden Observer",
@@ -13268,7 +14199,7 @@ def run_self_test() -> None:
 
         # 26. Dynamic rule injection keeps base system prompt lean & triggers conditional packs accurately
         p_plain, packs_plain = _build_storyboard_sys_prompt(
-            seg_text="กานต์เดินเข้ามาในห้องเงียบๆ แล้วถอนหายใจเบาๆ ก่อนจะนั่งลงบนเก้าอี้ไม้ข้างหน้าต่าง",
+            seg_text="กานต์เดินเข้ามาในห้องเงียบๆ แล้วถอนหายใจเบาๆ ก่อนจะยืนเหม่อมองออกไปนอกหน้าต่าง",
             seg_shot_count=6,
             persona_directive="Stay faithful to the novel excerpt.",
             cinema_style=DEFAULT_CINEMA_STYLES[0],
@@ -13814,6 +14745,403 @@ def run_self_test() -> None:
         })}
         assert "missing_gaze_direction" not in gaze_fixed_iss, gaze_fixed_iss
         print("[PASS] Set A+B guards: gender detection, Thai 'ไม่มีทั้ง', wet-only partial, tag dedup/headers/placeholders & wide gaze")
+
+        # 24. Eating & Drinking Hand-to-Mouth Contact Physics (anti-floating cookie/food/utensil)
+        assert _RULE_TRIG_EATING_RE.search("รดาเปิดห่อคุกกี้และทานอย่างมีความสุขในห้องนั่งเล่น"), (
+            "Expected _RULE_TRIG_EATING_RE to match Thai cookie-eating beat"
+        )
+        assert _RULE_TRIG_EATING_RE.search("เขาตักซุปเข้าปากและจิบกาแฟอุ่นๆ"), (
+            "Expected _RULE_TRIG_EATING_RE to match Thai soup/coffee beat"
+        )
+        assert not _RULE_TRIG_EATING_RE.search("เธอยืนมองออกไปนอกหน้าต่างอย่างเงียบงัน"), (
+            "Did not expect non-eating beat to trigger _RULE_TRIG_EATING_RE"
+        )
+        _, eat_packs_on = _build_storyboard_sys_prompt(
+            seg_text="รดาเปิดห่อคุกกี้และทานอย่างมีความสุขในห้องนั่งเล่น",
+            seg_shot_count=4,
+            persona_directive="",
+            cinema_style={"id": "classic_balanced", "name": "Classic"},
+            style_dir="photoreal",
+            intensity_dir="sfw",
+            intensity="sfw",
+            total_characters=1,
+        )
+        assert "eating_drinking" in eat_packs_on, f"Expected eating_drinking pack, got {eat_packs_on}"
+        _, eat_packs_off = _build_storyboard_sys_prompt(
+            seg_text="เธอยืนมองออกไปนอกหน้าต่างอย่างเงียบงัน",
+            seg_shot_count=4,
+            persona_directive="",
+            cinema_style={"id": "classic_balanced", "name": "Classic"},
+            style_dir="photoreal",
+            intensity_dir="sfw",
+            intensity="sfw",
+            total_characters=1,
+        )
+        assert "eating_drinking" not in eat_packs_off, f"Did not expect eating_drinking pack, got {eat_packs_off}"
+
+        bad_floating_cookie_shot = {
+            "shot_id": 326,
+            "shot_type": "Medium Close-up",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_1d658f"],
+            "thai_story_beat": "รดาเปิดห่อคุกกี้และทานอย่างมีความสุขในห้องนั่งเล่น โดยไม่รู้ว่ามีบางอย่างซ่อนอยู่",
+            "keyframe_prompt_en": (
+                "Medium close-up, eye-level shot. In a dimly lit, moody living room, [char_1d658f] sits on a large sofa, "
+                "her head tilted down with a gentle, blissful smile as she looks at a small piece of cookie held near her lips. "
+                "On her lap, an opened cookie package rests against the smooth fabric."
+            ),
+        }
+        good_cookie_eating_shot = {
+            "shot_id": 326,
+            "shot_type": "Medium Close-up",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_1d658f"],
+            "thai_story_beat": "รดาเปิดห่อคุกกี้และทานอย่างมีความสุขในห้องนั่งเล่น โดยไม่รู้ว่ามีบางอย่างซ่อนอยู่",
+            "keyframe_prompt_en": (
+                "Medium close-up, eye-level shot. In a dimly lit, moody living room, [char_1d658f] sits on a large sofa in three-quarter profile, "
+                "her eyes looking down softly at the cookie. Her right elbow is bent with her right forearm raised to chin height, "
+                "her right thumb and index finger visibly pinching a small chocolate-chip cookie just 2 cm from her softly parted lips. "
+                "Her left hand rests in her lap, fingers steadying the opened cookie package against her silk loungewear."
+            ),
+        }
+        good_chewing_between_bites_shot = {
+            "shot_id": 327,
+            "shot_type": "Medium Close-up",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_1d658f"],
+            "thai_story_beat": "รดาเคี้ยวคุกกี้อย่างเอร็ดอร่อยพร้อมยิ้มบางๆ",
+            "keyframe_prompt_en": (
+                "Medium close-up, eye-level shot. On the sofa, [char_1d658f] relaxes with her lips gently closed in a contented smile as she savors the bite, "
+                "gaze directed toward the softly glowing television off-frame right. Her right hand rests at lap height pinching a half-eaten cookie, "
+                "while her left hand steadies the opened cookie package on her lap."
+            ),
+        }
+        bad_cookie_codes = {c for c, _ in audit_shot_physics(bad_floating_cookie_shot, valid_char_ids={"char_1d658f"})}
+        good_cookie_codes = {c for c, _ in audit_shot_physics(good_cookie_eating_shot, valid_char_ids={"char_1d658f"})}
+        good_chew_codes = {c for c, _ in audit_shot_physics(good_chewing_between_bites_shot, valid_char_ids={"char_1d658f"})}
+        assert "eating_floating_or_vague_contact" in bad_cookie_codes, (
+            f"Expected eating_floating_or_vague_contact on floating cookie prompt, got {bad_cookie_codes}"
+        )
+        assert "eating_floating_or_vague_contact" not in good_cookie_codes, (
+            f"Did not expect eating_floating_or_vague_contact on grounded cookie prompt, got {good_cookie_codes}"
+        )
+        assert "eating_floating_or_vague_contact" not in good_chew_codes, (
+            f"Did not expect eating_floating_or_vague_contact on grounded chewing prompt, got {good_chew_codes}"
+        )
+        print("[PASS] Eating & drinking hand-to-mouth physics trigger, dynamic pack & anti-floating validator")
+
+        # 25. Natural Lying, Sitting & Sleeping Dead-Weight Gravity Physics (anti-lifted-head / tense-neck bleed)
+        assert _RULE_TRIG_LYING_SITTING_RE.search("รดาหมดสตินอนนิ่งอยู่บนเตียง"), (
+            "Expected _RULE_TRIG_LYING_SITTING_RE to match Thai unconscious-on-bed beat"
+        )
+        assert _RULE_TRIG_LYING_SITTING_RE.search("เขานั่งพิงพนักเก้าอี้อย่างเหนื่อยล้า"), (
+            "Expected _RULE_TRIG_LYING_SITTING_RE to match Thai sitting-on-chair beat"
+        )
+        assert not _RULE_TRIG_LYING_SITTING_RE.search("ทั้งคู่เดินคุยกันไปตามทางเดิน"), (
+            "Did not expect walking beat to trigger _RULE_TRIG_LYING_SITTING_RE"
+        )
+        _, grav_packs_on = _build_storyboard_sys_prompt(
+            seg_text="รดาหมดสตินอนนิ่งอยู่บนเตียงกว้าง",
+            seg_shot_count=4,
+            persona_directive="",
+            cinema_style={"id": "classic_balanced", "name": "Classic"},
+            style_dir="photoreal",
+            intensity_dir="sfw",
+            intensity="sfw",
+            total_characters=1,
+        )
+        assert "lying_sitting_gravity" in grav_packs_on, f"Expected lying_sitting_gravity pack, got {grav_packs_on}"
+
+        bad_unanchored_sleep_shot = {
+            "shot_id": 401,
+            "shot_type": "Medium Shot",
+            "camera_angle": "High-angle",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_1d658f"],
+            "thai_story_beat": "รดาหมดสตินอนนิ่งอยู่บนเตียง",
+            "keyframe_prompt_en": (
+                "High-angle medium shot. [char_1d658f] lies unconscious on the satin bed sheets, "
+                "her eyes completely closed, her silk nightgown slightly disheveled."
+            ),
+        }
+        good_grounded_sleep_shot = {
+            "shot_id": 401,
+            "shot_type": "Medium Shot",
+            "camera_angle": "High-angle",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_1d658f"],
+            "thai_story_beat": "รดาหมดสตินอนนิ่งอยู่บนเตียง",
+            "keyframe_prompt_en": (
+                "Elevated 3/4 high-angle medium shot looking down onto the bed. [char_1d658f] lies deeply unconscious stretched horizontally across the center of the top surface of the mattress, "
+                "her eyes completely closed and eyelids shut, the back of her head resting heavily and flat on the pillows near the headboard "
+                "with her dark hair splayed flat across the satin pillow, completely limp relaxed neck and shoulders flat against the bed, "
+                "and her limp arms resting heavily beside her."
+            ),
+        }
+        bad_sleep_codes = {
+            c for c, _ in audit_shot_physics(bad_unanchored_sleep_shot, valid_char_ids={"char_1d658f"}, sleeping_char_ids={"char_1d658f"})
+        }
+        good_sleep_codes = {
+            c for c, _ in audit_shot_physics(good_grounded_sleep_shot, valid_char_ids={"char_1d658f"}, sleeping_char_ids={"char_1d658f"})
+        }
+        assert "sleeping_lifted_or_unanchored_head" in bad_sleep_codes, (
+            f"Expected sleeping_lifted_or_unanchored_head on unanchored sleeping shot, got {bad_sleep_codes}"
+        )
+        assert "lying_bed_uncentered_placement" in bad_sleep_codes, (
+            f"Expected lying_bed_uncentered_placement on vague 'lies on the bed' shot, got {bad_sleep_codes}"
+        )
+        assert "sleeping_lifted_or_unanchored_head" not in good_sleep_codes, (
+            f"Did not expect sleeping_lifted_or_unanchored_head on grounded sleeping shot, got {good_sleep_codes}"
+        )
+        assert "lying_bed_uncentered_placement" not in good_sleep_codes, (
+            f"Did not expect lying_bed_uncentered_placement on centered bed-top shot, got {good_sleep_codes}"
+        )
+        print("[PASS] Sleeping dead-weight gravity & centered bed-top lying/sitting physics trigger, pack & validator")
+
+        # 33. Mobile phone call Split-Screen rule, physics validator, loc-ref skip & negative prompt handling
+        p_phone_call, packs_phone_call = _build_storyboard_sys_prompt(
+            seg_text="ก้องโทรศัพท์มาข่มขู่รดาด้วยน้ำเสียงนุ่มนวลแต่แฝงไปด้วยอำนาจ รดายืนตัวสั่นถือมือถือแนบหู",
+            seg_shot_count=2,
+            persona_directive="",
+            cinema_style={"id": "classic_balanced", "name": "Cinema", "director_ref": "Test", "shot_grammar_prompt": ""},
+            style_dir="Photorealistic cinema still",
+            intensity_dir="SFW",
+            intensity="sfw",
+            total_characters=2,
+        )
+        assert "phones" in packs_phone_call and "Split-Screen" in p_phone_call and "LEFT PANEL" in p_phone_call, (
+            f"Expected phones pack with Split-Screen rule, got packs={packs_phone_call}"
+        )
+        bad_phone_call_shot = {
+            "shot_id": 355,
+            "shot_type": "Close-up",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "thai_story_beat": "ก้องโทรศัพท์มาข่มขู่รดาด้วยน้ำเสียงนุ่มนวลแต่แฝงไปด้วยอำนาจ",
+            "character_ids": ["char_1a838f", "char_11665f"],
+            "keyframe_prompt_en": (
+                "Close-up. [char_1a838f] holds a smartphone to her ear in side profile. "
+                "In the background, the blurred silhouette of [char_11665f] is visible through the doorway."
+            ),
+        }
+        good_split_phone_shot = {
+            "shot_id": 355,
+            "shot_type": "Split-Screen",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "thai_story_beat": "ก้องโทรศัพท์มาข่มขู่รดาด้วยน้ำเสียงนุ่มนวลแต่แฝงไปด้วยอำนาจ",
+            "character_ids": ["char_1a838f", "char_11665f"],
+            "keyframe_prompt_en": (
+                "Vertical split-screen (diptych) divided cleanly down the exact center by a crisp thin vertical line into two separate side-by-side locations. "
+                "LEFT PANEL: [char_1a838f] in her dimly lit bedroom holds a dark smartphone pressed to her right ear in three-quarter profile facing slightly right toward the center divider, pale with anxiety. "
+                "RIGHT PANEL: [char_11665f] in a shadowed school hallway holds a smartphone pressed to his left ear in three-quarter profile facing slightly left toward the center divider, wearing a calm calculating smirk."
+            ),
+        }
+        bad_phone_codes = {c for c, _ in audit_shot_physics(bad_phone_call_shot, valid_char_ids={"char_1a838f", "char_11665f"})}
+        good_phone_codes = {c for c, _ in audit_shot_physics(good_split_phone_shot, valid_char_ids={"char_1a838f", "char_11665f"})}
+        assert "phone_call_needs_split_screen" in bad_phone_codes, (
+            f"Expected phone_call_needs_split_screen on single-room 2-person phone call, got {bad_phone_codes}"
+        )
+        assert "phone_call_needs_split_screen" not in good_phone_codes, (
+            f"Did not expect phone_call_needs_split_screen on Split-Screen phone call, got {good_phone_codes}"
+        )
+        assert should_attach_location_ref(good_split_phone_shot)[0] is False, (
+            "Split-Screen shot must skip single-room Location Ref image"
+        )
+        cleaned_split_neg = _strip_split_screen_from_negative("blurry, split screen, multi-panel, watermark")
+        assert "split screen" not in cleaned_split_neg.lower() and "multi-panel" not in cleaned_split_neg.lower() and "blurry" in cleaned_split_neg.lower(), (
+            f"Unexpected cleaned split negative prompt: {cleaned_split_neg}"
+        )
+        print("[PASS] Mobile phone call Split-Screen rule, physics audit, loc-ref skip & negative-prompt handling")
+
+        # 36. Regression: Thai lace/cloak outfit change detection + stale partial wardrobe auto-reconcile & render guard
+        assert EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE.search("รดาสวมชุดลูกไม้สีขาวด้วยความอับอาย"), (
+            "Expected EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE to match 'สวมชุดลูกไม้'"
+        )
+        assert not EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE.search("ก้องสั่งให้ใส่ชุดลูกไม้สีขาวไปเดินห้าง"), (
+            "Prospective command 'สั่งให้ใส่ชุดลูกไม้' must NOT match EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE"
+        )
+        lace_chars = {
+            "char_rada": {
+                "id": "char_rada",
+                "name": "รดา",
+                "visual_anchor_en": "Thai 36-year-old woman, long dark hair",
+                "default_outfit_en": "High-class silk blouse, elegant skirt",
+            }
+        }
+        lace_outfits = {
+            "char_rada__outfit_01": {
+                "outfit_id": "char_rada__outfit_01",
+                "char_id": "char_rada",
+                "label_th": "ชุดนอนผ้าไหมหรูหรา",
+                "outfit_prompt_en": "Elegant silk loungewear, high-quality fabric, tasteful jewelry",
+            },
+            "char_rada__underwear_01": {
+                "outfit_id": "char_rada__underwear_01",
+                "char_id": "char_rada",
+                "label_th": "ชุดชั้นในลูกไม้สีขาว",
+                "outfit_prompt_en": "White lace lingerie, delicate embroidery, intricate patterns",
+            },
+        }
+        lace_shots = [
+            {
+                "shot_id": 356,
+                "chapter_index": 5,
+                "location_id": "loc_bed",
+                "title": "The Lace Trap",
+                "thai_story_beat": "รดาเปิดกล่องพัสดุและพบกับชุดลูกไม้สีขาว",
+                "character_ids": ["char_rada"],
+                "wardrobe": {"char_rada": "char_rada__outfit_01:partial"},
+                "keyframe_prompt_en": "Medium close-up. [char_rada] wears disheveled silk loungewear, holding a white lace mini-dress.",
+            },
+            {
+                "shot_id": 357,
+                "chapter_index": 5,
+                "location_id": "loc_bed",
+                "title": "The Weight of the Command",
+                "thai_story_beat": "รดาสวมชุดลูกไม้สีขาวด้วยความรู้สึกสั่นสะท้านและอับอายในห้องนอน",
+                "character_ids": ["char_rada"],
+                "wardrobe": {"char_rada": "char_rada__outfit_01:partial"},
+                "keyframe_prompt_en": "Medium close-up. [char_rada] stands in the dim bedroom. She wears an unbuttoned, disheveled white lace garment slipping off her shoulder.",
+            },
+            {
+                "shot_id": 358,
+                "chapter_index": 5,
+                "location_id": "loc_bed",
+                "title": "The Disguise of Shame",
+                "thai_story_beat": "รดาพยายามปกปิดความอับอายด้วยเสื้อคลุมและแว่นกันแดดขณะขับรถไปยังห้างสรรพสินค้า",
+                "character_ids": ["char_rada"],
+                "wardrobe": {"char_rada": "char_rada__outfit_01:partial"},
+                "keyframe_prompt_en": "Inside a dim car, [char_rada] sits in the driver seat. She wears a heavy oversized dark cloak draped over her shoulders, partially obscuring the white lace fabric peeking from beneath the collar.",
+            },
+        ]
+        _lace_issues, lace_fixes = audit_storyboard_wardrobe_continuity(
+            lace_shots, char_lookup=lace_chars, scene_outfits_map=lace_outfits
+        )
+        assert lace_fixes.get(2, {}).get("char_rada", "").startswith("char_rada__underwear_01"), (
+            f"Expected shot 357 stale pajamas wardrobe to auto-reconcile to char_rada__underwear_01, got {lace_fixes}"
+        )
+        built_358_prompt = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot=lace_shots[2],
+            char_map=lace_chars,
+            style_dir="Photorealistic Cinematic Film Style",
+            attached_char_refs=[("char_rada", "char_rada__head_bust.png")],
+            has_loc_ref=False,
+            char_ref_kinds=["head_bust"],
+            scene_outfits_map=lace_outfits,
+        )
+        assert "silk loungewear" not in built_358_prompt.lower(), (
+            f"Stale silk loungewear leaked into render prompt: {built_358_prompt}"
+        )
+        assert "white lace" in built_358_prompt.lower(), (
+            f"Expected white lace outfit description in render prompt: {built_358_prompt}"
+        )
+        print("[PASS] Lace/cloak outfit change detection, stale partial wardrobe reconciliation & render anti-mismatch guard")
+
+        # 37. Regression: Unified-focus / crowd-gaze sightline lock + group character headcount/ref handling
+        crowd_gaze_chars = {
+            "char_rada": {
+                "id": "char_rada",
+                "name": "รดา",
+                "visual_anchor_en": "Thai 36-year-old woman, long dark hair",
+                "default_outfit_en": "White lace mini-dress",
+            },
+            "char_boys": {
+                "id": "char_boys",
+                "name": "กลุ่มเพื่อนของวิน",
+                "description_th": "กลุ่มวัยรุ่นชายที่ชอบกลั่นแกล้ง",
+                "visual_anchor_en": "Group of Thai teenage boys, various builds, wearing messy school uniforms",
+                "default_outfit_en": "Thai student uniforms, untucked shirts",
+            },
+        }
+        crowd_gaze_shot = {
+            "shot_id": 367,
+            "title": "The Voyeuristic Gaze",
+            "thai_story_beat": "รดาขึ้นบันไดเลื่อนไปท่ามกลางสายตาหิวกระหายของกลุ่มวัยรุ่นชายที่จ้องมองเธอจากด้านล่าง",
+            "character_ids": ["char_rada", "char_boys"],
+            "shot_type": "Low-angle",
+            "camera_angle": "Low-angle",
+            "framing_focus": "full_scene",
+            "keyframe_prompt_en": (
+                "A low-angle three-quarter side shot from the lower-left base of an escalator. "
+                "[char_rada] is seen from behind in the upper-right midground ascending the steps. "
+                "Clustered in the lower-left foreground, [char_boys] tilt their heads upward-right, staring up at her with mocking smirks."
+            ),
+        }
+        p_crowd_gaze = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot=crowd_gaze_shot,
+            char_map=crowd_gaze_chars,
+            style_dir="Photorealistic Cinematic Film Style",
+            attached_char_refs=[("char_rada", "char_rada__head_bust.png"), ("char_boys", "char_boys.png")],
+            has_loc_ref=False,
+            char_ref_kinds=["head_bust", "default_outfit"],
+        )
+        assert "facing directly toward each other" not in p_crowd_gaze.lower(), (
+            f"Unified crowd-gaze shot must NOT inject 'facing directly toward each other': {p_crowd_gaze}"
+        )
+        assert "toward their conversation partner" not in p_crowd_gaze.lower(), (
+            f"Unified crowd-gaze shot must NOT inject 'toward their conversation partner': {p_crowd_gaze}"
+        )
+        assert "unified one-way sightline" in p_crowd_gaze.lower(), (
+            f"Unified crowd-gaze shot should enforce unified one-way sightline: {p_crowd_gaze}"
+        )
+        assert "scene with exactly 2 people" not in p_crowd_gaze.lower(), (
+            f"Group character shot must NOT lock 'Scene with exactly 2 people': {p_crowd_gaze}"
+        )
+        assert "group of distinct individuals" in p_crowd_gaze.lower(), (
+            f"Group character ref should use 'group of distinct individuals': {p_crowd_gaze}"
+        )
+        bad_gaze_shot = {
+            "shot_id": 367,
+            "thai_story_beat": "รดาขึ้นบันไดเลื่อนไปท่ามกลางสายตาหิวกระหายของกลุ่มวัยรุ่นชายที่จ้องมองเธอจากด้านล่าง",
+            "character_ids": ["char_rada", "char_boys"],
+            "keyframe_prompt_en": (
+                "In the foreground, blurred silhouettes of [char_boys] create a sense of enclosure; "
+                "their faces are sharply focused in the lower frame, eyes wide with hungry gazes directed upward at [char_rada]."
+            ),
+        }
+        bad_gaze_codes = {c for c, _ in audit_shot_physics(bad_gaze_shot, valid_char_ids={"char_rada", "char_boys"})}
+        assert "contradictory_focus_depth" in bad_gaze_codes and "scattered_enclosure_gaze" in bad_gaze_codes, (
+            f"Expected contradictory_focus_depth & scattered_enclosure_gaze, got {bad_gaze_codes}"
+        )
+        print("[PASS] Unified one-way sightline lock, crowd-gaze linter & group-character headcount/ref handling")
+
+        # 38. Regression: Anti-sinking / solid-surface bed & furniture contact physics
+        bed_sink_shot = {
+            "shot_id": 999,
+            "title": "Deep Sleep on Bed",
+            "thai_story_beat": "รดานอนหลับสนิทอยู่กลางเตียง",
+            "character_ids": ["char_rada"],
+            "shot_type": "Medium Shot",
+            "camera_angle": "High-angle",
+            "framing_focus": "full_scene",
+            "keyframe_prompt_en": (
+                "Elevated 3/4 high-angle shot. [char_rada] lies asleep centered on the bed, "
+                "her body sinking deeply into the mattress and her head sinking gently into the pillow."
+            ),
+        }
+        p_bed_solid = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot=bed_sink_shot,
+            char_map={"char_rada": crowd_gaze_chars["char_rada"]},
+            style_dir="Photorealistic Cinematic Film Style",
+            attached_char_refs=[("char_rada", "char_rada__head_bust.png")],
+            has_loc_ref=False,
+            sleeping_char_ids={"char_rada"},
+            char_ref_kinds=["head_bust"],
+        )
+        assert "sinking deeply into the mattress" not in p_bed_solid.lower() and "sinking naturally into the bed" not in p_bed_solid.lower(), (
+            f"Prompt must NOT contain literal 'sinking into bed/mattress' phrasing: {p_bed_solid}"
+        )
+        assert "resting solidly on top of the firm mattress" in p_bed_solid.lower() and "on top of the firm pillow" in p_bed_solid.lower(), (
+            f"Expected solid-surface 'on top of the firm mattress/pillow' phrasing: {p_bed_solid}"
+        )
+        print("[PASS] Solid-surface bed/furniture physics & anti-sinking prompt sanitizer")
 
     print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
 
