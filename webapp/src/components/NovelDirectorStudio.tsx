@@ -4446,25 +4446,42 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                       .map(([cid, raw]) => {
                                         const cName = characters.find((c) => c.id === cid)?.name || cid;
                                         const val = String(raw || '').toLowerCase();
-                                        const isNude = val === 'nude' || val.endsWith(':nude') || val.includes('naked');
-                                        const isPartial = val.endsWith(':partial') || val === 'partial';
-                                        return { cid, cName, isNude, isPartial };
+                                        const stInfo = shot.unwrap_stage?.[cid];
+                                        const isNude = stInfo?.stage === 4 || val === 'nude' || val.endsWith(':nude') || val.includes('naked');
+                                        const isPartial = (stInfo?.stage ?? 0) >= 1 || val.endsWith(':partial') || val === 'partial';
+                                        let label = 'ชุดเต็ม';
+                                        let tone = 'bg-slate-700/40 border border-slate-500/40 text-slate-200';
+                                        if (isNude) {
+                                          label = '4·โป๊เปลือย';
+                                          tone = 'bg-rose-600/30 border border-rose-400/50 text-rose-200';
+                                        } else if (stInfo?.stage === 3) {
+                                          label =
+                                            stInfo.sublabel === 'topless'
+                                              ? '3·เปลือยท่อนบน'
+                                              : stInfo.sublabel === 'bottomless'
+                                              ? '3·เปลือยท่อนล่าง'
+                                              : '3·เปลือยครึ่งตัว';
+                                          tone = 'bg-orange-600/30 border border-orange-400/50 text-orange-200';
+                                        } else if (stInfo?.stage === 2) {
+                                          label = '2·เหลือชั้นใน';
+                                          tone = 'bg-amber-600/30 border border-amber-400/50 text-amber-200';
+                                        } else if (isPartial) {
+                                          label = '1·หลุดลุ่ย';
+                                          tone = 'bg-amber-600/25 border border-amber-400/50 text-amber-200';
+                                        }
+                                        return { cid, cName, isNude, isPartial, label, tone };
                                       })
                                       .filter((b) => b.isNude || b.isPartial);
                                     if (badges.length === 0) return null;
                                     return (
                                       <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                                        <span className="text-amber-300/90">👗 สถานะชุดช็อตนี้:</span>
+                                        <span className="text-amber-300/90">👗 ลำดับชุดช็อตนี้:</span>
                                         {badges.map((b) => (
                                           <span
                                             key={b.cid}
-                                            className={`rounded px-1.5 py-0.5 font-medium ${
-                                              b.isNude
-                                                ? 'bg-rose-600/30 border border-rose-400/50 text-rose-200'
-                                                : 'bg-amber-600/25 border border-amber-400/50 text-amber-200'
-                                            }`}
+                                            className={`rounded px-1.5 py-0.5 font-medium ${b.tone}`}
                                           >
-                                            {b.cName}: {b.isNude ? 'เปลือย (ไม่ใส่ชุดหลัก)' : 'ชุดเปิด/ขาด/บางส่วน'}
+                                            {b.cName}: {b.label}
                                           </span>
                                         ))}
                                       </div>

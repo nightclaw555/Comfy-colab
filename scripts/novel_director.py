@@ -1750,6 +1750,17 @@ EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE = re.compile(
     r"comes?\s+out\s+(?:wearing|in)|dressed\s+in\s+(?:a\s+|the\s+)?new|now\s+wearing)\b",
     re.IGNORECASE,
 )
+REDRESS_BEAT_RE = re.compile(
+    r"สวมเสื้อผ้ากลับ|ใส่เสื้อผ้ากลับ|ใส่เสื้อผ้าเรียบร้อย|แต่งตัวเสร็จ|แต่งตัวเรียบร้อย|"
+    r"ติดกระดุมกลับ|ติดกระดุมเรียบร้อย|รูดซิปขึ้น|ดึงกางเกงขึ้น|ดึงกระโปรงลง|"
+    r"จัดเสื้อผ้าให้เรียบร้อย|ใส่ชุดกลับ|สวมชุดกลับ|ใส่(?:เสื้อ|กางเกง|กระโปรง|ชุดชั้นใน|ยกทรง|บรา|กางเกงใน)กลับ|"
+    r"\b(?:gets?\s+dressed|got\s+dressed|fully\s+dressed\s+again|puts?\s+(?:her|his|their)\s+"
+    r"(?:clothes|shirt|top|blouse|dress|shorts|pants|trousers|skirt|suit|robe|jacket|uniform|bra|panties|underwear)\s+back\s+on|"
+    r"re-?buttons?|buttons?\s+(?:back\s+)?up|zips?\s+(?:back\s+)?up|fastens?\s+(?:her|his)\s+(?:dress|shirt|pants|belt)|"
+    r"pulls?\s+(?:her|his)\s+(?:shorts|pants|trousers|skirt|panties)\s+back\s+up|"
+    r"straightens?\s+(?:her|his)\s+(?:clothes|dress|shirt|suit)\s+back|adjusts?\s+(?:her|his)\s+clothes\s+back)\b",
+    re.IGNORECASE,
+)
 FULL_NUDITY_PROMPT_RE = re.compile(
     r"\b(?:completely\s+(?:naked|nude|unclothed)|fully\s+(?:naked|nude|unclothed)|"
     r"totally\s+(?:naked|nude)|stark\s+naked|entirely\s+(?:naked|nude|unclothed)|"
@@ -1801,6 +1812,18 @@ NO_UNDERWEAR_BEAT_RE = re.compile(
     r"ไม่(?:ได้)?ใส่(?:ชุดชั้นใน|ชั้นใน|ยกทรง|บรา|กางเกงใน|กกน\.?)|โนบรา|เปลือยข้างใน|ไม่มี(?:ชุด)?ชั้นใน|"
     r"\b(?:no\s+(?:underwear|bra|panties|briefs|underpants)|without\s+(?:a\s+)?(?:bra|panties|underwear|underpants)|"
     r"braless|commando|unclothed\s+underneath|nothing\s+underneath)\b",
+    re.IGNORECASE,
+)
+HAND_UNDER_CLOTHING_BEAT_RE = re.compile(
+    r"ล้วง(?:มือ|นิ้ว|เข้าไป|เข้า|ใต้|ใน)|สอด(?:มือ|นิ้ว|แขน)|มุด(?:มือ|เข้า)?ใต้|"
+    r"(?:มือ|นิ้ว|ฝ่ามือ)[^.\n]{0,20}(?:ใต้เสื้อ|ในเสื้อ|ข้างในเสื้อ|ใต้ชายเสื้อ|ใต้กระโปรง|ในกระโปรง|ใต้กางเกง|ในกางเกง|ใต้ขอบเอว|ขอบกางเกง|ใต้บรา|ในบรา|ใต้กางเกงใน|ในกางเกงใน|ใต้ชุด)|"
+    r"(?:ใต้|ข้างใน)(?:เสื้อ|ชายเสื้อ|กระโปรง|ชายกระโปรง|กางเกง|ขอบเอว|ชุด)|"
+    r"\b(?:reach(?:es|ed|ing)?|slip(?:s|ped|ping)?|slide(?:s|d|ing)?|sneak(?:s|ed|ing)?|tuck(?:s|ed|ing)?|push(?:es|ed|ing)?|bur(?:y|ied|ying)|put(?:s|ting)?)\s+"
+    r"(?:(?:his|her|their|a|the)\s+)?(?:(?:right|left)\s+)?(?:hand|palm|fingers?|arm)\s+"
+    r"(?:deep\s+)?(?:under|underneath|beneath|up\s+under|down\s+into|inside)\s+"
+    r"(?:(?:his|her|their|the)\s+)?(?:[a-z0-9\-]+\s+){0,4}(?:shirt|t-?shirt|top|blouse|sweater|hoodie|dress|skirt|shorts|pants|trousers|jeans|hem|collar|neckline|waistband|bra|panties|underwear|clothes|clothing)\b|"
+    r"\b(?:hand|palm|fingers?)\s+(?:hidden|tucked|slipped|buried|disappear(?:s|ed|ing)?)\s+(?:under|underneath|beneath|inside)\s+"
+    r"(?:(?:his|her|their|the)\s+)?(?:[a-z0-9\-]+\s+){0,4}(?:shirt|t-?shirt|top|blouse|sweater|hoodie|dress|skirt|shorts|pants|trousers|jeans|hem|collar|neckline|waistband|bra|panties|underwear|clothes|clothing)\b",
     re.IGNORECASE,
 )
 SKIN_MARKS_BEAT_RE = re.compile(
@@ -1903,13 +1926,141 @@ PROSPECTIVE_OUTFIT_CHANGE_RE = re.compile(
     re.IGNORECASE,
 )
 SCENE_JUMP_RE = re.compile(
-    r"วันรุ่งขึ้น|เช้าวันใหม่|เช้าวันถัดมา|เย็นวันนั้น|คืนวันนั้น|ค่ำวันนั้น|ต่อมา|หลังจากนั้น|"
-    r"เดินทางมาถึง|เดินมาถึง|มาถึง|ถึงตลาด|ถึงห้าง|ถึงโรงเรียน|เดินผ่าน|ริมทาง|ตลาดสด|"
+    r"วันรุ่งขึ้น|เช้าวันใหม่|เช้าวันถัดมา|เย็นวันนั้น|คืนวันนั้น|ค่ำวันนั้น|"
+    r"เดินทางมาถึง|เดินมาถึง|มาถึง|ถึงตลาด|ถึงห้าง|ถึงโรงเรียน|ตลาดสด|"
     r"ห้างสรรพสินค้า|ห้องประชุม|โรงเรียน|ที่ทำงาน|ร้านอาหาร|บาร์|คลับ|ชายหาด|"
     r"\b(?:next\s+(?:day|morning|afternoon|evening|night)|later\s+that|the\s+following\s+day|"
-    r"arrived?\s+at|walking\s+(?:through|past|along)|at\s+the\s+(?:market|mall|school|office|restaurant|bar|club|beach|hotel|street|roadside))\b",
+    r"arrived?\s+at|at\s+the\s+(?:market|mall|school|office|restaurant|bar|club|beach|hotel|street|roadside))\b",
     re.IGNORECASE,
 )
+
+VALID_SCENE_TRANSITIONS = frozenset({
+    "same_moment",
+    "same_scene_cut",
+    "sub_space",
+    "location_change",
+    "time_skip",
+    "next_day",
+})
+_KEEP_STATE_TRANSITIONS = frozenset({"same_moment", "same_scene_cut", "sub_space"})
+_RESET_STATE_TRANSITIONS = frozenset({"location_change", "time_skip", "next_day"})
+
+# Nested micro-container pairs: (container_keyword_re, parent_zone_keyword_re)
+# Moving BETWEEN a parent zone and a parked/enclosed micro-container right inside it
+# (e.g. parking lot <-> inside car, campsite/jungle <-> tent, road/jungle <-> pickup truck bed)
+# keeps clothing state! Separate zones (e.g. mall <-> mall restroom <-> parking lot) are NOT here
+# and therefore allow a clean clothing reset.
+_NESTED_SUBSPACE_PAIRS: List[Tuple[str, re.Pattern[str], re.Pattern[str]]] = [
+    (
+        "car_in_lot_or_road",
+        re.compile(r"ในรถ|เบาะหลัง(?:รถ)?|เบาะหน้า(?:รถ)?|ห้องโดยสาร|\b(?:inside|in)\s+(?:the\s+|a\s+)?(?:car|sedan|suv|van|vehicle)|back\s*seat\b|\bcar\s+interior\b", re.IGNORECASE),
+        re.compile(r"ลานจอดรถ|ที่จอดรถ|ริมถนน|ข้างทาง|ถนน|โรงรถ|ปั๊มน้ำมัน|\b(?:parking\s+lot|parking\s+garage|car\s+park|garage|driveway|roadside|street|gas\s+station|curb)\b", re.IGNORECASE),
+    ),
+    (
+        "truck_bed_in_trail_or_lot",
+        re.compile(r"ท้ายรถกระบะ|เบาะรถกระบะ|หลังรถกระบะ|\b(?:pickup\s+truck|truck(?:'s)?\s+(?:cargo\s+)?bed)\b", re.IGNORECASE),
+        re.compile(r"ป่า|ริมทาง|ข้างทาง|ถนน|ลานจอดรถ|ที่จอดรถ|แคมป์|จุดกางเต็นท์|\b(?:jungle|forest|trail|road|roadside|parking\s+lot|campsite|camp)\b", re.IGNORECASE),
+    ),
+    (
+        "tent_in_camp_or_jungle",
+        re.compile(r"ภายในเต็นท์|ในเต็นท์|เต็นท์ขนาดใหญ่|\b(?:inside|in)\s+(?:a|the)\s+(?:\w+\s+)?tent\b|\bcanvas\s+tent\b|\btent\s+interior\b", re.IGNORECASE),
+        re.compile(r"จุดกางเต็นท์|แคมป์|ป่า|ริมลำธาร|ลานกางเต็นท์|\b(?:campsite|camping|camp|jungle|forest|riverside|clearing)\b", re.IGNORECASE),
+    ),
+    (
+        "bed_or_closet_in_bedroom",
+        re.compile(r"บนเตียง|ใต้ผ้าห่ม|ข้างเตียง|\b(?:on\s+the\s+bed|under\s+the\s+(?:covers|blanket|sheets)|bedside)\b", re.IGNORECASE),
+        re.compile(r"ห้องนอน|\bbedroom\b|\bhotel\s+room\b", re.IGNORECASE),
+    ),
+]
+
+
+def _is_nested_subspace_pair(
+    loc_a_text: str,
+    loc_b_text: str,
+) -> bool:
+    """Return True when two locations form a parent-zone <-> micro-container pair (e.g. parking lot <-> inside car).
+
+    Distinct rooms/zones (e.g. mall <-> mall restroom <-> parking lot) intentionally return False so clothes may reset.
+    """
+    a = str(loc_a_text or "")
+    b = str(loc_b_text or "")
+    if not a or not b:
+        return False
+    for _name, cont_re, parent_re in _NESTED_SUBSPACE_PAIRS:
+        if (cont_re.search(a) and parent_re.search(b)) or (cont_re.search(b) and parent_re.search(a)):
+            return True
+    return False
+
+
+def _loc_context_text(loc_id: str, loc_lookup: Optional[Dict[str, Dict[str, Any]]], fallback_text: str = "") -> str:
+    lobj = (loc_lookup or {}).get(loc_id) if loc_id else None
+    clean_id = re.sub(r"[_\-]+", " ", str(loc_id or ""))
+    if isinstance(lobj, dict):
+        return f"{lobj.get('name') or ''} {lobj.get('description_th') or ''} {lobj.get('visual_prompt_en') or ''} {fallback_text}".strip()
+    return f"{clean_id} {fallback_text}".strip()
+
+
+def _resolve_scene_continuity(
+    *,
+    cur_loc: str,
+    prev_loc: str,
+    cur_ch: int,
+    prev_ch: int,
+    cur_transition: str,
+    cur_beat_title: str,
+    cur_kp: str,
+    prev_beat_title: str,
+    prev_kp: str,
+    cur_lighting: str,
+    prev_lighting: str,
+    cur_cont_mode: str,
+    loc_lookup: Optional[Dict[str, Dict[str, Any]]] = None,
+) -> Tuple[bool, str]:
+    """Return (is_same_continuous_scene, reason).
+
+    Precedence:
+    1. Chapter change -> reset ('chapter_change')
+    2. Explicit `scene_transition` from LLM (`sub_space`/`same_moment`/`same_scene_cut` vs `location_change`/`time_skip`/`next_day`)
+    3. `SCENE_JUMP_RE` time/day/destination jump -> reset ('scene_jump')
+    4. Same `location_id` or same interior drift tag -> keep
+    5. Nested micro-container pair (e.g. parking lot <-> inside car, campsite <-> tent) -> keep ('nested_subspace')
+    6. Distinct locations (e.g. mall <-> mall restroom <-> parking lot) -> reset ('location_change')
+    """
+    if prev_ch and cur_ch and cur_ch != prev_ch:
+        return False, "chapter_change"
+
+    tr = str(cur_transition or "").strip().lower()
+    if tr in _RESET_STATE_TRANSITIONS:
+        # Guard against LLM falsely tagging `location_change` on a 1-shot interior drift
+        cur_int_g = _detect_interior_tag(f"{cur_beat_title} {cur_kp}")
+        prev_int_g = _detect_interior_tag(f"{prev_beat_title} {prev_kp}")
+        if tr == "location_change" and cur_int_g and prev_int_g and cur_int_g == prev_int_g:
+            return True, "interior_drift_override"
+        return False, f"transition:{tr}"
+    if tr in _KEEP_STATE_TRANSITIONS:
+        return True, f"transition:{tr}"
+
+    if SCENE_JUMP_RE.search(cur_beat_title):
+        return False, "scene_jump"
+
+    cur_int = _detect_interior_tag(f"{cur_beat_title} {cur_kp}")
+    prev_int = _detect_interior_tag(f"{prev_beat_title} {prev_kp}")
+    if cur_loc and prev_loc:
+        if cur_loc == prev_loc:
+            return True, "same_location"
+        if cur_int and prev_int and cur_int == prev_int:
+            return True, "interior_drift"
+        a_txt = _loc_context_text(prev_loc, loc_lookup, f"{prev_beat_title} {prev_kp[:240]}")
+        b_txt = _loc_context_text(cur_loc, loc_lookup, f"{cur_beat_title} {cur_kp[:240]}")
+        if _is_nested_subspace_pair(a_txt, b_txt):
+            return True, "nested_subspace"
+        return False, "location_change"
+
+    if cur_int and prev_int and cur_int == prev_int:
+        return True, "interior_drift"
+    if cur_cont_mode == "continue_prev" or _lighting_similar(cur_lighting, prev_lighting):
+        return True, "continue_prev_or_lighting"
+    return False, "unknown_cut"
 
 
 def parse_wardrobe_entry(raw_val: str) -> Tuple[str, str]:
@@ -1947,6 +2098,328 @@ def format_wardrobe_entry(base_outfit_id: str, wear_state: str = "full") -> str:
     if st == "partial":
         return f"{base}:partial" if base else "partial"
     return base
+
+
+# ---------------------------------------------------------------------------
+# Monotonic Per-Layer Clothing State Machine (prevents back-and-forth undressing)
+# ---------------------------------------------------------------------------
+_WEAR_STATE_RANK: Dict[str, int] = {"full": 0, "partial": 1, "nude": 2}
+_TOP_LAYER_RANK: Dict[str, int] = {
+    "intact": 0,
+    "wet": 1,
+    "undone": 2,   # unbuttoned / askew / slipped off shoulder / rumpled
+    "lifted": 3,   # pulled up / hiked up to mid-torso or under chest
+    "torn": 4,     # explicitly ripped/shredded
+    "removed": 5,  # completely off / topless
+}
+_BRA_LAYER_RANK: Dict[str, int] = {"on": 0, "displaced": 1, "removed": 2}
+_BOTTOM_LAYER_RANK: Dict[str, int] = {
+    "intact": 0,
+    "rumpled": 1,
+    "hiked": 2,          # skirt/shorts hiked up while anchored at waist
+    "lowered_thigh": 3,  # pulled down to hips / mid-thigh
+    "lowered_knees": 4,  # pulled down around knees
+    "lowered_ankles": 5, # pulled down around ankles / floor
+    "removed": 6,        # completely off / bottomless
+}
+_PANTIES_LAYER_RANK: Dict[str, int] = {"on": 0, "aside": 1, "removed": 2}
+_LAYER_RANK_TABLES: Dict[str, Dict[str, int]] = {
+    "top": _TOP_LAYER_RANK,
+    "bra": _BRA_LAYER_RANK,
+    "bottom": _BOTTOM_LAYER_RANK,
+    "panties": _PANTIES_LAYER_RANK,
+}
+
+
+def _is_female_char_obj(c_obj: Optional[Dict[str, Any]]) -> bool:
+    if not isinstance(c_obj, dict):
+        return False
+    txt = f"{c_obj.get('visual_anchor_en') or ''} {c_obj.get('description_th') or ''}".lower()
+    is_f = bool(re.search(r"\b(?:woman|girl|female|lady|mother|wife)\b|หญิง|สาว|แม่|เมีย", txt))
+    is_m = bool(re.search(r"\b(?:man|boy|male|husband|father)\b|ชาย|หนุ่ม|พ่อ|สามี", txt))
+    return is_f and not is_m
+
+
+def _default_clothing_layers(is_female: bool) -> Dict[str, str]:
+    layers = {"top": "intact", "bottom": "intact", "panties": "on"}
+    if is_female:
+        layers["bra"] = "on"
+    return layers
+
+
+def _nude_clothing_layers(is_female: bool) -> Dict[str, str]:
+    layers = {"top": "removed", "bottom": "removed", "panties": "removed"}
+    if is_female:
+        layers["bra"] = "removed"
+    return layers
+
+
+def _has_non_intact_undress_layer(layers: Optional[Dict[str, str]]) -> bool:
+    if not isinstance(layers, dict):
+        return False
+    return (
+        _TOP_LAYER_RANK.get(str(layers.get("top") or "intact"), 0) >= 2
+        or _BRA_LAYER_RANK.get(str(layers.get("bra") or "on"), 0) >= 1
+        or _BOTTOM_LAYER_RANK.get(str(layers.get("bottom") or "intact"), 0) >= 1
+        or _PANTIES_LAYER_RANK.get(str(layers.get("panties") or "on"), 0) >= 1
+    )
+
+
+def _merge_clothing_layers_monotonic(
+    prev_layers: Optional[Dict[str, str]],
+    cur_layers: Optional[Dict[str, str]],
+    is_female: bool,
+) -> Dict[str, str]:
+    """Advance each clothing layer monotonically (never silently re-dress a removed/torn/lowered layer)."""
+    base = _default_clothing_layers(is_female)
+    out: Dict[str, str] = {}
+    for k, default_val in base.items():
+        ranks = _LAYER_RANK_TABLES[k]
+        pv = str((prev_layers or {}).get(k) or default_val)
+        cv = str((cur_layers or {}).get(k) or default_val)
+        if pv not in ranks:
+            pv = default_val
+        if cv not in ranks:
+            cv = default_val
+        out[k] = pv if ranks[pv] >= ranks[cv] else cv
+    return out
+
+
+def _detect_layer_regressions(
+    prev_layers: Optional[Dict[str, str]],
+    cur_layers: Optional[Dict[str, str]],
+) -> List[str]:
+    """Return human-readable descriptions of any layer that regressed (e.g. panties removed -> on)."""
+    if not isinstance(prev_layers, dict) or not isinstance(cur_layers, dict):
+        return []
+    regs: List[str] = []
+    for k, ranks in _LAYER_RANK_TABLES.items():
+        pv = str(prev_layers.get(k) or "")
+        cv = str(cur_layers.get(k) or "")
+        if not pv or not cv or pv not in ranks or cv not in ranks:
+            continue
+        # Only flag meaningful physical regressions (skip wet->intact drying)
+        if k == "top" and ranks[pv] <= 1:
+            continue
+        if ranks[cv] < ranks[pv]:
+            regs.append(f"{k}: {pv}->{cv}")
+    return regs
+
+
+def _extract_clothing_layers_from_text(
+    clause_en: str,
+    beat_th: str,
+    is_female: bool,
+    wear_state: str = "full",
+    prev_layers: Optional[Dict[str, str]] = None,
+    thai_applies: bool = True,
+) -> Dict[str, str]:
+    """Infer concrete per-garment wear layers from EN character clause + TH beat."""
+    if wear_state == "nude":
+        return _nude_clothing_layers(is_female)
+
+    en = str(clause_en or "")
+    th = str(beat_th or "") if thai_applies else ""
+    layers = _default_clothing_layers(is_female)
+
+    # TOP layer
+    if re.search(
+        r"\b(?:topless|shirtless|bare[-\s]chested|top\s+(?:is\s+)?(?:removed|off)|shirt\s+(?:is\s+)?(?:removed|off)|"
+        r"without\s+(?:a\s+)?(?:shirt|top))\b",
+        en,
+        re.IGNORECASE,
+    ) or re.search(r"ถอดเสื้อ|เปลือยท่อนบน|เปลือยอก|ไม่ใส่เสื้อ", th):
+        layers["top"] = "removed"
+    elif re.search(r"\b(?:shirt|top|blouse|dress)\b[^.]{0,35}\b(?:torn|ripped|shredded)\b|\b(?:torn|ripped|shredded)\b[^.]{0,20}\b(?:shirt|top|blouse|dress)\b", en, re.IGNORECASE) or (
+        re.search(r"กระชากเสื้อ[^.]{0,12}ขาด|ฉีกเสื้อ|เสื้อขาด|ชุดขาด|ฉีกชุด|กระชากชุด[^.]{0,12}ขาด", th)
+    ):
+        layers["top"] = "torn"
+    elif re.search(r"\b(?:shirt|top|blouse)\b[^.]{0,35}\b(?:pulled\s+(?:up|high)|lifted\s+up|hiked\s+up|bunched\s+(?:at|under|below))\b", en, re.IGNORECASE) or (
+        re.search(r"ถลกเสื้อ|ดึงเสื้อขึ้น|เลิกเสื้อ|ร่นเสื้อขึ้น", th)
+    ):
+        layers["top"] = "lifted"
+    elif re.search(
+        r"\b(?:unbuttoned|unbuttoning|pulled\s+aside|slipped\s+off\s+(?:one|the)\s+shoulder|hanging\s+loosely\s+off|"
+        r"pulled\s+askew|neckline\s+pulled|partially\s+undone)\b",
+        en,
+        re.IGNORECASE,
+    ) or re.search(r"ปลดกระดุม|แหวกอก|แหวกเสื้อ|เสื้อหลุด|สายเสื้อหลุด|หลุดจากไหล่|เปิดอก", th):
+        layers["top"] = "undone"
+    elif re.search(r"\b(?:soaked|damp|wet)\s+(?:through\s+)?with\s+sweat\b|\bsweat-?(?:soaked|dampened)\b", en, re.IGNORECASE) or (
+        re.search(r"เปียกโชก|เปียกเหงื่อ|เสื้อผ้าเปียก", th)
+    ):
+        layers["top"] = "wet"
+
+    # BRA layer (women only)
+    if is_female:
+        if re.search(r"\b(?:braless|no\s+bra|bra\s+(?:is\s+)?(?:removed|off)|without\s+a\s+bra|bare\s+breasts?)\b", en, re.IGNORECASE) or (
+            re.search(r"ถอด(?:ยกทรง|บรา|ชุดชั้นใน)|โนบรา|ไม่ใส่(?:ยกทรง|บรา|ชุดชั้นใน)", th)
+        ):
+            layers["bra"] = "removed"
+        elif re.search(r"\bbra\b[^.]{0,35}\b(?:unhooked|pulled\s+(?:aside|down|up)|slipped|exposed|visible)\b", en, re.IGNORECASE) or (
+            re.search(r"ปลดตะขอ|ปลดบรา|เปิดบรา|แหวกบรา|บราหลุด", th)
+        ):
+            layers["bra"] = "displaced"
+
+    # BOTTOM layer
+    if re.search(
+        r"\b(?:bottomless|pantless|shorts?\s+(?:are\s+|is\s+)?(?:removed|off)|pants?\s+(?:are\s+|is\s+)?(?:removed|off)|"
+        r"skirt\s+(?:is\s+)?(?:removed|off)|trousers?\s+(?:are\s+)?(?:removed|off))\b",
+        en,
+        re.IGNORECASE,
+    ) or re.search(r"ถอดกางเกง(?!ใน|ชั้นใน)|ถอดกระโปรง|เปลือยท่อนล่าง|ไม่ใส่กางเกง", th):
+        layers["bottom"] = "removed"
+    elif re.search(r"\b(?:around|at|pooled\s+at|gathered\s+around)\s+(?:her|his|the)\s+ankles?\b|\bpooled\s+on\s+the\s+floor\b", en, re.IGNORECASE):
+        layers["bottom"] = "lowered_ankles"
+    elif re.search(r"\b(?:around|at|above)\s+(?:her|his|the)\s+knees?\b", en, re.IGNORECASE):
+        layers["bottom"] = "lowered_knees"
+    elif re.search(
+        r"\b(?:pulled\s+down|lowered|pushed\s+down|slid\s+down)\b[^.]{0,35}\b(?:shorts?|pants?|trousers?|jeans|skirt|thighs?|hips?)\b|"
+        r"\b(?:shorts?|pants?|trousers?|jeans|skirt)\b[^.]{0,35}\b(?:pulled\s+down|lowered|pushed\s+down|mid-?thigh)\b",
+        en,
+        re.IGNORECASE,
+    ) or re.search(r"ร่นกางเกง|ดึงกางเกงลง|รูดกางเกงลง|ดึงกระโปรงลง|ร่นลง", th):
+        layers["bottom"] = "lowered_thigh"
+    elif re.search(r"\b(?:skirt|shorts?|dress)\b[^.]{0,35}\b(?:hiked\s+up|lifted\s+up|pulled\s+up|bunched\s+up)\b", en, re.IGNORECASE) or (
+        re.search(r"เลิกกระโปรง|ถลกกระโปรง|ร่นกระโปรงขึ้น", th)
+    ):
+        layers["bottom"] = "hiked"
+    elif re.search(r"\b(?:rumpled|disheveled)\b[^.]{0,30}\b(?:shorts?|pants?|skirt)\b|\b(?:shorts?|pants?|skirt)\b[^.]{0,20}\b(?:rumpled|disheveled)\b", en, re.IGNORECASE):
+        layers["bottom"] = "rumpled"
+
+    # PANTIES / UNDERWEAR layer
+    if re.search(
+        r"\b(?:no\s+(?:panties|underwear|briefs|boxers)|commando|without\s+(?:panties|underwear)|"
+        r"(?:panties|underwear|briefs|boxers)\s+(?:are\s+|is\s+)?(?:removed|off)|"
+        r"pull(?:s|ed|ing)\s+(?:the\s+)?(?:panties|underwear|briefs|boxers)\s+off)\b",
+        en,
+        re.IGNORECASE,
+    ) or re.search(r"ถอดกางเกงใน|ถอดกกน\.?|ถอดกางเกงชั้นใน|ไม่ใส่กางเกงใน|ไม่ใส่กกน\.?", th):
+        layers["panties"] = "removed"
+    elif re.search(
+        r"\b(?:hooking|hooks?|pulling|pulls?|sliding|slides?|pushing|pushes?)\b[^.]{0,35}\b(?:panties|underwear|briefs|boxers)\b|"
+        r"\b(?:panties|underwear|briefs|boxers)\b[^.]{0,30}\b(?:pulled\s+(?:aside|down)|pushed\s+aside|lowered|around\s+(?:thighs?|knees?|ankles?))\b",
+        en,
+        re.IGNORECASE,
+    ) or re.search(r"ดึง(?:กางเกงใน|กกน\.?|กางเกงชั้นใน)(?:ลง|ออก)|แหวก(?:กางเกงใน|กกน\.?)|ร่น(?:กางเกงใน|กกน\.?)", th):
+        layers["panties"] = "aside"
+
+    # Explicit genital/penetration acts guarantee lower layers are displaced/removed
+    if re.search(
+        r"\b(?:fingers?\s+(?:press|deep|inside|into)[^.]{0,30}(?:vulva|vagina|pussy|groin)|penetrat(?:e|es|ed|ing)|thrust(?:s|ing)?\s+(?:deep|into|inside)|"
+        r"vagina|vulva|pussy)\b",
+        en,
+        re.IGNORECASE,
+    ) or re.search(r"สอดใส่|แหย่(?:เข้าไป)?ในช่องคลอด|ยัดแก่นกาย|กระแทกเข้าใส่|ช่องคลอด|เย็ด|ร่วมรัก", th):
+        if _PANTIES_LAYER_RANK.get(layers["panties"], 0) < 1:
+            layers["panties"] = "aside"
+        if _BOTTOM_LAYER_RANK.get(layers["bottom"], 0) < 2:
+            layers["bottom"] = "lowered_thigh"
+
+    # Explicit torn chest/breasts implies bra/top exposed
+    if is_female and layers["top"] in ("torn", "removed") and re.search(r"เผย(?:ให้เห็น)?(?:ทรวงอก|หน้าอก|ปทุมถัน|เต้านม)", th):
+        if _BRA_LAYER_RANK.get(layers["bra"], 0) < 1:
+            layers["bra"] = "displaced"
+
+    if prev_layers:
+        layers = _merge_clothing_layers_monotonic(prev_layers, layers, is_female)
+    return layers
+
+
+def _format_clothing_layers_en(layers: Optional[Dict[str, str]], is_female: bool) -> str:
+    if not isinstance(layers, dict) or not layers:
+        return ""
+    order = ("top", "bra", "bottom", "panties") if is_female else ("top", "bottom", "panties")
+    parts: List[str] = []
+    for k in order:
+        val = str(layers.get(k) or "").strip()
+        if not val:
+            continue
+        label_k = "briefs" if (k == "panties" and not is_female) else k
+        parts.append(f"{label_k}={val.upper()}" if val in ("removed", "torn", "lowered_ankles") else f"{label_k}={val}")
+    return ", ".join(parts)
+
+
+# 5-Stage One-Way "Gift-Unwrapping" Ladder (0 -> 1 -> 2 -> 3 -> 4)
+# Stage 0: full       (ชุดเต็ม/เรียบร้อย — เปียกเหงื่อก็ยังอยู่ stage 0!)
+# Stage 1: disheveled (หลุดลุ่ย/ปลดกระดุม/เปิดไหล่/ถลก/ร่นขึ้นลง/ขาด — ยังใส่ชุดนอกอยู่)
+# Stage 2: underwear  (เหลือแต่ชุดชั้นใน — ถอดชุดนอกออกแล้ว แต่ยังใส่บรา/กกน. หรือบ็อกเซอร์)
+# Stage 3: half_nude  (เปลือยครึ่งตัว — ถอดบรา/เปลือยอก หรือ ถอดกกน./เปลือยท่อนล่าง อย่างใดอย่างหนึ่ง)
+# Stage 4: nude       (โป๊เปลือยหมด — ถอดครบทุกชิ้น ไม่เหลือเสื้อผ้า/ชั้นใน)
+_UNWRAP_STAGE_NAMES: Dict[int, str] = {
+    0: "full",
+    1: "disheveled",
+    2: "underwear",
+    3: "half_nude",
+    4: "nude",
+}
+_UNWRAP_STAGE_DESC_EN: Dict[int, str] = {
+    0: "STAGE 0 FULL (neatly/fully clothed)",
+    1: "STAGE 1 DISHEVELED (outer clothes still on body, undone/slipped/hiked/lowered/torn)",
+    2: "STAGE 2 UNDERWEAR ONLY (outer garment removed; plain bra/panties or briefs still on)",
+    3: "STAGE 3 HALF-NUDE (bra or panties/bottom completely removed; keep that half BARE)",
+    4: "STAGE 4 COMPLETELY NUDE (zero clothing, zero underwear)",
+}
+
+
+def _compute_unwrap_stage(
+    layers: Optional[Dict[str, str]],
+    wear_state: str = "full",
+    is_female: bool = False,
+) -> Tuple[int, str, str]:
+    """Derive monotonic gift-unwrapping stage (stage_int, stage_name, stage_sublabel)."""
+    if str(wear_state or "").strip().lower() == "nude":
+        return 4, "nude", "nude"
+    if not isinstance(layers, dict) or not layers:
+        if str(wear_state or "").strip().lower() == "partial":
+            return 1, "disheveled", "disheveled"
+        return 0, "full", "full"
+
+    top = str(layers.get("top") or "intact")
+    bra = str(layers.get("bra") or "on") if is_female else "removed"
+    bottom = str(layers.get("bottom") or "intact")
+    panties = str(layers.get("panties") or "on")
+
+    top_bare = (top == "removed") and (not is_female or bra == "removed")
+    bottom_bare = (bottom == "removed") and (panties == "removed")
+
+    if top_bare and bottom_bare:
+        return 4, "nude", "nude"
+    if (is_female and bra == "removed") or panties == "removed":
+        if top_bare and not bottom_bare:
+            return 3, "half_nude", "topless"
+        if bottom_bare and not top_bare:
+            return 3, "half_nude", "bottomless"
+        return 3, "half_nude", "half_nude"
+    if top == "removed" or bottom == "removed":
+        return 2, "underwear", "underwear"
+    if _has_non_intact_undress_layer(layers) or str(wear_state or "").strip().lower() == "partial":
+        return 1, "disheveled", "disheveled"
+    return 0, "full", "full"
+
+
+def _format_unwrap_stage_lock_en(stage_int: int, stage_sublabel: str) -> str:
+    base = _UNWRAP_STAGE_DESC_EN.get(stage_int, _UNWRAP_STAGE_DESC_EN[0])
+    if stage_int == 3 and stage_sublabel in ("topless", "bottomless"):
+        return f"STAGE 3 HALF-NUDE ({stage_sublabel.upper()} — keep that half completely bare!)"
+    return base
+
+
+_LOCATION_INTERIOR_CUES: List[Tuple[str, re.Pattern[str]]] = [
+    ("tent", re.compile(r"เต็นท์|\bcanvas\s+tent\b|\binside\s+(?:a|the)\s+(?:dim\w*\s+)?tent\b", re.IGNORECASE)),
+    ("truck_bed", re.compile(r"ท้ายรถกระบะ|เบาะรถกระบะ|\bpickup\s+truck\b|\btruck(?:'s)?\s+(?:cargo\s+)?bed\b", re.IGNORECASE)),
+    ("bedroom", re.compile(r"ห้องนอน|\bbedroom\b|\bon\s+the\s+bed\b", re.IGNORECASE)),
+    ("bathroom", re.compile(r"ห้องน้ำ|\bbathroom\b|\bshower\b", re.IGNORECASE)),
+    ("car", re.compile(r"ในรถ|เบาะหลัง|\bback\s*seat\b|\binside\s+the\s+car\b", re.IGNORECASE)),
+]
+
+
+def _detect_interior_tag(text: str) -> str:
+    t = str(text or "")
+    for key, pat in _LOCATION_INTERIOR_CUES:
+        if pat.search(t):
+            return key
+    return ""
 
 
 SLEEPING_BEAT_RE = re.compile(
@@ -2146,6 +2619,68 @@ def infer_sleeping_chars_across_shots(
     return result
 
 
+def _levenshtein_bounded(a: str, b: str, limit: int = 2) -> int:
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, start=1):
+        cur = [i]
+        row_min = i
+        for j, cb in enumerate(b, start=1):
+            cost = 0 if ca == cb else 1
+            val = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            cur.append(val)
+            if val < row_min:
+                row_min = val
+        if row_min > limit:
+            return limit + 1
+        prev = cur
+    return prev[-1]
+
+
+def _repair_corrupted_char_tags(kp: str, char_map: Dict[str, Dict[str, Any]]) -> str:
+    """Repair unambiguous LLM typos inside [char_...] tags (e.g. [char_2int_2f59f3] -> [char_2f59f3])."""
+    if not kp or not char_map:
+        return kp
+    valid_ids = {str(k) for k in char_map.keys() if str(k)}
+    valid_lower = {v.lower(): v for v in valid_ids}
+    suffix_map: Dict[str, str] = {}
+    for vid in valid_ids:
+        parts = vid.split("_", 1)
+        if len(parts) == 2 and len(parts[1]) >= 4:
+            suffix_map[parts[1].lower()] = vid
+
+    def _repl(m: re.Match[str]) -> str:
+        raw_tag = m.group(1)
+        low = raw_tag.lower()
+        if low in valid_lower:
+            return f"[{valid_lower[low]}]"
+        # 1. Contains a full valid ID or suffix verbatim (e.g. char_2int_2f59f3)
+        sub_hits = [vid for vid in valid_ids if vid.lower() in low]
+        if len(sub_hits) == 1:
+            return f"[{sub_hits[0]}]"
+        suf_hits = [vid for suf, vid in suffix_map.items() if len(suf) >= 5 and suf in low]
+        if len(suf_hits) == 1:
+            return f"[{suf_hits[0]}]"
+        # 2. Unique Levenshtein distance <= 2 on suffix (e.g. char_2f5ym3 -> char_2f59f3, char_cd3lag6 -> char_cd3356)
+        raw_suf = low.split("_", 1)[1] if "_" in low else low
+        if len(raw_suf) >= 5:
+            scored: List[Tuple[int, str]] = []
+            for suf, vid in suffix_map.items():
+                d = _levenshtein_bounded(raw_suf, suf, limit=2)
+                if d <= 2:
+                    scored.append((d, vid))
+            if scored:
+                scored.sort(key=lambda x: x[0])
+                if len(scored) == 1 or scored[0][0] < scored[1][0]:
+                    return f"[{scored[0][1]}]"
+        return m.group(0)
+
+    return re.sub(r"\[(char_[a-z0-9_]+)\]", _repl, kp, flags=re.IGNORECASE)
+
+
 def sanitize_shot_prompt_deterministic(
     keyframe_prompt_en: str,
     thai_story_beat: str = "",
@@ -2158,7 +2693,9 @@ def sanitize_shot_prompt_deterministic(
     if not kp:
         return ""
 
-    # 1. Strip unclosed trailing bracket tags, leaked Thai characters & ambiguous footwear words
+    # 1. Repair corrupted [char_id] tags, strip unclosed trailing bracket tags, leaked Thai & ambiguous footwear
+    if char_map:
+        kp = _repair_corrupted_char_tags(kp, char_map)
     kp = re.sub(r"\[char_[a-z0-9_]*$", "", kp, flags=re.IGNORECASE).strip()
     kp = re.sub(r"[\u0E00-\u0E7F]+", "", kp)
     kp = re.sub(r"\b(?:rubber\s+)?thong\s+sandals\b", "flip-flop sandals", kp, flags=re.IGNORECASE)
@@ -2579,6 +3116,44 @@ def audit_shot_physics(
                 "State concrete garment physics: anchor point (shoulders/waist), bunched/gathered fabric folds, ONE exact height (mid-torso/under-chest/waist/hips/mid-thigh/knees/ankles/floor), exact color/fabric matching outfit, and inner layer (plain underwear/bra/panties unless text specifies no underwear).",
             )
         )
+
+    # 9C. Hand-Under-Clothing Occlusion & Fabric Tenting (hand reaching under intact clothes)
+    has_hand_under_garment = bool(
+        re.search(
+            r"\b(?:hand|palm|fingers?|forearm|wrist)\b[^.]{0,55}\b(?:under|underneath|beneath|up\s+under|down\s+into|inside)\s+(?:(?:his|her|their|the)\s+)?(?:[a-z0-9,\-]+\s+){0,8}(?:shirt|t-?shirt|top|blouse|sweater|hoodie|dress|skirt|shorts|pants|trousers|jeans|hem|collar|neckline|waistband|bra|panties|underwear|clothes|clothing)\b",
+            kp,
+            re.IGNORECASE,
+        )
+    )
+    if has_hand_under_garment:
+        has_contradiction = bool(
+            re.search(
+                r"\b(?:through\s+(?:the\s+)?unbuttoned|squeez(?:e|es|ing)\b[^.]{0,45}\bthrough\s+(?:the\s+)?(?:unbuttoned\s+)?fabric)\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        has_hidden_edge = bool(
+            re.search(
+                r"\b(?:(?:completely\s+|fully\s+)?hidden\s+(?:under|underneath|beneath|inside)|concealed\s+(?:under|underneath|beneath)|occluded|cut\s+off\s+by|wrapped\s+over\s+(?:his|her|the)\s+wrist|shadowed\s+gap|no\s+bare\s+fingers|disappear(?:s|ed|ing)?\s+behind\s+(?:the\s+)?(?:slightly\s+)?(?:lifted\s+)?(?:bottom\s+|side\s+)?(?:hem|edge|collar|neckline|waistband))\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        has_tenting = bool(
+            re.search(
+                r"\b(?:hand-?shaped\s+(?:bulge|contour|outline|imprint)|fabric\s+tent(?:s|ed|ing)?|tent(?:s|ed|ing)\s+(?:outward|the\s+fabric|the\s+shirt|the\s+top)|raised\s+(?:hand-?shaped|contour|mound|fabric)|(?:bulge|bulging)\s+(?:outward|under|beneath|in\s+the\s+fabric|of\s+the\s+fabric|across\s+the\s+(?:chest|shirt|top))|push(?:es|ed|ing)\s+outward\s+from\s+(?:beneath|underneath|inside)|press(?:es|ed|ing)\s+from\s+(?:beneath|underneath|inside)|radiating\s+(?:tension\s+)?(?:creases?|folds?|wrinkles?)|tension\s+(?:creases?|folds?)|taut\s+(?:fabric|cloth|creases?|folds?))\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        if has_contradiction or not (has_hidden_edge and has_tenting):
+            issues.append(
+                (
+                    "hand_under_clothing_occlusion",
+                    "Keep outer garment intact & opaque (avoid contradicting 'unbuttoned' + 'inside collar' + 'through fabric'); state ONE entry edge (bottom hem/side hem/loose neckline/waistband) with forearm/wrist disappearing behind the lifted fabric edge (shadowed gap), hand & fingers completely hidden underneath (no bare fingers visible outside), and a raised hand-shaped bulge/fabric tenting with taut radiating creases pushing outward.",
+                )
+            )
 
     # 10. Tangled Crowd Anatomy Risk
     if re.search(r"\b(?:over\s+ten|ten\s+|several\s+men|multiple\s+men)\b", kp, re.IGNORECASE) and re.search(
@@ -3279,6 +3854,7 @@ def audit_storyboard_wardrobe_continuity(
     initial_wardrobe_state: Optional[Dict[str, Dict[str, str]]] = None,
     prev_shot_meta: Optional[Dict[str, Any]] = None,
     scene_outfits_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    loc_lookup: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Tuple[Dict[int, List[Tuple[str, str]]], Dict[int, Dict[str, str]]]:
     """Detect mid-scene random wardrobe flips and prompt-vs-wardrobe mismatches.
 
@@ -3339,27 +3915,41 @@ def audit_storyboard_wardrobe_continuity(
         cids = [str(c) for c in (shot.get("character_ids") or []) if str(c) in char_lookup]
 
         is_same_scene = False
+        has_redress = bool(REDRESS_BEAT_RE.search(f"{beat_title} {kp}"))
+        cur_transition = str(shot.get("scene_transition") or "").strip().lower()
+        cur_ch = int(shot.get("chapter_index") or 0)
         if prev_meta is not None:
-            prev_loc = str(prev_meta.get("location_id") or "").strip()
-            has_jump = bool(SCENE_JUMP_RE.search(beat_title))
-            if cur_loc and prev_loc:
-                is_same_scene = (cur_loc == prev_loc) and not has_jump
-            else:
-                is_same_scene = (not has_jump) and (
-                    cont_mode == "continue_prev" or _lighting_similar(cur_lighting, str(prev_meta.get("lighting_lock_en") or ""))
-                )
+            is_same_scene, _sc_reason = _resolve_scene_continuity(
+                cur_loc=cur_loc,
+                prev_loc=str(prev_meta.get("location_id") or "").strip(),
+                cur_ch=cur_ch,
+                prev_ch=int(prev_meta.get("chapter_index") or 0),
+                cur_transition=cur_transition,
+                cur_beat_title=beat_title,
+                cur_kp=kp,
+                prev_beat_title=str(prev_meta.get("beat_title") or ""),
+                prev_kp=str(prev_meta.get("kp") or ""),
+                cur_lighting=cur_lighting,
+                prev_lighting=str(prev_meta.get("lighting_lock_en") or ""),
+                cur_cont_mode=cont_mode,
+                loc_lookup=loc_lookup,
+            )
 
         for cid in cids:
             c_obj = char_lookup[cid]
+            is_female = _is_female_char_obj(c_obj)
             variants = _effective_variants_for_char(cid, c_obj)
             cur_base, cur_state = parse_wardrobe_entry(str(wardrobe_map.get(cid) or ""))
             prev_entry = rolling_state.get(cid) or {}
             prev_base = str(prev_entry.get("base_outfit_id") or "").strip()
+            prev_state = str(prev_entry.get("wear_state") or "full").strip().lower()
+            prev_layers = prev_entry.get("clothing_layers") if isinstance(prev_entry.get("clothing_layers"), dict) else None
+
+            has_completed_change = bool(EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE.search(beat_title))
+            is_only_prospective = bool(PROSPECTIVE_OUTFIT_CHANGE_RE.search(beat_title)) and not has_completed_change
 
             flipped_invalid = False
             if is_same_scene and prev_base and cur_base and cur_base != prev_base and cur_state != "nude":
-                has_completed_change = bool(EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE.search(beat_title))
-                is_only_prospective = bool(PROSPECTIVE_OUTFIT_CHANGE_RE.search(beat_title)) and not has_completed_change
                 new_w = _lookup_variant(variants, cur_base)
                 matches_new_kw = False
                 if new_w:
@@ -3428,19 +4018,96 @@ def audit_storyboard_wardrobe_continuity(
                             )
                             break
 
-            # Advance rolling state (never commit an invalid flip)
+            # Monotonic wear-state non-regression: never silently put clothes back on in the same scene
+            changed_to_new_outfit = bool(
+                prev_base and cur_base and cur_base != prev_base and not flipped_invalid and has_completed_change
+            )
+            if is_same_scene and not has_redress and not changed_to_new_outfit:
+                if _WEAR_STATE_RANK.get(cur_state, 0) < _WEAR_STATE_RANK.get(prev_state, 0):
+                    locked_state = prev_state
+                    expected_entry = "nude" if locked_state == "nude" else format_wardrobe_entry(effective_base, locked_state)
+                    enforced_fixes.setdefault(idx_s, {})[cid] = expected_entry
+                    issues_by_shot.setdefault(idx_s, []).append(
+                        (
+                            f"unexpected_redress:{cid}",
+                            f"[{cid}] ({c_obj.get('name', cid)}) was '{prev_state}' in the previous shot of the same scene and did NOT re-dress — "
+                            f"keep wardrobe['{cid}']='{expected_entry}' and do NOT put removed clothes back on [{cid}].",
+                        )
+                    )
+                    cur_state = locked_state
+
+            # Per-layer monotonic tracking & 5-stage gift-unwrapping regression check
+            raw_cur_layers = _extract_clothing_layers_from_text(
+                clause_en=char_clause_raw or (kp if len(cids) == 1 else ""),
+                beat_th=beat_title,
+                is_female=is_female,
+                wear_state=cur_state,
+                prev_layers=None,
+                thai_applies=(len(cids) == 1 or str(c_obj.get("name") or "") in beat_title or (is_female and bool(re.search(r"เธอ|พิม|เมีย|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_title)))),
+            )
+            prev_stage_int = int(prev_entry.get("unwrap_stage", -1)) if isinstance(prev_entry, dict) else -1
+            if prev_stage_int < 0:
+                prev_stage_int, _, _ = _compute_unwrap_stage(prev_layers, prev_state, is_female)
+            cur_stage_int, cur_stage_name, cur_stage_sub = _compute_unwrap_stage(raw_cur_layers, cur_state, is_female)
+
+            if is_same_scene and not has_redress and not changed_to_new_outfit and prev_layers:
+                if cur_stage_int < prev_stage_int:
+                    _, prev_stage_name, prev_stage_sub = _compute_unwrap_stage(prev_layers, prev_state, is_female)
+                    issues_by_shot.setdefault(idx_s, []).append(
+                        (
+                            f"unwrap_stage_regression:{cid}",
+                            f"[{cid}] unwrapped stage regressed like re-wrapping a gift: "
+                            f"stage {prev_stage_int} ({prev_stage_sub}) -> stage {cur_stage_int} ({cur_stage_sub}) — "
+                            f"clothing MUST progress strictly one-way (0:full -> 1:disheveled -> 2:underwear -> 3:half_nude -> 4:nude) "
+                            f"until scene/location/day change or explicit redressing!",
+                        )
+                    )
+                regs = _detect_layer_regressions(prev_layers, raw_cur_layers)
+                if regs and (clause_is_undressed or cur_state in ("partial", "nude")):
+                    # Only flag major layer regressions when the prompt explicitly puts back a removed/lowered garment
+                    major_regs = [
+                        r for r in regs
+                        if ("removed->" in r) or ("torn->" in r) or ("lowered_ankles->" in r) or ("lowered_knees->" in r)
+                    ]
+                    if major_regs:
+                        merged_hint = _merge_clothing_layers_monotonic(prev_layers, raw_cur_layers, is_female)
+                        issues_by_shot.setdefault(idx_s, []).append(
+                            (
+                                f"clothing_layer_regression:{cid}",
+                                f"[{cid}] garment layers regressed in the same scene ({', '.join(major_regs)}) without redressing — "
+                                f"keep exact layer state: {_format_clothing_layers_en(merged_hint, is_female)}.",
+                            )
+                        )
+                next_layers = _merge_clothing_layers_monotonic(prev_layers, raw_cur_layers, is_female)
+                next_stage_int, next_stage_name, next_stage_sub = _compute_unwrap_stage(next_layers, cur_state, is_female)
+                if next_stage_int < prev_stage_int:
+                    next_stage_int = prev_stage_int
+                    next_stage_name = _UNWRAP_STAGE_NAMES.get(next_stage_int, cur_stage_name)
+                    next_stage_sub = next_stage_name
+            else:
+                next_layers = raw_cur_layers
+                next_stage_int, next_stage_name, next_stage_sub = cur_stage_int, cur_stage_name, cur_stage_sub
+
+            # Advance rolling state (never commit an invalid flip or silent redress)
             next_base = prev_base if flipped_invalid else (cur_base or prev_base)
             if not next_base and variants:
                 next_base = str(variants[0].get("id") or "")
             rolling_state[cid] = {
                 "base_outfit_id": next_base,
                 "wear_state": cur_state,
+                "clothing_layers": next_layers,
+                "unwrap_stage": next_stage_int,
+                "unwrap_stage_name": next_stage_name,
+                "unwrap_stage_sub": next_stage_sub,
             }
 
         prev_meta = {
             "location_id": cur_loc,
+            "chapter_index": cur_ch,
             "lighting_lock_en": cur_lighting,
             "continuity_mode": cont_mode,
+            "beat_title": beat_title,
+            "kp": kp,
         }
 
     return issues_by_shot, enforced_fixes
@@ -3532,6 +4199,9 @@ def build_empty_shot(
     needs_pose_ref = bool(raw.get("needs_pose_ref", False))
     pose_hint_en = str(raw.get("pose_hint_en") or "").strip()[:220]
 
+    raw_tr = str(raw.get("scene_transition") or "").strip().lower()
+    scene_transition = raw_tr if raw_tr in VALID_SCENE_TRANSITIONS else ""
+
     shot_out: Dict[str, Any] = {
         "shot_id": shot_id,
         "shot_code": f"ch{chapter_index:02d}_sh{shot_id:03d}",
@@ -3548,6 +4218,7 @@ def build_empty_shot(
         "mood": str(raw.get("mood") or "Cinematic").strip(),
         "framing_focus": infer_framing_focus(raw),
         "continuity_mode": cont,
+        **({"scene_transition": scene_transition} if scene_transition else {}),
         "estimated_duration_sec": dur_int,
         "lighting_lock_en": str(raw.get("lighting_lock_en") or "consistent cinematic lighting").strip(),
         "keyframe_prompt_en": str(raw.get("keyframe_prompt_en") or "").strip(),
@@ -3579,6 +4250,7 @@ def _compute_rolling_wardrobe_state(
     shots_so_far: List[Dict[str, Any]],
     char_lookup: Dict[str, Dict[str, Any]],
     scene_outfits_map: Optional[Dict[str, Dict[str, Any]]] = None,
+    loc_lookup: Optional[Dict[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """Compute persistent rolling wardrobe lock for ALL characters seen across prior shots.
 
@@ -3602,6 +4274,7 @@ def _compute_rolling_wardrobe_state(
         c_obj = char_lookup.get(cid_k) or {}
         return "ชุดหลัก", str(c_obj.get("default_outfit_en") or "").strip()
 
+    prev_shot_ref: Optional[Dict[str, Any]] = None
     for s in sorted(shots_so_far, key=lambda x: int(x.get("shot_id", 0) or 0)):
         if not isinstance(s, dict):
             continue
@@ -3612,38 +4285,106 @@ def _compute_rolling_wardrobe_state(
         sid = int(s.get("shot_id", 0) or 0)
         ch_idx = int(s.get("chapter_index", 0) or 0)
         kp_s = str(s.get("keyframe_prompt_en") or "")
-        beat_s = f"{s.get('title') or ''} {s.get('thai_story_beat') or ''}".strip()
+        beat_s = f"{s.get('title') or ''} {s.get('thai_story_beat') or ''} {s.get('dialogue_or_narration_th') or ''}".strip()
         vis_s = [str(c) for c in (s.get("character_ids") or []) if str(c) in char_lookup]
+        cur_interior = _detect_interior_tag(f"{beat_s} {kp_s}")
+        has_redress = bool(REDRESS_BEAT_RE.search(f"{beat_s} {kp_s}"))
+        has_outfit_change = bool(EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE.search(beat_s))
+        if prev_shot_ref is None:
+            same_scene_s = True
+        else:
+            same_scene_s, _sc_r = _resolve_scene_continuity(
+                cur_loc=loc_id,
+                prev_loc=str(prev_shot_ref.get("location_id") or ""),
+                cur_ch=ch_idx,
+                prev_ch=int(prev_shot_ref.get("chapter_index") or 0),
+                cur_transition=str(s.get("scene_transition") or ""),
+                cur_beat_title=beat_s,
+                cur_kp=kp_s,
+                prev_beat_title=str(prev_shot_ref.get("beat_s") or ""),
+                prev_kp=str(prev_shot_ref.get("kp_s") or ""),
+                cur_lighting=str(s.get("lighting_lock_en") or ""),
+                prev_lighting=str(prev_shot_ref.get("lighting") or ""),
+                cur_cont_mode=str(s.get("continuity_mode") or "new_cut"),
+                loc_lookup=loc_lookup,
+            )
+        saved_layers_map = s.get("clothing_layers") if isinstance(s.get("clothing_layers"), dict) else {}
+
         for wcid, wval in raw_w.items():
             cid_s = str(wcid).strip()
             if cid_s not in char_lookup:
                 continue
+            c_obj_s = char_lookup[cid_s]
+            is_female_s = _is_female_char_obj(c_obj_s)
             base_oid, wstate = parse_wardrobe_entry(str(wval or ""))
             if not base_oid and wstate != "nude":
                 continue
+            c_clause = _extract_char_prompt_clause(kp_s, cid_s)
             # Promote stale 'full' tags when the shot prompt/beat explicitly depicts nudity or torn/undressed clothes
             if wstate == "full":
-                c_clause = _extract_char_prompt_clause(kp_s, cid_s)
                 if (c_clause and FULL_NUDITY_PROMPT_RE.search(c_clause)) or (
                     len(vis_s) == 1 and FULL_NUDITY_BEAT_RE.search(beat_s)
                 ):
                     wstate = "nude"
                 elif c_clause and _is_char_undressed_or_disrupted(kp_s, cid_s, shot=None):
                     wstate = "partial"
-            prev_base = str((rolling.get(cid_s) or {}).get("base_outfit_id") or "").strip()
+            prev_meta = rolling.get(cid_s) or {}
+            prev_base = str(prev_meta.get("base_outfit_id") or "").strip()
+            prev_state = str(prev_meta.get("wear_state") or "full").strip().lower()
+            prev_layers = prev_meta.get("clothing_layers") if isinstance(prev_meta.get("clothing_layers"), dict) else None
             eff_base = base_oid or prev_base
+            switched_outfit = bool(prev_base and eff_base and eff_base != prev_base and has_outfit_change)
+
+            # Enforce monotonic non-regression within the same scene OR nested micro-container (sub_space)
+            # Real location/zone changes (e.g. mall -> restroom -> parking lot) reset cleanly!
+            if prev_meta and same_scene_s and not has_redress and not switched_outfit:
+                if _WEAR_STATE_RANK.get(wstate, 0) < _WEAR_STATE_RANK.get(prev_state, 0):
+                    wstate = prev_state
+
+            saved_l = saved_layers_map.get(cid_s) if isinstance(saved_layers_map.get(cid_s), dict) else None
+            thai_applies_s = (
+                len(vis_s) == 1
+                or (bool(c_obj_s.get("name")) and str(c_obj_s["name"]) in beat_s)
+                or (is_female_s and bool(re.search(r"เธอ|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_s)))
+            )
+            extracted_l = _extract_clothing_layers_from_text(
+                clause_en=c_clause or (kp_s if len(vis_s) == 1 else ""),
+                beat_th=beat_s,
+                is_female=is_female_s,
+                wear_state=wstate,
+                prev_layers=saved_l,
+                thai_applies=thai_applies_s,
+            )
+            if prev_meta and same_scene_s and not has_redress and not switched_outfit and prev_layers:
+                eff_layers = _merge_clothing_layers_monotonic(prev_layers, extracted_l, is_female_s)
+            else:
+                eff_layers = extracted_l
+
             label_th, desc_en = _resolve_outfit_desc(cid_s, eff_base)
             if wstate == "nude":
                 desc_en = "COMPLETELY NUDE — ZERO clothing on body"
+            stage_int, stage_name, stage_sub = _compute_unwrap_stage(eff_layers, wstate, is_female_s)
             rolling[cid_s] = {
                 "base_outfit_id": eff_base,
                 "wear_state": wstate,
+                "clothing_layers": eff_layers,
+                "unwrap_stage": stage_int,
+                "unwrap_stage_name": stage_name,
+                "unwrap_stage_sub": stage_sub,
                 "label_th": label_th,
                 "outfit_prompt_en": desc_en,
                 "last_shot_id": sid,
                 "location_id": loc_id,
+                "interior_tag": cur_interior,
                 "chapter_index": ch_idx,
             }
+        prev_shot_ref = {
+            "location_id": loc_id,
+            "chapter_index": ch_idx,
+            "beat_s": beat_s,
+            "kp_s": kp_s,
+            "lighting": str(s.get("lighting_lock_en") or ""),
+        }
     return rolling
 
 
@@ -4105,6 +4846,17 @@ def expand_shot_prompt_pass2(
             "wear_state": wstate,
             "locked_outfit_en": o_desc,
         }
+        shot_layers_map = shot.get("clothing_layers") if isinstance(shot.get("clothing_layers"), dict) else {}
+        c_layers = shot_layers_map.get(cid)
+        if isinstance(c_layers, dict) and c_layers and wstate != "full":
+            is_fem_p2 = _is_female_char_obj(c_obj)
+            st_i_p2, _st_n_p2, st_sub_p2 = _compute_unwrap_stage(c_layers, wstate, is_fem_p2)
+            layer_str = _format_clothing_layers_en(c_layers, is_fem_p2)
+            if layer_str:
+                card["clothing_layers_lock"] = (
+                    f"{_format_unwrap_stage_lock_en(st_i_p2, st_sub_p2)} | {layer_str} — "
+                    f"ONE-WAY GIFT-UNWRAPPING LOCK: NEVER put REMOVED/TORN/LOWERED garments back on!"
+                )
         if cid in sleep_set:
             card["eye_state_lock"] = "ASLEEP / UNCONSCIOUS — MUST write 'eyes completely closed'"
         char_cards.append(card)
@@ -4140,6 +4892,13 @@ def expand_shot_prompt_pass2(
         "When clothes are pulled up, hiked up, pulled down, unbuttoned, or removed, ALWAYS state (a) exact outer garment color/fabric matching the locked outfit, (b) intact anchor point (shoulders/collar/waistband), (c) bunched/gathered/pooled fabric folds at ONE exact height (`mid-torso`, `just below the chest`, `above collarbone`, `waist/hips`, `mid-thigh`, `above knees`, `around ankles`, or `pooled on the floor` — NEVER leave skirts/shirts vague or floating; legs stay inside leg openings unless fully stepped out), and (d) what is placed aside if removed. "
         "Normally humans wear **plain everyday underwear underneath outer clothes** — **women: 2 pieces (bra + panties); men: 1 piece only (briefs/boxers, NO bra/assumed undershirt)** — **UNLESS** the excerpt explicitly says no underwear (`ไม่ใส่ชุดชั้นใน`/`โนบรา`/`ไม่ใส่ยกทรง`/`ไม่ใส่กางเกงใน`/`braless`/`no panties`/`commando`): "
         "hide underwear when fully clothed; lifting/unbuttoning a **woman's** top reveals her **bra** first (bare breasts ONLY if braless or bra also moved/removed), while lifting/unbuttoning a **man's** shirt reveals his **bare chest** directly (unless an undershirt is stated); hiking up a skirt or lowering pants/shorts reveals **panties** (women) or **briefs/boxers** (men) first (bare groin ONLY if no underwear or underwear also moved/removed). Keep underwear plain (not flashy lace unless described) and consistent across consecutive shots.\n"
+        "4D. HAND-UNDER-CLOTHING OCCLUSION & FABRIC TENTING (ล้วงมือใต้เสื้อ / สอดมือเข้าในเสื้อ-กระโปรง-กางเกง โดยไม่ได้ถอดออก): "
+        "When a hand reaches/slips underneath clothing that stays WORN & INTACT, NEVER describe hidden fingers touching bare skin directly and NEVER contradict states with `unbuttoned`/`pulled aside`/`open`/`through the fabric`. Describe ONLY visible surface geometry: "
+        "(a) outer garment stays worn intact & opaque (`full` — use `partial` only if already disheveled), "
+        "(b) ONE concrete entry edge (`bottom hem at waist`, `side hem`, `loose neckline/collar`, or `waistband`) with the visible forearm/wrist angled inward and disappearing cleanly behind the lifted fabric edge casting a narrow shadowed gap over the wrist, "
+        "(c) explicitly state hand & fingers are **completely hidden underneath the opaque fabric** (zero bare fingers visible outside), and "
+        "(d) describe **fabric tenting / a raised hand-shaped bulge pushing outward from beneath the cloth with taut radiating tension creases** over the exact target area (chest/waist/hip/thigh). "
+        "Add `hand clipping through clothes, fingers floating on top of shirt, extra hand, open unbuttoned shirt, torn fabric` to `negative_prompt_en`.\n"
         "5. STATIC GRIP GEOMETRY FOR HANDS & PROPS (ZERO FLOATING OBJECTS / ZERO DEFORMED HANDS): "
         "First fill `action_blocking` for every visible character with concrete static geometry: "
         "`spatial_slot`, `body_facing` (angle + target), `right_hand` (exact fingers/palm + grip point + height/surface), "
@@ -4439,6 +5198,17 @@ def _build_storyboard_sys_prompt(
             "When a skirt is hiked up or pants/shorts are pulled down, reveal **panties** (women) or **briefs/boxers** (men) first — do NOT jump straight to bare groin unless no underwear or the underwear is also pulled aside/down/removed. "
             "Use plain, modest, everyday underwear (not flashy lace lingerie unless the text explicitly describes it) and keep its color/style (or `no underwear` state) consistent across consecutive shots!"
         )
+    if HAND_UNDER_CLOTHING_BEAT_RE.search(txt):
+        active_packs.append("hand_under_clothing")
+        clothing_mark_rules.append(
+            "   - HAND-UNDER-CLOTHING OCCLUSION & FABRIC TENTING (CRITICAL — INTACT GARMENT, ZERO CLIPPING!): "
+            "If the excerpt says a hand reaches/slips underneath clothes (`ล้วงมือใต้เสื้อ`, `สอดมือเข้าในเสื้อ`, `ลูบไล้ใต้กระโปรง`, `มุดใต้ขอบเอว`) WITHOUT removing/unbuttoning them: "
+            "(1) KEEP the outer garment intact & opaque — do NOT write `unbuttoned`, `pulled aside`, `open`, `exposed bare skin`, or mix `inside collar` + `squeezing through fabric` in the same shot! "
+            "(2) State ONE concrete entry point (`bottom hem at waist`, `side hem`, `loose neckline/collar`, or `waistband`). Describe the visible forearm/wrist angled inward and disappearing cleanly behind the slightly lifted fabric edge, which wraps tightly over the wrist with a narrow shadowed gap. "
+            "(3) Explicitly write that the **hand and fingers are completely hidden underneath the opaque fabric** (no bare fingers visible on top of the cloth). "
+            "(4) Describe visible surface physics: **a distinct raised hand-shaped bulge / fabric tenting pushing outward from beneath the cloth with taut radiating tension creases** over the chest, waist, hip, or inner thigh. "
+            "(5) Keep the arm pressed naturally close against the body from below/the side (never floating), and add `hand clipping through clothes, fingers on top of fabric, extra hand, open unbuttoned shirt, ripped clothing` to `negative_prompt_en`."
+        )
     if SKIN_MARKS_BEAT_RE.search(txt) or SKIN_MARKS_EN_RE.search(txt):
         active_packs.append("skin_marks")
         clothing_mark_rules.append(
@@ -4489,6 +5259,10 @@ def _build_storyboard_sys_prompt(
         "   - Populate `action_blocking` per visible char (`spatial_slot`, `body_facing`, `right_hand`, `left_hand`, `prop_contact`) with static grip geometry (never vague 'holding'/'grabbing') and mirror it in `keyframe_prompt_en`. Natural proportions only (no 'voluptuous'/'huge'/'massive'/'busty').\n"
         f"{kp_wardrobe_line}"
         "   - Sync `wardrobe[char_id]` AND `keyframe_prompt_en`: `\"default\"` / `\"outfit_id:full\"` (clothed; write 'flip-flop sandals'), `\"default:partial\"` / `\"outfit_id:partial\"` (disheveled/slipped/unbuttoned/opened/lifted/lowered — use 'torn' ONLY when text says ฉีก/ขาด; keep pants down during penetration), or `\"nude\"` (all clothes off, zero conflicting clothing clauses; persist until dressed again). Lower garments only at waist/hips/thighs/knees/ankles/floor (never on elbows/arms).\n"
+        "   - ONE-WAY GIFT-UNWRAPPING PROGRESSION (CRITICAL — NEVER PUT CLOTHES BACK ON MID-SCENE!): Think of clothing like unwrapping a gift — strictly ONE-WAY within the same scene/location/day: "
+        "`Stage 0 FULL` (neatly clothed; sweat-soaked stays Stage 0) → `Stage 1 DISHEVELED` (outer clothes still on, undone/slipped/hiked/lowered/torn) → `Stage 2 UNDERWEAR` (outer clothes removed, plain bra/panties or briefs remain) → `Stage 3 HALF-NUDE` (topless OR bottomless/panties removed) → `Stage 4 NUDE` (all off). "
+        "Once a character reaches a higher stage, KEEP them at that exact stage (or unwrap further!) for ALL subsequent shots until the scene ends, location truly changes, the day/time jumps, or the excerpt explicitly describes getting dressed again!\n"
+        "   - `scene_transition` (CRITICAL FOR CLOTHING RESET): Set `same_moment` / `same_scene_cut` (same spot), `sub_space` (entering a parked/enclosed micro-container inside the same spot — e.g. parking lot → inside car, campsite → tent, trail → pickup truck bed; **DO NOT reset clothes!**), `location_change` (moving to a distinct room/zone — e.g. mall → mall restroom → parking lot, bedroom → kitchen; **clothes MAY reset**), `time_skip`, or `next_day` (**clothes reset**).\n"
         f"{clothing_mark_text}" + ("\n" if clothing_mark_text else "") +
         f"{crowd_rule}"
         f"{gossip_rule}"
@@ -4518,6 +5292,7 @@ def _build_storyboard_sys_prompt(
         '    "mood": "Tense|Romantic|Dramatic|Melancholic",\n'
         '    "framing_focus": "full_scene|face_ecu|body_detail|object_atmosphere",\n'
         '    "continuity_mode": "new_cut|continue_prev",\n'
+        '    "scene_transition": "same_moment|same_scene_cut|sub_space|location_change|time_skip|next_day",\n'
         '    "estimated_duration_sec": 5,\n'
         '    "lighting_lock_en": "consistent lighting",\n'
         '    "keyframe_prompt_en": "crisp English frozen-moment prompt per Rules 1-4 & 8-9 (zero Thai)",\n'
@@ -4596,6 +5371,9 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
         ],
         ensure_ascii=False,
     )
+    loc_lookup: Dict[str, Dict[str, Any]] = {
+        str(l["id"]): l for l in locations if isinstance(l, dict) and l.get("id")
+    }
 
     chapters = parsed["chapters"]
     if target_chapter is not None:
@@ -4790,7 +5568,16 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     o_desc = f" — {o_desc_raw}" if o_desc_raw else ""
                     offscreen_tag = " [off-screen last shot — KEEP SAME OUTFIT if re-entering]" if wcid not in last_w_keys else ""
                     w_label = "nude" if wstate == "nude" else f"{base_oid}:{wstate}"
-                    w_lines.append(f"- [{wcid}] wearing `{w_label}`{offscreen_tag}{o_desc}")
+                    c_layers_r = wmeta.get("clothing_layers") if isinstance(wmeta.get("clothing_layers"), dict) else None
+                    st_int_r = int(wmeta.get("unwrap_stage", 0) or 0)
+                    st_sub_r = str(wmeta.get("unwrap_stage_sub") or "")
+                    stage_badge = f" | {_format_unwrap_stage_lock_en(st_int_r, st_sub_r)}" if st_int_r > 0 else ""
+                    layer_note = ""
+                    if c_layers_r and wstate != "full":
+                        l_str = _format_clothing_layers_en(c_layers_r, _is_female_char_obj(char_lookup.get(wcid)))
+                        if l_str:
+                            layer_note = f" | LAYERS: [{l_str}] (ONE-WAY — NEVER re-wrap removed/torn/lowered layers!)"
+                    w_lines.append(f"- [{wcid}] wearing `{w_label}`{offscreen_tag}{stage_badge}{layer_note}{o_desc}")
                 if w_lines:
                     state_lines.append(
                         "ACTIVE ROLLING WARDROBE LOCK (PERSISTS across ALL shots in the same scene even if a character leaves frame briefly — "
@@ -5052,13 +5839,17 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     last_prev = running_shots_for_continuity[-1]
                     prev_meta_seed = {
                         "location_id": str(last_prev.get("location_id") or "").strip(),
+                        "chapter_index": int(last_prev.get("chapter_index") or 0),
                         "lighting_lock_en": str(last_prev.get("lighting_lock_en") or "").strip(),
                         "continuity_mode": str(last_prev.get("continuity_mode") or "new_cut").strip(),
+                        "beat_title": f"{last_prev.get('title') or ''} {last_prev.get('thai_story_beat') or ''}".strip(),
+                        "kp": str(last_prev.get("keyframe_prompt_en") or ""),
                     }
                     rolling_seed = _compute_rolling_wardrobe_state(
                         running_shots_for_continuity,
                         char_lookup,
                         scene_outfits_map,
+                        loc_lookup=loc_lookup,
                     )
                     for wcid, wmeta in rolling_seed.items():
                         b_oid = str(wmeta.get("base_outfit_id") or "").strip()
@@ -5066,6 +5857,8 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                             init_w_state[wcid] = {
                                 "base_outfit_id": b_oid,
                                 "wear_state": str(wmeta.get("wear_state") or "full"),
+                                "clothing_layers": dict(wmeta.get("clothing_layers") or {}),
+                                "unwrap_stage": int(wmeta.get("unwrap_stage") or 0),
                             }
                 wardrobe_issues_map, _w_fixes = audit_storyboard_wardrobe_continuity(
                     sliced,
@@ -5073,6 +5866,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     initial_wardrobe_state=init_w_state or None,
                     prev_shot_meta=prev_meta_seed,
                     scene_outfits_map=scene_outfits_map,
+                    loc_lookup=loc_lookup,
                 )
                 for idx_s, w_issues in wardrobe_issues_map.items():
                     by_idx.setdefault(idx_s, []).extend(w_issues)
@@ -5105,10 +5899,11 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     repair_extra_lines.append(
                         "- `tight_shot_too_many_chars`: widen to `Wide Shot`/`Medium Wide` OR trim `character_ids` to 1-2 focal chars. `grand_location_needs_wide`: use `Extreme Wide`/`Wide Establishing`."
                     )
-                if any("wardrobe" in c or "outfit" in c or "garment" in c for c in defect_codes_all):
+                if any("wardrobe" in c or "outfit" in c or "garment" in c or "hand_under_clothing" in c or "redress" in c or "layer_regression" in c for c in defect_codes_all):
                     repair_extra_lines.append(
-                        "- `wardrobe_state_mismatch`: update `wardrobe[char_id]` to `'nude'`/`'default:partial'`/`'outfit_id:partial'` (NEVER re-clothe undressed chars). Restore outfit ONLY if beat didn't change/tear/remove clothes. "
-                        "`garment_displacement_vague`: state anchor (shoulders/waist), bunched/gathered folds, ONE exact height (mid-torso/under-chest/hips/mid-thigh/knees/ankles/floor), original garment color/fabric, and plain inner underwear layer (women: 2 pieces bra+panties; men: 1 piece briefs/boxers only — bare chest under shirt unless undershirt stated; unless text explicitly says no underwear)."
+                        "- `wardrobe_state_mismatch` / `unexpected_redress` / `clothing_layer_regression`: NEVER re-clothe undressed characters in the same continuous scene without an explicit redressing beat! Update `wardrobe[char_id]` to `'nude'`/`'default:partial'`/`'outfit_id:partial'` and keep REMOVED/TORN/LOWERED layers strictly off/displaced (e.g. if panties are REMOVED or shorts are lowered around ankles, NEVER draw them back on or hiked up). Restore intact outfit ONLY if beat didn't change/tear/remove clothes. "
+                        "`garment_displacement_vague`: state anchor (shoulders/waist), bunched/gathered folds, ONE exact height (mid-torso/under-chest/hips/mid-thigh/knees/ankles/floor), original garment color/fabric, and plain inner underwear layer (women: 2 pieces bra+panties; men: 1 piece briefs/boxers only — bare chest under shirt unless undershirt stated; unless text explicitly says no underwear). "
+                        "`hand_under_clothing_occlusion`: keep outer garment intact & opaque (never mix 'inside collar' + 'unbuttoned' + 'through fabric'); state ONE entry edge (bottom hem/side hem/loose neckline/waistband), wrist disappearing behind the slightly lifted fabric edge with a shadowed gap, hand/fingers completely hidden underneath (no bare fingers visible outside), and a raised hand-shaped bulge/fabric tenting with taut radiating creases pushing outward."
                     )
                 if any("monotonous" in c for c in defect_codes_all):
                     repair_extra_lines.append(
@@ -5220,16 +6015,21 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 last_p = running_shots_for_continuity[-1]
                 final_prev_meta = {
                     "location_id": str(last_p.get("location_id") or "").strip(),
+                    "chapter_index": int(last_p.get("chapter_index") or 0),
                     "lighting_lock_en": str(last_p.get("lighting_lock_en") or "").strip(),
                     "continuity_mode": str(last_p.get("continuity_mode") or "new_cut").strip(),
+                    "beat_title": f"{last_p.get('title') or ''} {last_p.get('thai_story_beat') or ''}".strip(),
+                    "kp": str(last_p.get("keyframe_prompt_en") or ""),
                 }
                 for wcid, wmeta in _compute_rolling_wardrobe_state(
-                    running_shots_for_continuity, char_lookup, scene_outfits_map
+                    running_shots_for_continuity, char_lookup, scene_outfits_map, loc_lookup=loc_lookup
                 ).items():
                     if wmeta.get("base_outfit_id"):
                         final_init_w_state[wcid] = {
                             "base_outfit_id": str(wmeta["base_outfit_id"]),
                             "wear_state": str(wmeta.get("wear_state") or "full"),
+                            "clothing_layers": dict(wmeta.get("clothing_layers") or {}),
+                            "unwrap_stage": int(wmeta.get("unwrap_stage") or 0),
                         }
             _rem_w_issues, enforced_w_fixes = audit_storyboard_wardrobe_continuity(
                 raw_shots[:seg_shot_count],
@@ -5237,6 +6037,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 initial_wardrobe_state=final_init_w_state or None,
                 prev_shot_meta=final_prev_meta,
                 scene_outfits_map=scene_outfits_map,
+                loc_lookup=loc_lookup,
             )
             if enforced_w_fixes:
                 fixed_cnt = 0
@@ -5270,7 +6071,8 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                         rs[th_field] = val_th
 
                 # Bidirectional [char_id] <-> character_ids sync + body_detail rescue before sleep inference
-                kp_check = str(rs.get("keyframe_prompt_en") or "")
+                kp_check = _repair_corrupted_char_tags(str(rs.get("keyframe_prompt_en") or ""), char_lookup)
+                rs["keyframe_prompt_en"] = kp_check
                 present_tags = list(
                     dict.fromkeys(
                         c for c in re.findall(r"\[(char_[a-z0-9_]+)\]", kp_check, re.IGNORECASE) if c in valid_char_ids
@@ -5315,7 +6117,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                 )
                 # Preserve wardrobe mapping & carry forward rolling outfit lock if LLM omitted a visible character
                 rolling_now = _compute_rolling_wardrobe_state(
-                    running_shots_for_continuity, char_lookup, scene_outfits_map
+                    running_shots_for_continuity, char_lookup, scene_outfits_map, loc_lookup=loc_lookup
                 )
                 clean_wardrobe: Dict[str, str] = {}
                 if isinstance(rs.get("wardrobe"), dict):
@@ -5344,16 +6146,78 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                             elif c_clause_sync and _is_char_undressed_or_disrupted(kp_sync, wcid, shot=None):
                                 wstate = "partial"
                         clean_wardrobe[wcid] = format_wardrobe_entry(oid_norm, wstate) if wstate != "nude" else "nude"
-                # Fill missing visible character wardrobe entries from rolling lock (same scene)
-                prev_loc_id = str(running_shots_for_continuity[-1].get("location_id") or "") if running_shots_for_continuity else ""
-                same_loc_now = bool(prev_loc_id and shot_obj.get("location_id") == prev_loc_id)
+                # Fill missing visible character wardrobe entries & enforce monotonic non-regression from rolling lock
+                prev_shot_r = running_shots_for_continuity[-1] if running_shots_for_continuity else None
+                beat_now_r = f"{shot_obj.get('title') or ''} {shot_obj.get('thai_story_beat') or ''} {shot_obj.get('dialogue_or_narration_th') or ''}".strip()
+                kp_now_r = str(shot_obj.get("keyframe_prompt_en") or "")
+                has_redress_now = bool(REDRESS_BEAT_RE.search(f"{beat_now_r} {kp_now_r}"))
+                has_outfit_change_now = bool(EXPLICIT_OUTFIT_CHANGE_COMPLETED_RE.search(beat_now_r))
+                if prev_shot_r:
+                    same_loc_now, _sc_now_r = _resolve_scene_continuity(
+                        cur_loc=str(shot_obj.get("location_id") or "").strip(),
+                        prev_loc=str(prev_shot_r.get("location_id") or "").strip(),
+                        cur_ch=int(shot_obj.get("chapter_index") or 0),
+                        prev_ch=int(prev_shot_r.get("chapter_index") or 0),
+                        cur_transition=str(shot_obj.get("scene_transition") or ""),
+                        cur_beat_title=beat_now_r,
+                        cur_kp=kp_now_r,
+                        prev_beat_title=f"{prev_shot_r.get('title') or ''} {prev_shot_r.get('thai_story_beat') or ''}".strip(),
+                        prev_kp=str(prev_shot_r.get("keyframe_prompt_en") or ""),
+                        cur_lighting=str(shot_obj.get("lighting_lock_en") or ""),
+                        prev_lighting=str(prev_shot_r.get("lighting_lock_en") or ""),
+                        cur_cont_mode=str(shot_obj.get("continuity_mode") or "new_cut"),
+                        loc_lookup=loc_lookup,
+                    )
+                else:
+                    same_loc_now = False
+                computed_layers: Dict[str, Dict[str, str]] = {}
+                computed_stages: Dict[str, Dict[str, Any]] = {}
                 for cid_vis in shot_obj.get("character_ids") or []:
-                    if cid_vis not in clean_wardrobe and cid_vis in rolling_now:
-                        rm = rolling_now[cid_vis]
-                        if same_loc_now or rm.get("location_id") == shot_obj.get("location_id"):
-                            r_base = str(rm.get("base_outfit_id") or "").strip()
-                            r_state = str(rm.get("wear_state") or "full").strip()
-                            clean_wardrobe[cid_vis] = "nude" if r_state == "nude" else format_wardrobe_entry(r_base, r_state)
+                    rm = rolling_now.get(cid_vis)
+                    c_obj_vis = char_lookup.get(cid_vis) or {}
+                    is_fem_vis = _is_female_char_obj(c_obj_vis)
+                    in_same_ctx = bool(rm and (same_loc_now or rm.get("location_id") == shot_obj.get("location_id")))
+                    if cid_vis not in clean_wardrobe and in_same_ctx and rm:
+                        r_base = str(rm.get("base_outfit_id") or "").strip()
+                        r_state = str(rm.get("wear_state") or "full").strip()
+                        clean_wardrobe[cid_vis] = "nude" if r_state == "nude" else format_wardrobe_entry(r_base, r_state)
+                    elif cid_vis in clean_wardrobe and in_same_ctx and rm and not has_redress_now:
+                        cur_b, cur_s = parse_wardrobe_entry(clean_wardrobe[cid_vis])
+                        r_base = str(rm.get("base_outfit_id") or "").strip()
+                        r_state = str(rm.get("wear_state") or "full").strip()
+                        switched_o = bool(r_base and cur_b and cur_b != r_base and has_outfit_change_now)
+                        if not switched_o and _WEAR_STATE_RANK.get(cur_s, 0) < _WEAR_STATE_RANK.get(r_state, 0):
+                            clean_wardrobe[cid_vis] = "nude" if r_state == "nude" else format_wardrobe_entry(r_base or cur_b, r_state)
+                    # Compute & store monotonic per-layer clothing state + 5-stage unwrap ladder
+                    _cb, eff_st = parse_wardrobe_entry(clean_wardrobe.get(cid_vis, ""))
+                    c_clause_r = _extract_char_prompt_clause(kp_now_r, cid_vis)
+                    vis_list_r = shot_obj.get("character_ids") or []
+                    thai_app_r = (
+                        len(vis_list_r) == 1
+                        or (bool(c_obj_vis.get("name")) and str(c_obj_vis["name"]) in beat_now_r)
+                        or (is_fem_vis and bool(re.search(r"เธอ|หน้าอก|ทรวงอก|กระโปรง|ยกทรง|บรา|กางเกงใน|ช่องคลอด", beat_now_r)))
+                    )
+                    prev_l_r = (
+                        rm.get("clothing_layers")
+                        if (in_same_ctx and rm and not has_redress_now and isinstance(rm.get("clothing_layers"), dict))
+                        else None
+                    )
+                    merged_l = _extract_clothing_layers_from_text(
+                        clause_en=c_clause_r or (kp_now_r if len(vis_list_r) == 1 else ""),
+                        beat_th=beat_now_r,
+                        is_female=is_fem_vis,
+                        wear_state=eff_st,
+                        prev_layers=prev_l_r,
+                        thai_applies=thai_app_r,
+                    )
+                    st_int_v, st_name_v, st_sub_v = _compute_unwrap_stage(merged_l, eff_st, is_fem_vis)
+                    if eff_st != "full" or _has_non_intact_undress_layer(merged_l) or st_int_v > 0:
+                        computed_layers[cid_vis] = merged_l
+                        computed_stages[cid_vis] = {"stage": st_int_v, "name": st_name_v, "sublabel": st_sub_v}
+                if computed_layers:
+                    shot_obj["clothing_layers"] = computed_layers
+                if computed_stages:
+                    shot_obj["unwrap_stage"] = computed_stages
                 if clean_wardrobe:
                     shot_obj["wardrobe"] = clean_wardrobe
                     for wcid, wval in clean_wardrobe.items():
@@ -8931,15 +9795,41 @@ def build_panel_prompt_with_refs(
                 if wear_state_char == "nude":
                     wear_directive = "COMPLETELY NUDE — bare skin, ZERO clothing, no shirt, no dress, no skirt, no underwear (override any clothing from reference)"
                 elif wear_state_char == "partial" and g_short_label:
-                    if is_shot_torn:
-                        wear_directive = f"PARTIALLY UNDRESSED / TORN [{g_short_label}] — torn, unbuttoned, pulled down, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore an intact outfit or swap colors"
+                    _shot_lmap = shot.get("clothing_layers") if isinstance(shot.get("clothing_layers"), dict) else {}
+                    _c_ld = _shot_lmap.get(cid)
+                    _is_fem_r = _is_female_char_obj(c_obj)
+                    _c_ltxt = _format_clothing_layers_en(_c_ld, _is_fem_r)
+                    _si_r, _sn_r, _ss_r = _compute_unwrap_stage(_c_ld, wear_state_char, _is_fem_r)
+                    _st_prefix = f"{_format_unwrap_stage_lock_en(_si_r, _ss_r)}; " if _si_r >= 2 else ""
+                    _l_suffix = f"; {_st_prefix}exact layer state: [{_c_ltxt}] (NEVER draw REMOVED/LOWERED garments back on)" if _c_ltxt else ""
+                    if _si_r == 2:
+                        wear_directive = f"UNDERWEAR ONLY (outer [{g_short_label}] already removed — render plain everyday underwear only; do NOT put outer garment back on){_l_suffix}"
+                    elif _si_r == 3 and _ss_r == "topless":
+                        wear_directive = f"HALF-NUDE / TOPLESS (bare chest/breasts, top & bra removed; do NOT put top back on){_l_suffix}"
+                    elif _si_r == 3 and _ss_r == "bottomless":
+                        wear_directive = f"HALF-NUDE / BOTTOMLESS (bare lower body/groin, bottoms & panties removed; do NOT put bottoms/panties back on){_l_suffix}"
+                    elif is_shot_torn:
+                        wear_directive = f"PARTIALLY UNDRESSED / TORN [{g_short_label}] — torn, unbuttoned, pulled down, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore an intact outfit or swap colors{_l_suffix}"
                     else:
-                        wear_directive = f"PARTIALLY UNDRESSED / DISHEVELED [{g_short_label}] — intact unripped fabric worn askew, unbuttoned, slipped off the shoulder, rumpled, lowered, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore a neatly dressed outfit or swap colors"
+                        wear_directive = f"PARTIALLY UNDRESSED / DISHEVELED [{g_short_label}] — intact unripped fabric worn askew, unbuttoned, slipped off the shoulder, rumpled, lowered, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore a neatly dressed outfit or swap colors{_l_suffix}"
                 elif wear_state_char == "partial":
-                    if is_shot_torn:
-                        wear_directive = "PARTIALLY UNDRESSED / TORN clothing — torn, unbuttoned, pulled down, or hiked up as described; do NOT restore an intact outfit"
+                    _shot_lmap = shot.get("clothing_layers") if isinstance(shot.get("clothing_layers"), dict) else {}
+                    _c_ld = _shot_lmap.get(cid)
+                    _is_fem_r = _is_female_char_obj(c_obj)
+                    _c_ltxt = _format_clothing_layers_en(_c_ld, _is_fem_r)
+                    _si_r, _sn_r, _ss_r = _compute_unwrap_stage(_c_ld, wear_state_char, _is_fem_r)
+                    _st_prefix = f"{_format_unwrap_stage_lock_en(_si_r, _ss_r)}; " if _si_r >= 2 else ""
+                    _l_suffix = f"; {_st_prefix}exact layer state: [{_c_ltxt}] (NEVER draw REMOVED/LOWERED garments back on)" if _c_ltxt else ""
+                    if _si_r == 2:
+                        wear_directive = f"UNDERWEAR ONLY (outer garments removed; plain underwear only; do NOT put outer clothes back on){_l_suffix}"
+                    elif _si_r == 3 and _ss_r == "topless":
+                        wear_directive = f"HALF-NUDE / TOPLESS (bare chest/breasts, top & bra removed; do NOT put top back on){_l_suffix}"
+                    elif _si_r == 3 and _ss_r == "bottomless":
+                        wear_directive = f"HALF-NUDE / BOTTOMLESS (bare lower body/groin, bottoms & panties removed; do NOT put bottoms/panties back on){_l_suffix}"
+                    elif is_shot_torn:
+                        wear_directive = f"PARTIALLY UNDRESSED / TORN clothing — torn, unbuttoned, pulled down, or hiked up as described; do NOT restore an intact outfit{_l_suffix}"
                     else:
-                        wear_directive = "PARTIALLY UNDRESSED / DISHEVELED clothing — intact unripped fabric worn askew, unbuttoned, slipped off the shoulder, rumpled, lowered, or hiked up as described; do NOT restore a neatly dressed outfit"
+                        wear_directive = f"PARTIALLY UNDRESSED / DISHEVELED clothing — intact unripped fabric worn askew, unbuttoned, slipped off the shoulder, rumpled, lowered, or hiked up as described; do NOT restore a neatly dressed outfit{_l_suffix}"
                 elif is_head_only_ref and g_short_label:
                     wear_directive = f"CLOTHED in [{g_short_label}] (lock ONLY face, hair, and skin tone from {tag} — do NOT render bare shoulders/chest from reference)"
                 else:
@@ -12321,6 +13211,199 @@ def run_self_test() -> None:
             f"Expected structural header preserved & gossip silhouette guidance appended: {gossip_compiled}"
         )
         print("[PASS] Gossip/whispering staging pack, validator, fake-tag cleanup & villager crowd lock")
+
+        # 21. Hand-under-clothing occlusion & fabric tenting trigger + linter
+        assert HAND_UNDER_CLOTHING_BEAT_RE.search("ก้องล้วงมือเข้าไปใต้เสื้อบีบคลึงหน้าอกเธอ"), (
+            "Expected HAND_UNDER_CLOTHING_BEAT_RE to match Thai reaching-under-shirt beat"
+        )
+        assert HAND_UNDER_CLOTHING_BEAT_RE.search("เอื้อมมือมาลูบไล้ต้นขาใต้กระโปรง"), (
+            "Expected HAND_UNDER_CLOTHING_BEAT_RE to match Thai under-skirt beat"
+        )
+        assert not HAND_UNDER_CLOTHING_BEAT_RE.search("ยืนถือแก้วน้ำอยู่ริมหน้าต่าง"), (
+            "Did not expect unrelated beat to trigger HAND_UNDER_CLOTHING_BEAT_RE"
+        )
+        bad_under_shot_20 = {
+            "shot_id": 20,
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_a", "char_b"],
+            "thai_story_beat": "ก้องล้วงมือเข้าไปใต้เสื้อบีบคลึงหน้าอกเธอ",
+            "keyframe_prompt_en": (
+                "Medium shot. [char_a] stands beside [char_b], his right hand disappeared beneath the hem of her damp top to squeeze her breast."
+            ),
+        }
+        bad_under_shot_21 = {
+            "shot_id": 21,
+            "shot_type": "Medium Close-Up",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_a", "char_b"],
+            "thai_story_beat": "ก้องบีบคลึงหน้าอกพิม",
+            "keyframe_prompt_en": (
+                "Medium close-up. [char_a]'s right hand is buried deep inside the collar of [char_b]'s top, his fingers squeezing her breast firmly through the unbuttoned fabric."
+            ),
+        }
+        good_under_shot = {
+            "shot_id": 20,
+            "shot_type": "Medium Close-Up",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_a", "char_b"],
+            "thai_story_beat": "ก้องล้วงมือเข้าไปใต้เสื้อบีบคลึงหน้าอกเธอ",
+            "keyframe_prompt_en": (
+                "Medium close-up. [char_a] stands close to [char_b]'s right side, his forearm pressed along her waist and his wrist disappearing behind the slightly lifted bottom hem of her intact opaque shirt, casting a narrow shadowed gap over the entry edge; his right hand and fingers are completely hidden underneath the fabric with no bare fingers visible outside, creating a distinct raised hand-shaped bulge and taut radiating tension creases pushing outward across the chest fabric."
+            ),
+        }
+        assert "hand_under_clothing_occlusion" in {
+            c for c, _ in audit_shot_physics(bad_under_shot_20, valid_char_ids={"char_a", "char_b"})
+        }, "Expected missing tenting/edge occlusion warning on shot 20"
+        assert "hand_under_clothing_occlusion" in {
+            c for c, _ in audit_shot_physics(bad_under_shot_21, valid_char_ids={"char_a", "char_b"})
+        }, "Expected contradiction warning on shot 21"
+        assert "hand_under_clothing_occlusion" not in {
+            c for c, _ in audit_shot_physics(good_under_shot, valid_char_ids={"char_a", "char_b"})
+        }, "Clean hand-under-clothing occlusion prompt must pass"
+        print("[PASS] Hand-under-clothing occlusion trigger & fabric tenting validator")
+
+        # 22. Monotonic clothing wear_state, per-layer regression, interior-drift guard & corrupted tag repair
+        m_chars = {
+            "char_2f59f3": {"id": "char_2f59f3", "name": "พิม", "visual_anchor_en": "Thai woman, mid-20s", "default_outfit_en": "terracotta ribbed knit top, charcoal stretch shorts"},
+            "char_cd3356": {"id": "char_cd3356", "name": "วิน", "visual_anchor_en": "Thai man, early 30s, glasses", "default_outfit_en": "hiking shirt, dark pants"},
+            "char_11665f": {"id": "char_11665f", "name": "ก้อง", "visual_anchor_en": "Thai man, early 30s", "default_outfit_en": "dirty hiking shirt, dark trousers"},
+        }
+        assert _repair_corrupted_char_tags("[char_2int_2f59f3] and [char_cd3l56] and [char_2f5ym3]", m_chars) == "[char_2f59f3] and [char_cd3356] and [char_2f59f3]"
+        seq_shots = [
+            {
+                "shot_id": 1, "chapter_index": 1, "location_id": "loc_jungle", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3", "char_11665f"],
+                "wardrobe": {"char_2f59f3": "default:partial", "char_11665f": "default"},
+                "thai_story_beat": "ก้องกระชากเสื้อพิมจนขาด เผยให้เห็นทรวงอก",
+                "keyframe_prompt_en": "[char_11665f] leans over [char_2f59f3] whose terracotta top is torn open revealing her breasts.",
+            },
+            {
+                "shot_id": 2, "chapter_index": 1, "location_id": "loc_jungle", "continuity_mode": "continue_prev",
+                "character_ids": ["char_2f59f3", "char_11665f"],
+                "wardrobe": {"char_2f59f3": "default", "char_11665f": "default"},
+                "thai_story_beat": "พิมนอนหอบหายใจอยู่บนพื้นหญ้า",
+                "keyframe_prompt_en": "[char_2f59f3] lies breathless on the grass beside [char_11665f].",
+            },
+            {
+                "shot_id": 3, "chapter_index": 1, "location_id": "loc_tent", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3", "char_cd3356"],
+                "wardrobe": {"char_2f59f3": "default:partial", "char_cd3356": "default"},
+                "thai_story_beat": "วินถอดกางเกงชั้นในของพิมออกในเต็นท์",
+                "keyframe_prompt_en": "Inside a dimly lit canvas tent, [char_cd3356] pulls [char_2f59f3]'s panties off completely, shorts around her ankles.",
+            },
+            {
+                "shot_id": 4, "chapter_index": 1, "location_id": "loc_jungle", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3", "char_cd3356"],
+                "wardrobe": {"char_2f59f3": "default", "char_cd3356": "default"},
+                "thai_story_beat": "พิมครางเบาๆ ขณะอยู่ในเต็นท์",
+                "keyframe_prompt_en": "Inside a dim canvas tent, [char_2f59f3] lies still with her shorts hiked up while [char_cd3356] watches.",
+            },
+            {
+                "shot_id": 5, "chapter_index": 1, "location_id": "loc_tent", "continuity_mode": "continue_prev",
+                "character_ids": ["char_2f59f3"],
+                "wardrobe": {"char_2f59f3": "default"},
+                "thai_story_beat": "พิมใส่เสื้อผ้ากลับเรียบร้อยแล้ว",
+                "keyframe_prompt_en": "Inside the canvas tent, [char_2f59f3] gets dressed again neatly in her full outfit.",
+            },
+        ]
+        m_issues, m_fixes = audit_storyboard_wardrobe_continuity(seq_shots, char_lookup=m_chars)
+        assert any(c == "unexpected_redress:char_2f59f3" for c, _ in m_issues.get(2, [])), f"Expected unexpected_redress on shot 2, got {m_issues}"
+        assert m_fixes.get(2, {}).get("char_2f59f3") == "default:partial", f"Expected deterministic partial lock on shot 2, got {m_fixes}"
+        assert any(c in ("unexpected_redress:char_2f59f3", "wardrobe_state_mismatch:char_2f59f3") for c, _ in m_issues.get(4, [])), f"Expected wardrobe catch on shot 4, got {m_issues}"
+        assert any(c == "clothing_layer_regression:char_2f59f3" for c, _ in m_issues.get(4, [])), f"Expected interior-matched layer regression on shot 4, got {m_issues}"
+        assert m_fixes.get(4, {}).get("char_2f59f3") == "default:partial", f"Expected partial lock on drifted-loc tent shot 4, got {m_fixes}"
+        assert not any(c == "unexpected_redress:char_2f59f3" for c, _ in m_issues.get(5, [])), f"Explicit redress on shot 5 must be allowed, got {m_issues}"
+        roll_after_3 = _compute_rolling_wardrobe_state(seq_shots[:3], m_chars)
+        l3 = roll_after_3["char_2f59f3"]["clothing_layers"]
+        assert l3["top"] == "torn" and l3["panties"] == "removed" and l3["bottom"] == "lowered_ankles", f"Unexpected rolled layers after shot 3: {l3}"
+        # 5-stage gift-unwrapping progression check (0 full -> 1 disheveled -> 2 underwear -> 3 half_nude -> 4 nude)
+        assert _compute_unwrap_stage({"top": "wet", "bra": "on", "bottom": "intact", "panties": "on"}, "full", True)[0] == 0
+        assert _compute_unwrap_stage({"top": "undone", "bra": "on", "bottom": "intact", "panties": "on"}, "partial", True)[0] == 1
+        assert _compute_unwrap_stage({"top": "removed", "bra": "on", "bottom": "intact", "panties": "on"}, "partial", True)[0] == 2
+        assert _compute_unwrap_stage({"top": "removed", "bra": "removed", "bottom": "intact", "panties": "on"}, "partial", True) == (3, "half_nude", "topless")
+        assert _compute_unwrap_stage({"top": "intact", "bra": "on", "bottom": "removed", "panties": "removed"}, "partial", True) == (3, "half_nude", "bottomless")
+        assert _compute_unwrap_stage({"top": "removed", "bra": "removed", "bottom": "removed", "panties": "removed"}, "nude", True)[0] == 4
+        # Catch stage 3 (half_nude) regressing back down to stage 1 (disheveled) in same scene
+        reg_shots = [
+            {
+                "shot_id": 10, "chapter_index": 2, "location_id": "loc_bed", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3"],
+                "wardrobe": {"char_2f59f3": "default:partial"},
+                "thai_story_beat": "พิมถอดเสื้อและบราออกจนเปลือยอก",
+                "keyframe_prompt_en": "[char_2f59f3] is topless with her top and bra removed, bare breasts exposed.",
+            },
+            {
+                "shot_id": 11, "chapter_index": 2, "location_id": "loc_bed", "continuity_mode": "continue_prev",
+                "character_ids": ["char_2f59f3"],
+                "wardrobe": {"char_2f59f3": "default:partial"},
+                "thai_story_beat": "พิมนั่งหอบหายใจ",
+                "keyframe_prompt_en": "[char_2f59f3] sits breathless with her shirt unbuttoned.",
+            },
+        ]
+        r_issues, _r_fixes = audit_storyboard_wardrobe_continuity(reg_shots, char_lookup=m_chars)
+        assert any(c == "unwrap_stage_regression:char_2f59f3" for c, _ in r_issues.get(2, [])), f"Expected stage 3->1 regression catch, got {r_issues}"
+        # Nested micro-container vs distinct zone check:
+        # 1) mall -> mall_restroom -> parking_lot (distinct zones -> RESET allowed!)
+        # 2) parking_lot -> inside_car (nested sub-space -> KEEP clothing state!)
+        nested_locs = {
+            "loc_mall": {"id": "loc_mall", "name": "ห้างสรรพสินค้า"},
+            "loc_wc": {"id": "loc_wc", "name": "ห้องน้ำในห้าง"},
+            "loc_lot": {"id": "loc_lot", "name": "ลานจอดรถ"},
+            "loc_car": {"id": "loc_car", "name": "ในรถ"},
+        }
+        zone_shots = [
+            {
+                "shot_id": 1, "chapter_index": 3, "location_id": "loc_wc", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3"], "wardrobe": {"char_2f59f3": "default:partial"},
+                "thai_story_beat": "พิมเสื้อหลุดลุ่ยอยู่ในห้องน้ำในห้าง",
+                "keyframe_prompt_en": "[char_2f59f3] inside the mall restroom with her shirt unbuttoned.",
+            },
+            {
+                "shot_id": 2, "chapter_index": 3, "location_id": "loc_lot", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3"], "wardrobe": {"char_2f59f3": "default"},
+                "thai_story_beat": "พิมเดินออกมาที่ลานจอดรถ",
+                "keyframe_prompt_en": "[char_2f59f3] walks across the parking lot.",
+            },
+        ]
+        z_issues, z_fixes = audit_storyboard_wardrobe_continuity(zone_shots, char_lookup=m_chars, loc_lookup=nested_locs)
+        assert not z_fixes, f"Mall restroom -> parking lot is a real zone change and must allow reset, got {z_fixes} / {z_issues}"
+        subspace_shots = [
+            {
+                "shot_id": 1, "chapter_index": 3, "location_id": "loc_lot", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3"], "wardrobe": {"char_2f59f3": "default:partial"},
+                "thai_story_beat": "พิมเสื้อหลุดลุ่ยที่ลานจอดรถ",
+                "keyframe_prompt_en": "[char_2f59f3] stands in the parking lot with her shirt unbuttoned.",
+            },
+            {
+                "shot_id": 2, "chapter_index": 3, "location_id": "loc_car", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3"], "wardrobe": {"char_2f59f3": "default"},
+                "thai_story_beat": "พิมเข้าไปนั่งในรถที่จอดอยู่",
+                "keyframe_prompt_en": "[char_2f59f3] sits inside the car in the parking lot.",
+            },
+        ]
+        s_issues, s_fixes = audit_storyboard_wardrobe_continuity(subspace_shots, char_lookup=m_chars, loc_lookup=nested_locs)
+        assert s_fixes.get(2, {}).get("char_2f59f3") == "default:partial", f"Parking lot -> inside car MUST keep clothing state, got {s_fixes} / {s_issues}"
+        # Explicit scene_transition='sub_space' overrides differing location_ids
+        tr_sub_shots = [
+            {
+                "shot_id": 1, "chapter_index": 3, "location_id": "loc_a", "continuity_mode": "new_cut",
+                "character_ids": ["char_2f59f3"], "wardrobe": {"char_2f59f3": "nude"},
+                "thai_story_beat": "พิมเปลือยกาย", "keyframe_prompt_en": "[char_2f59f3] is completely nude.",
+            },
+            {
+                "shot_id": 2, "chapter_index": 3, "location_id": "loc_b", "continuity_mode": "new_cut",
+                "scene_transition": "sub_space",
+                "character_ids": ["char_2f59f3"], "wardrobe": {"char_2f59f3": "default"},
+                "thai_story_beat": "ขยับเข้าไปด้านใน", "keyframe_prompt_en": "[char_2f59f3] moves further inside.",
+            },
+        ]
+        _, tr_fixes = audit_storyboard_wardrobe_continuity(tr_sub_shots, char_lookup=m_chars)
+        assert tr_fixes.get(2, {}).get("char_2f59f3") == "nude", f"sub_space transition must keep nude state, got {tr_fixes}"
+        print("[PASS] 5-stage gift-unwrapping ladder, nested sub-space vs zone change, scene_transition & tag repair")
 
     print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
 

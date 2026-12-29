@@ -454,6 +454,17 @@ export interface NovelShot {
   needs_pose_ref?: boolean;
   pose_hint_en?: string;
   wardrobe?: Record<string, string>;
+  clothing_layers?: Record<string, {
+    top: 'intact' | 'wet' | 'undone' | 'lifted' | 'torn' | 'removed';
+    bra?: 'on' | 'displaced' | 'removed';
+    bottom: 'intact' | 'rumpled' | 'hiked' | 'lowered_thigh' | 'lowered_knees' | 'lowered_ankles' | 'removed';
+    panties: 'on' | 'aside' | 'removed';
+  }>;
+  unwrap_stage?: Record<string, {
+    stage: 0 | 1 | 2 | 3 | 4;
+    name: 'full' | 'disheveled' | 'underwear' | 'half_nude' | 'nude';
+    sublabel: string;
+  }>;
   location_id: string;
   shot_type: string;
   camera_angle: string;
@@ -467,6 +478,7 @@ export interface NovelShot {
   pose_image_rel?: string | null;
   pose_depth_rel?: string | null;
   continuity_mode: 'new_cut' | 'continue_prev';
+  scene_transition?: 'same_moment' | 'same_scene_cut' | 'sub_space' | 'location_change' | 'time_skip' | 'next_day';
   estimated_duration_sec: number;
   lighting_lock_en: string;
   keyframe_prompt_en: string;
