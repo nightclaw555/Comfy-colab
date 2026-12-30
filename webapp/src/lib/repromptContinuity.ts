@@ -528,7 +528,7 @@ const INTERIOR_CUES: Array<[string, RegExp]> = [
   ['truck_bed', /ท้ายรถกระบะ|เบาะรถกระบะ|\bpickup\s+truck\b|\btruck(?:'s)?\s+(?:cargo\s+)?bed\b/i],
   ['bedroom', /ห้องนอน|\bbedroom\b|\bon\s+the\s+bed\b/i],
   ['bathroom', /ห้องน้ำ|\bbathroom\b|\bshower\b/i],
-  ['car', /ในรถ|เบาะหลัง|\bback\s*seat\b|\binside\s+(?:the\s+|a\s+)?(?:car|sedan|suv|van|vehicle)\b/i],
+  ['car', /ในรถ(?!มอเตอร์ไซค์|มอไซค์|จักรยานยนต์|บิ๊กไบค์|สกู๊ตเตอร์|เวสป้า|ไฟ|เมล์|บัส)|เบาะหลัง(?:รถ(?!มอเตอร์ไซค์|มอไซค์|จักรยานยนต์|บิ๊กไบค์|สกู๊ตเตอร์|เวสป้า))?|\bback\s*seat\b|\binside\s+(?:the\s+|a\s+)?(?:car|sedan|suv|van|taxi)\b/i],
 ];
 
 const KEEP_TRANSITIONS = new Set(['same_moment', 'same_scene_cut', 'sub_space']);
@@ -536,7 +536,7 @@ const RESET_TRANSITIONS = new Set(['location_change', 'time_skip', 'next_day']);
 
 const NESTED_SUBSPACE_PAIRS: Array<[RegExp, RegExp]> = [
   [
-    /ในรถ|เบาะหลัง(?:รถ)?|เบาะหน้า(?:รถ)?|ห้องโดยสาร|\b(?:inside|in)\s+(?:the\s+|a\s+)?(?:car|sedan|suv|van|vehicle)|back\s*seat\b|\bcar\s+interior\b/i,
+    /ในรถ(?!มอเตอร์ไซค์|มอไซค์|จักรยานยนต์|บิ๊กไบค์|สกู๊ตเตอร์|เวสป้า|ไฟ|เมล์|บัส)|เบาะหลัง(?:รถ(?!มอเตอร์ไซค์|มอไซค์|จักรยานยนต์|บิ๊กไบค์|สกู๊ตเตอร์|เวสป้า))?|เบาะหน้า(?:รถ(?!มอเตอร์ไซค์|มอไซค์|จักรยานยนต์|บิ๊กไบค์|สกู๊ตเตอร์|เวสป้า))?|ห้องโดยสาร|\b(?:inside|in)\s+(?:the\s+|a\s+)?(?:car|sedan|suv|van|taxi)|back\s*seat\b|\bcar\s+interior\b/i,
     /ลานจอดรถ|ที่จอดรถ|ริมถนน|ข้างทาง|ถนน|โรงรถ|ปั๊มน้ำมัน|\b(?:parking\s+lot|parking\s+garage|car\s+park|garage|driveway|roadside|street|gas\s+station|curb)\b/i,
   ],
   [
@@ -984,7 +984,15 @@ export function inferCarriedClothingStates(
         explicitEntry.wearState === 'partial' &&
         st.conditionNotes.length === 0
       ) {
-        addEvidence();
+        if (prevWearState === 'full' && !sig.hasPartial && !sig.hasNude && !sig.hasDisruptedGarment) {
+          // Phantom `:partial` with zero undressing evidence in beat/dialogue/prompt -> reset to full
+          const isFem = isFemaleCharObj(cObj);
+          st.wearState = 'full';
+          st.layers = defaultLayers(isFem);
+          st.unwrapStage = { stage: 0, name: 'full', sublabel: 'full' };
+        } else {
+          addEvidence();
+        }
       }
 
       // Track monotonic per-layer clothing state + 5-stage gift-unwrapping ladder

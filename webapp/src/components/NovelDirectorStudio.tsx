@@ -2987,14 +2987,6 @@ export const NovelDirectorStudio: React.FC<NovelDirectorStudioProps> = ({
                                 emptyText: 'มุมข้าง\n90°',
                                 objectClass: 'object-cover object-top',
                               })}
-                              {renderSlotBox({
-                                slot: 'head_back',
-                                label: 'มุมหลัง',
-                                badgeClass: 'text-amber-200',
-                                src: headBackImgSrc,
-                                emptyText: 'มุมหลัง\n(OTS)',
-                                objectClass: 'object-cover object-top',
-                              })}
                             </div>
 
                             <div className="flex-1 min-w-0 space-y-2">

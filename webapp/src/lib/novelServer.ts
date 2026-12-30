@@ -29,6 +29,14 @@ export function getNovelCinemaStylesPath(): string {
   return path.join(getNovelProjectsRoot(), '_cinema_styles.json');
 }
 
+export function getNovelBedroomCouplePosesPath(): string {
+  return path.join(getNovelProjectsRoot(), '_bedroom_couple_poses.json');
+}
+
+export function getNovelThreesome1W2MPosesPath(): string {
+  return path.join(getNovelProjectsRoot(), '_threesome_1w2m_poses.json');
+}
+
 export function sanitizeSlug(raw: string): string {
   return String(raw || '')
     .trim()
