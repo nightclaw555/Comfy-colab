@@ -253,7 +253,8 @@ export function formatThreesome1W2MPoseGuide(
     extraMenCount > 0
       ? 'MULTI-MEN GROUP RULE (1 WOMAN + 3+ MEN, e.g. 4-5M 1W): NEVER pile 3+ men into direct physical contact with `[Woman]` at once (causes fused limbs and cloned faces!). ' +
         'ALWAYS use ONE of the 1W2M core poses below for `[Woman]` + ONLY 2 active men (`[Man A]` & `[Man B]`) in sharp focus; ' +
-        'stage ALL remaining extra men (`[Man C]`, `[Man D]`, etc.) cleanly separated around the perimeter — standing watching nearby, standing around the bed/room, leaning against a wall, or softly out-of-focus/blurred in the background/foreground bokeh — with ZERO physical contact or overlapping limbs onto the central 1W2M trio! '
+        'stage ALL remaining extra men (`[Man C]`, `[Man D]`, etc.) cleanly separated around the perimeter — standing watching nearby, standing around the bed/room, leaning against a wall, or softly out-of-focus/blurred in the background/foreground bokeh — with ZERO physical contact or overlapping limbs onto the central 1W2M trio! ' +
+        "RECOMMENDED CAMERA FOR 4+M 1W ENSEMBLE: Use a **Wide / Medium Wide** shot OR a **Top-Down Overhead / High-Angle Ceiling View (`มุมเพดานมองลง`, `shot_type: 'Top-Down Overhead'` or `camera_angle: 'High-angle'`)** looking down onto the bed/room so the central 1W2M trio on the mattress AND all surrounding watching men around the bed fit cleanly inside the frame without overlapping limbs! "
       : '';
   return (
     '7B-2B. DEFAULT THREESOME 1W2M POSE GUIDE (STRICTLY 1-WOMAN + 2+ MEN ONLY — NEVER FOR 2W1M!): ' +

@@ -165,7 +165,7 @@ DEFAULT_CINEMA_STYLES: List[Dict[str, Any]] = [
             "- MEDIUM / TWO-SHOT / OVER-THE-SHOULDER (มุมกลาง / ข้ามไหล่): Use for natural physical actions, grounded movement, and back-and-forth dialogue where spatial relationship and eye-line between characters carry the scene. CRITICAL OTS RULE: Over-the-Shoulder is a 2-person camera viewpoint looking past ONE EXISTING character's blurred back-of-head/shoulder (strictly seen from behind — ZERO face, eyes, tears, or expression for that foreground person) toward the OTHER character's sharp visible face; NEVER add an extra unnamed 3rd foreground shoulder, and if BOTH characters' facial expressions must be seen at once, use a Medium Close-up / Close-up Two-Shot instead of Over-the-Shoulder.\n"
             "- FRAME-WITHIN-FRAME / CONCEALED PEEKING (แอบมอง / แอบซ่อนหลังเสา-ประตู-ม่าน): Use whenever a character hides, peeks, eavesdrops, or observes secretly behind a pillar, wall corner, doorway, ajar door, curtain, blinds, or foliage. Peeking shots do NOT need to show the observer's face — showing only a subtle partial cue (back of head/hair, faint edge of one ear, blurred shoulder, or dark edge silhouette) immediately signals secret observation and unlocks rear-view head reference (`__head_back.png`). Order Z-depth strictly CLOSEST-TO-LENS -> FARTHEST in positive visual language (describe the real obstacle color, material, and natural room shading; never describe a fake black bar): (1) full-height solid foreground obstacle -> (2) observer tucked right behind its edge from rear/back-3/4 view (back of head, ear edge, blurred shoulder; zero face/gaze words) -> (3) open spatial depth gap -> (4) target/pair smaller along the SAME forward line-of-sight in midground/background, unaware.\n"
             "- GOSSIP / WHISPERING / SOCIAL SCRUTINY (ชาวบ้านซุบซิบ / นินทา / สายตาเหยียดหยาม): Never line villagers up in a neat straight row or give unnamed extras sharp portrait faces or fake `[villager_1]` tags. Choose one cinematic pattern: (A) Foreground-blur gossip (blurred/silhouetted 2–3 person huddle leaning close with cupped hand, zero clear faces) framing the sharp focal character reacting in midground; (B) Over-the-Shoulder past the blurred back-of-head/shoulder of the focal character toward a soft-focus, backlit organic cluster of locals whispering together; or (C) Silhouette/Shadow cutaway of anonymous huddled figures under warm lantern/doorway backlight.\n"
-            "- CLOSE-UP / EXTREME CLOSE-UP (ECU) / MACRO DETAIL (ซูมใกล้ / เจาะตา-ปาก-มือ): Use ONLY at genuine emotional peaks, quiet realizations, hidden tension, shock, heartbreak, intimacy, or a decisive micro-gesture/key prop explicitly described in the novel (e.g., trembling fingers, welling tears, clenched fist, whispered line). NEVER zoom in randomly during neutral exposition.\n"
+            "- CLOSE-UP / EXTREME CLOSE-UP (ECU) / MACRO DETAIL (ซูมใกล้ / เจาะสีหน้า-มือ-ปาก — ใช้เฉพาะจุดพีค ไม่ใช้พร่ำเพรื่อ!): Use SPARINGLY (max ~10-15% of shots) ONLY for genuine facial emotions/reactions (shock, tears, fear, suppressed moan on face), symbolic emotional gestures (a clenched fist in anger, fingers gripping bedsheets), or anticipatory sensual tension (lips parting just before a kiss/touch). NEVER overuse Close-up/ECU for routine dialogue or body actions, and NEVER use Close-up/ECU/Macro Detail to zoom clinically into genitals or penetration (unartistic!) — frame lovemaking/intimate action artistically in Medium Shot or Medium Wide showing full body language, lighting, and atmosphere.\n"
             "- HIGH-ANGLE / TOP-DOWN OVERHEAD (มุมกด / มุมเพดานมองลง): Use ONLY when a character is vulnerable, powerless, trapped, overwhelmed, defeated, judged, lying exhausted/helpless on a bed or floor, or when an overhead view meaningfully reveals spatial isolation or geometry.\n"
             "- LOW-ANGLE / WORM'S-EYE (มุมเสย / งัดขึ้น): Use ONLY when a character asserts dominance, authority, intimidation, menace, heroic resolve, or emotional triumph — looking UP at them to make them feel imposing or towering.\n"
             "- EYE-LEVEL (ระดับสายตา): Default empathetic perspective when characters are on equal footing.\n"
@@ -676,6 +676,7 @@ def _format_threesome_1w2m_pose_guide(
         "MULTI-MEN GROUP RULE (1 WOMAN + 3+ MEN, e.g. 4-5M 1W): NEVER pile 3+ men into direct physical contact with `[Woman]` at once (causes fused limbs and cloned faces!). "
         "ALWAYS use ONE of the 1W2M core poses below for `[Woman]` + ONLY 2 active men (`[Man A]` & `[Man B]`) in sharp focus; "
         "stage ALL remaining extra men (`[Man C]`, `[Man D]`, etc.) cleanly separated around the perimeter — standing watching nearby, standing around the bed/room, leaning against a wall, or softly out-of-focus/blurred in the background/foreground bokeh — with ZERO physical contact or overlapping limbs onto the central 1W2M trio! "
+        "RECOMMENDED CAMERA FOR 4+M 1W ENSEMBLE: Use a **Wide / Medium Wide** shot OR a **Top-Down Overhead / High-Angle Ceiling View (`มุมเพดานมองลง`, `shot_type: 'Top-Down Overhead'` or `camera_angle: 'High-angle'`)** looking down onto the bed/room so the central 1W2M trio on the mattress AND all surrounding watching men around the bed fit cleanly inside the frame without overlapping limbs! "
         if extra_men_count > 0
         else ""
     )
@@ -4128,6 +4129,7 @@ def audit_shot_physics(
                 )
             )
     if is_penetration_scene:
+        # Check 1: Explicit leg/knee geometry
         has_explicit_leg_geometry = bool(
             re.search(
                 r"\b(?:knees?\s+(?:bent|raised|parted|spread|planted|resting)|"
@@ -4146,6 +4148,7 @@ def audit_shot_physics(
                     "EXPLICIT LEG & KNEE GEOMETRY LAW: Whenever describing intercourse/genitals, ALWAYS state exact leg/knee/thigh placement for BOTH characters! (Missionary: her knees bent & raised upward with thighs spread wide apart, him kneeling/positioned between her parted thighs; Doggy: her knees & shins resting cleanly ON TOP OF the mattress with hips elevated, him kneeling upright behind her ON TOP OF the mattress; Cowgirl: her knees planted on the mattress straddling his hips; Standing: feet planted apart / leg raised). NEVER omit legs or leave them vague!",
                 )
             )
+        # Check 2: Doggy + stretched horizontally contradiction (causes bed-sinking)
         if re.search(r"\b(?:doggy|rear[\s-]?doggy|from\s+behind)\b", kp, re.IGNORECASE) and re.search(
             r"\bstretched\s+horizontally\b|\blying\s+flat\s+on\s+(?:her\s+)?back\b",
             kp,
@@ -4157,6 +4160,97 @@ def audit_shot_physics(
                     "BED-SINKING CONTRADICTION: NEVER write 'body stretched horizontally' or 'lying flat' inside a doggy-style / rear-entry pose (that buries her knees/hips into the mattress!). In doggy-style on a bed, describe her kneeling on hands-and-knees with BOTH knees, shins, and hands resting cleanly ON TOP OF the flat bedsheet and her hips elevated ABOVE the mattress, framed from an Elevated 3/4 High-Angle or Bed-Level Side Profile (NEVER Low-angle!).",
                 )
             )
+        # Check 3: On-bed sex using Low-angle or putting bed in background (causes bed-sinking)
+        is_on_bed_pen = bool(re.search(r"\b(?:bed|mattress|bedsheet|sheets?)\b", kp, re.IGNORECASE))
+        if is_on_bed_pen and (
+            re.search(r"\blow[\s-]?angle\b", f"{shot.get('camera_angle') or ''} {kp}", re.IGNORECASE)
+            or re.search(r"\bbackground\s+(?:features?|shows?)\s+(?:a\s+|the\s+)?(?:large\s+)?bed\b", kp, re.IGNORECASE)
+        ):
+            issues.append(
+                (
+                    "on_bed_sex_sinking_camera",
+                    "ZERO BED-SINKING CAMERA LAW: For on-bed intercourse, NEVER use 'Low-angle' and NEVER describe the bed as 'in the background' (that submerges legs/hips into the mattress!). Frame from an Elevated 3/4 High-Angle (30-45° looking down onto the mattress) or Bed-Level Side Profile with BOTH bodies, knees, and hips resting cleanly ON TOP OF the flat top surface of the mattress.",
+                )
+            )
+        # Check 4: Extreme Close-up cramming full bodies + faces + groin contact
+        if re.search(r"\bextreme\s+close[\s-]?up\b|\becu\b", f"{shot.get('shot_type') or ''} {kp}", re.IGNORECASE):
+            issues.append(
+                (
+                    "penetration_extreme_closeup_cramming",
+                    "NEVER use 'Extreme Close-up' in `full_scene` to cram both faces AND groin penetration into one shot (causes contorted sideways bodies!). Switch `shot_type` to 'Medium Shot' (elevated 3/4 high-angle showing full pose cleanly with ONLY the woman's face visible) OR switch `framing_focus` to 'body_detail' + `shot_type: 'Macro Body Detail'` with faces intentionally cropped out of frame.",
+                )
+            )
+        # Check 5: Missionary / Woman-on-back MUST hide the man's face from behind (Palm-to-Palm One-Face-Only Law!)
+        is_missionary_like = bool(
+            re.search(r"\b(?:lies?|lying)\s+(?:flat\s+)?(?:beneath\s+him\s+)?on\s+her\s+back\b|\bmissionary\b", kp, re.IGNORECASE)
+        )
+        if is_missionary_like and len(active_cids_list) == 2:
+            male_cids_here = [
+                c for c in active_cids_list if char_map and not _is_female_char_obj(char_map.get(c) or {})
+            ]
+            # Fallback if char_map isn't passed: check if ANY character is explicitly marked occluded/rear-view
+            any_occluded_here = any(_is_character_face_occluded(kp, c) for c in active_cids_list)
+            man_not_occluded = (
+                any(not _is_character_face_occluded(kp, mc) for mc in male_cids_here)
+                if male_cids_here
+                else (not any_occluded_here)
+            )
+            if man_not_occluded:
+                issues.append(
+                    (
+                        "missionary_man_face_not_occluded",
+                        "PALM-TO-PALM ONE-FACE-ONLY LAW FOR MISSIONARY: When the woman lies on her back and the man is on top/between her legs, NEVER leave the man's face visible (the image model twists his body sideways to show both faces!). Explicitly state that the man `[char_man]` is STRICTLY SEEN FROM BEHIND / rear 3/4 angle showing ONLY the back of his head, hair, neck, shoulders, and upper back facing down toward her (ZERO description of his eyes, mouth, or facial expression!), so ONLY the woman's face is visible in focus.",
+                    )
+                )
+    # Check 6: Solo / Standing penis stroking in Close-up (forces floating chest-level penis!)
+    is_solo_penis_action = (
+        framing_focus != "body_detail"
+        and bool(
+            re.search(
+                r"\b(?:his\s+(?:own\s+)?(?:large\s+|thick\s+|erect\s+|hard\s+)?(?:penis|cock|shaft)|"
+                r"(?:strok(?:e|es|ing)|tugg(?:ing)?|gripp(?:ing)?|wrapped\s+(?:firmly\s+)?around)\s+(?:the\s+|his\s+)?(?:shaft|penis|cock))\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        and bool(
+            re.search(
+                r"\b(?:close[\s-]?up|extreme\s+close[\s-]?up|ecu)\b",
+                f"{shot.get('shot_type') or ''} {kp}",
+                re.IGNORECASE,
+            )
+        )
+    )
+    if is_solo_penis_action:
+        issues.append(
+            (
+                "solo_penis_closeup_floating_risk",
+                "ZERO CHEST-LEVEL FLOATING PENIS LAW: NEVER use 'Close-up' or 'Extreme Close-up' when showing a man stroking/holding his own penis (chest-up framing forces the image model to detach the penis and float it up in front of his chest!). Switch to 'Medium Wide' / 'Medium Shot' (head-to-thighs showing his full torso down to his pelvis/groin with hands lowered naturally at crotch level).",
+            )
+        )
+    # Check 7: Unartistic clinical genital / penetration macro zoom (user artistic direction!)
+    is_clinical_genital_zoom = bool(
+        re.search(
+            r"\b(?:macro\s+body\s+detail|extreme\s+close[\s-]?up|ecu|tight\s+close[\s-]?up)\b",
+            f"{shot.get('shot_type') or ''} {kp}",
+            re.IGNORECASE,
+        )
+        or framing_focus == "body_detail"
+    ) and bool(
+        re.search(
+            r"\b(?:vagina|vaginal\s+opening|vulva|pussy|clitoris|penis|cock|erect\s+shaft|thick\s+shaft|"
+            r"intimate\s+junction|point\s+of\s+(?:physical\s+)?(?:union|contact\s+between)|creamy\s+white\s+semen)\b",
+            kp,
+            re.IGNORECASE,
+        )
+    )
+    if is_clinical_genital_zoom:
+        issues.append(
+            (
+                "unartistic_genital_macro_zoom",
+                "ARTISTIC CINEMA FRAMING LAW (NO CLINICAL GENITAL ZOOMS!): NEVER use Extreme Close-up, Close-up, or Macro Body Detail to zoom clinically onto genitals or penetration (looks unartistic and kills sensual mood!). Reserve Close-up/ECU/Macro strictly for facial emotion (shock, tears, biting lip), clenched fists, fingers gripping bedsheets, or lips about to touch. Reframe this intimate beat artistically as a 'Medium Shot' or 'Medium Wide' (`framing_focus: 'full_scene'`) capturing full sensual posture, body language, lighting, and atmosphere!",
+            )
+        )
     if is_oral_scene:
         has_detached_oral_risk = bool(
             re.search(
@@ -6641,8 +6735,8 @@ def _build_storyboard_sys_prompt(
             "(c) Riding/cowgirl: her pelvis seated FLUSH down onto his groin, thighs straddling his waist.\n"
             "   - ACTIVE SEX / ORAL BARE-LOWER-BODY OVERRIDE (OVERRIDES UNDERWEAR-FIRST RULE!): During ANY active intercourse, penetration, oral sex, or explicit genital-display scene (`ร่วมรัก`/`สอดใส่`/`กระแทก`/`ซอย`/`ออรัล`/`อม`/`เลีย`/`missionary`/`cowgirl`/`doggy`/`spitroast`/`69`), ALWAYS render the participating man with his pants AND underwear (briefs/boxers) COMPLETELY REMOVED (bare lower body/hips/groin — keeping a shirt on is acceptable if semi-clothed, or fully `nude` if clothes are off) and the participating woman's panties removed/off so genital/pelvis contact is completely unobstructed and natural! NEVER render a man still wearing pants, shorts, or briefs/boxers during active sex or oral! Add `wearing pants during sex, wearing briefs, wearing boxers, underwear blocking groin` to `negative_prompt_en`.\n"
             "   - ACTIVE INTIMATE HAND-CONTACT LAW (ALL LOCATIONS — ZERO IDLE OR BEHIND-BACK HANDS!): In EVERY active sex, foreplay, or oral shot (whether on a bed, sofa, balcony, or floor), ALWAYS explicitly specify natural active hand contact for BOTH characters! NEVER omit hand placement or hide the man's hands behind his back: during intercourse, the man's hands actively grip her waist, hips, buttocks, or cup her breasts while her hands grip his shoulders/back/chest or brace on the mattress/railing/surface; during oral, the man's hand(s) actively rest in her hair / hold the side of her head while her hands grip his thighs/hips or wrap around the anchored base at his groin.\n"
-            "   - EXPLICIT LEG & KNEE GEOMETRY + ZERO BED-SINKING LAW (MANDATORY FOR ALL SEX / GENITAL SHOTS!): NEVER describe genitals/intercourse without explicitly specifying where BOTH characters' legs, knees, and thighs are! (a) Missionary/reclining: her knees bent and raised upward (ตั้งเข่าชัน) with thighs spread wide apart (กางขาออก) so he kneels/lies squarely between her parted thighs (NEVER write 'body stretched horizontally' with straight closed legs during sex!); (b) Doggy/rear-entry on bed: her knees, shins, and hands resting cleanly ON TOP OF the flat bedsheet with hips elevated ABOVE the mattress (NEVER write 'stretched horizontally' or 'head flat on pillows' in doggy style — that buries her into the mattress!), and him kneeling upright directly behind her ON TOP OF the mattress; (c) Cowgirl: her knees bent and planted firmly ON TOP OF the mattress straddling his hips. For on-bed sex, use Elevated 3/4 High-Angle (30-45°) or Bed-Level Side Profile — NEVER Low-angle (low-angle cuts the mattress across bodies and causes sinking!).\n"
-            "   - ORAL PELVIS-VISIBLE FRAMING LAW (ZERO FLOATING / DETACHED PENIS!): NEVER frame an oral shot as a disembodied 'tight close-up of her face and his penis' without his body, and NEVER write 'holding/lifting his penis into her mouth'! ALWAYS use Medium Shot or Medium Close-up showing the man's bare lower torso, hips, pelvis, and upper thighs directly FLUSH in front of her face at matching height so his genitals are unmistakably attached to his waist!\n"
+            "   - EXPLICIT LEG & KNEE GEOMETRY + ZERO BED-SINKING LAW (MANDATORY FOR ALL SEX / GENITAL SHOTS!): NEVER describe genitals/intercourse without explicitly specifying where BOTH characters' legs, knees, and thighs are! (a) Missionary/reclining: her knees bent and raised upward (ตั้งเข่าชัน) with thighs spread wide apart (กางขาออก) so he kneels/lies squarely between her parted thighs (NEVER write 'body stretched horizontally' with straight closed legs during sex!) — AND OBEY PALM-TO-PALM ONE-FACE-ONLY LAW: show ONLY the woman's face clearly in focus while the man on top is STRICTLY SEEN FROM BEHIND / rear 3/4 angle (back of head, hair, neck, shoulders, upper back only — ZERO face/eye/expression words for the man, so the image model NEVER twists him sideways to cram both faces in!); (b) Doggy/rear-entry on bed: her knees, shins, and hands resting cleanly ON TOP OF the flat bedsheet with hips elevated ABOVE the mattress (NEVER write 'stretched horizontally' or 'head flat on pillows' in doggy style!), and him kneeling upright directly behind her ON TOP OF the mattress; (c) Cowgirl: her knees bent and planted firmly ON TOP OF the mattress straddling his hips. For on-bed sex, use `Medium Shot` at **Elevated 3/4 High-Angle (30-45°)** or **Bed-Level Side Profile** — NEVER `Low-angle`, NEVER `Extreme Close-up` in `full_scene`, and NEVER put the bed 'in the background'!\n"
+            "   - ORAL & SOLO-PENIS PELVIS-VISIBLE FRAMING LAW (ZERO FLOATING / DETACHED PENIS & NO CLINICAL GENITAL ZOOMS!): NEVER use `Close-up`, `Extreme Close-up (ECU)`, or `Macro Body Detail` to zoom clinically onto genitals or penetration (unartistic and causes floating/distorted anatomy!). NEVER frame an oral shot as a disembodied 'close-up of her face and his penis', NEVER frame a standing man stroking his own penis in a chest-up 'Close-up', and NEVER write 'holding/lifting his penis into her mouth'! Frame ALL lovemaking, oral, and solo-arousal beats artistically in **`Medium Shot` or `Medium Wide`** (`framing_focus: 'full_scene'`) showing full sensual body posture, bare hips/pelvis/thighs properly anchored, dramatic lighting, and emotional expression (or cut to a tasteful Close-up of her emotional face/biting lip or hands clutching the bedsheets).\n"
         )
         if total_characters >= 2 and _RULE_TRIG_BEDROOM_COUPLE_RE.search(txt):
             bedroom_guide = _format_bedroom_couple_pose_guide()
@@ -6765,8 +6859,8 @@ def _build_storyboard_sys_prompt(
         "   - UNIFIED SIGHTLINE (ONE-WAY / CROWD / SHARED-OBJECT GAZE): Whenever onlookers, a group, or multiple characters stare at ONE focal person (e.g. walking past, ascending stairs/escalator) OR inspect ONE shared object/event, cluster ALL onlookers on ONE side of the frame (e.g. lower-left foreground) and place the focal target on the OPPOSITE side/elevation (e.g. upper-right midground) using a 3/4 diagonal side-angle so every head, chin, and pair of eyes points along ONE unified vector toward that exact target (NEVER wrap onlookers on both left & right sides, NEVER write 'sense of enclosure', and NEVER mix 'blurred silhouettes' with 'sharply focused faces' for the same group!).\n"
         f"{kissing_rule}"
         f"{intimate_rule}"
-        "9. RHYTHM & FRAMING: Match shot scale/angle to emotion & power (`Wide`/`Extreme Wide` = establish/scale/isolation; `Medium`/`Two-Shot`/`OTS` = dialogue/action; `Frame-within-Frame` = concealed peeking; `CU`/`ECU`/`Macro` = emotional peak/decisive detail only; `High-angle`/`Top-down` = vulnerable/defeated/helpless; `Low-angle`/`Worm's-eye` = dominant/menacing/triumph; `Eye-level` = neutral; `Dutch` = panic/betrayal sparingly). Avoid unmotivated back-to-back repeats.\n"
-        "   - `framing_focus`: `body_detail` (tight macro on hands/limbs/feet, face cropped out, tag `[char_id]` once), `face_ecu` (eyes/lips/tear), `object_atmosphere` (`character_ids: []`, prop/light/shadow), or `full_scene`.\n\n"
+        "9. RHYTHM & FRAMING: Match shot scale/angle to emotion & power (`Wide`/`Extreme Wide` = establish/scale/isolation; `Medium`/`Medium Wide`/`Two-Shot`/`OTS` = DEFAULT for dialogue, physical action, and artistic sensual/lovemaking scenes; `Frame-within-Frame` = concealed peeking; `Close-up`/`ECU`/`Macro` = USE SPARINGLY (max ~10-15% of shots) ONLY for intense facial emotion like shock/tears/biting lip, symbolic emotional gestures like a clenched fist in anger or fingers clutching bedsheets, or lips about to touch — NEVER overuse Close-up/ECU and NEVER zoom clinically into genitals/penetration!; `High-angle`/`Top-down` = vulnerable/defeated/helpless or on-bed overview; `Low-angle`/`Worm's-eye` = dominant/menacing/triumph, NEVER for on-bed sex; `Eye-level` = neutral; `Dutch` = panic/betrayal sparingly). Avoid unmotivated back-to-back repeats.\n"
+        "   - `framing_focus`: `body_detail` (ONLY for symbolic/sensual non-genital details like clenched fist, trembling hands clutching sheets, touching thigh/waist, bare feet — NEVER clinical genital macro!), `face_ecu` (sparingly for intense eyes/lips/tears/shock only), `object_atmosphere` (`character_ids: []`, prop/light/shadow), or `full_scene` (DEFAULT).\n\n"
         'Return ONLY valid JSON ("shots" FIRST, then "scene_outfits"):\n'
         "{\n"
         '  "shots": [{\n'
