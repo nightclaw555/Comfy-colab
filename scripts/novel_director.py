@@ -4099,6 +4099,83 @@ def audit_shot_physics(
                 )
             )
 
+    is_oral_scene = (
+        len(active_cids_list) >= 2
+        and bool(
+            re.search(
+                r"ออรัล|ใช้ปาก|โพรงปาก|(?:เข้า|ใส่|ยัด)(?:สู่)?(?:โพรง)?ปาก|อม(?:ให้|แก่น|ลำ|แท่ง|ของ)?|"
+                r"\b(?:oral\s+sex|blowjob|cunnilingus|fellatio|performing\s+oral|69|"
+                r"in(?:to)?\s+her\s+(?:open\s+)?mouth|lips?\s+(?:are\s+)?wrapped\s+around\s+(?:his\s+)?(?:shaft|penis|cock|member))\b",
+                f"{bt} {kp}",
+                re.IGNORECASE,
+            )
+        )
+    )
+    if is_penetration_scene or is_oral_scene:
+        has_active_intimate_hands = bool(
+            re.search(
+                r"\b(?:hands?|fingers?|palms?|arms?)\b[^.]{0,75}\b(?:grip(?:s|ping)?|grab(?:s|bing)?|hold(?:s|ing)?|cup(?:s|ping)?|clutch(?:es|ing)?|caress(?:es|ing)?|rest(?:s|ing)?|wrap(?:s|ped|ping)?|brac(?:ed|ing)?|tangl(?:ed|ing)?|squeez(?:es|ing)?|press(?:ed|ing)?|strok(?:es|ing)?)\b|"
+                r"\b(?:gripp(?:ing|ed)|grabb(?:ing|ed)|cupp(?:ing|ed)|clutch(?:ing|ed)|holding)\s+(?:her|his|their)\s+(?:hips?|waist|buttocks|breasts?|thighs?|shoulders?|back|hair|head|sheets?|pillows?|base|shaft)\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        if not has_active_intimate_hands:
+            issues.append(
+                (
+                    "intimate_missing_active_hands",
+                    "ACTIVE INTIMATE HAND-CONTACT LAW (ZERO IDLE / BEHIND-BACK HANDS!): In active sex or oral scenes, ALWAYS explicitly describe where BOTH characters' hands are actively placed! For intercourse (missionary/cowgirl/doggy/standing/balcony): describe the man's hands firmly gripping her waist, hips, buttocks, or cupping her breasts, and her hands gripping his shoulders/back/chest or braced on the bed/pillows/railing. For oral scenes: describe the man's hand(s) resting in her hair / holding the side of her head, and her hands gripping his thighs/hips or wrapping around the anchored base at his groin (NEVER leave hands unmentioned or hidden behind his back!).",
+                )
+            )
+    if is_penetration_scene:
+        has_explicit_leg_geometry = bool(
+            re.search(
+                r"\b(?:knees?\s+(?:bent|raised|parted|spread|planted|resting)|"
+                r"thighs?\s+(?:spread|parted|wide|open|wrapped|straddling)|"
+                r"legs?\s+(?:spread|parted|wide|raised|bent|wrapped|straddling|planted)|"
+                r"between\s+her\s+(?:parted|spread|open)\s+(?:thighs?|legs?)|"
+                r"on\s+hands[\s-]and[\s-]knees|kneeling\s+on\s+(?:top\s+of\s+)?(?:the\s+)?(?:mattress|bed|sheet|floor))\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        if not has_explicit_leg_geometry:
+            issues.append(
+                (
+                    "intimate_missing_leg_geometry",
+                    "EXPLICIT LEG & KNEE GEOMETRY LAW: Whenever describing intercourse/genitals, ALWAYS state exact leg/knee/thigh placement for BOTH characters! (Missionary: her knees bent & raised upward with thighs spread wide apart, him kneeling/positioned between her parted thighs; Doggy: her knees & shins resting cleanly ON TOP OF the mattress with hips elevated, him kneeling upright behind her ON TOP OF the mattress; Cowgirl: her knees planted on the mattress straddling his hips; Standing: feet planted apart / leg raised). NEVER omit legs or leave them vague!",
+                )
+            )
+        if re.search(r"\b(?:doggy|rear[\s-]?doggy|from\s+behind)\b", kp, re.IGNORECASE) and re.search(
+            r"\bstretched\s+horizontally\b|\blying\s+flat\s+on\s+(?:her\s+)?back\b",
+            kp,
+            re.IGNORECASE,
+        ):
+            issues.append(
+                (
+                    "doggy_stretched_horizontal_contradiction",
+                    "BED-SINKING CONTRADICTION: NEVER write 'body stretched horizontally' or 'lying flat' inside a doggy-style / rear-entry pose (that buries her knees/hips into the mattress!). In doggy-style on a bed, describe her kneeling on hands-and-knees with BOTH knees, shins, and hands resting cleanly ON TOP OF the flat bedsheet and her hips elevated ABOVE the mattress, framed from an Elevated 3/4 High-Angle or Bed-Level Side Profile (NEVER Low-angle!).",
+                )
+            )
+    if is_oral_scene:
+        has_detached_oral_risk = bool(
+            re.search(
+                r"\b(?:hold(?:s|ing)?|grab(?:s|bing)?|lift(?:s|ing)?|carry(?:ing)?|put(?:s|ting)?)\s+(?:his\s+)?(?:large\s+|thick\s+|erect\s+|hard\s+)?(?:penis|cock|shaft|member)\b",
+                kp,
+                re.IGNORECASE,
+            )
+        ) or (
+            bool(re.search(r"\b(?:tight\s+)?close[\s-]?up\b", kp, re.IGNORECASE))
+            and not bool(re.search(r"\b(?:pelvis|hips?|waist|groin|thighs?|lower\s+abdomen|lower\s+torso)\b", kp, re.IGNORECASE))
+        )
+        if has_detached_oral_risk:
+            issues.append(
+                (
+                    "oral_floating_or_disembodied_genitals",
+                    "ORAL PELVIS-VISIBLE & ZERO-FLOATING LAW: NEVER frame an oral shot as a disembodied 'close-up of her face and his penis' and NEVER write 'holding/lifting his penis into her mouth' (image models draw a floating detached object!). Frame as Medium Shot or Medium Close-up clearly showing the man's bare lower torso, hips, pelvis, and upper thighs directly flush in front of her face at matching height, with his hands resting in her hair / holding her head.",
+                )
+            )
+
     # 13C. Sleeping / Unconscious Dead-Weight Head Gravity Check (prevents lifted head / strained neck from portrait ref bleed)
     if framing_focus == "full_scene" and len(cids) >= 1:
         is_sleep_shot_13c = bool(sleeping_char_ids) or bool(
@@ -5956,6 +6033,13 @@ def expand_shot_prompt_pass2(
     if len(cids) == 2 and p2_is_explicit:
         if _RULE_TRIG_BEDROOM_COUPLE_RE.search(p2_blob) and _RULE_TRIG_INTIMATE_RE.search(p2_blob):
             p2_bedroom_pose_guide = "6B. " + _format_bedroom_couple_pose_guide().lstrip(" -")
+        elif _RULE_TRIG_INTIMATE_RE.search(p2_blob):
+            p2_bedroom_pose_guide = (
+                "6B. ACTIVE INTIMATE HAND-CONTACT, LEG GEOMETRY & ZERO-FLOATING-ORAL LAW (ALL LOCATIONS!): "
+                "(1) HANDS: NEVER leave either character's hands unmentioned, idle, or hidden behind their back — man's hands actively grip her waist/hips/buttocks or cup her breasts (or rest in her hair / hold her head during oral); woman's hands grip his shoulders/back/thighs/anchored base or brace on the bed/railing. "
+                "(2) LEGS & KNEES (MANDATORY WHEN SHOWING SEX/GENITALS): ALWAYS state exact leg/knee/thigh placement for BOTH characters (missionary: her knees bent & raised with thighs spread wide apart, him between her parted thighs; doggy: her knees & shins cleanly ON TOP OF the mattress with hips elevated — NEVER write 'stretched horizontally' in doggy style!; cowgirl: her knees planted on mattress straddling his hips). Use Elevated 3/4 High-Angle or Bed-Level Side Profile for on-bed sex (NEVER Low-angle, which causes bed-sinking!). "
+                "(3) ORAL: ALWAYS show the man's bare lower torso, hips, pelvis, and upper thighs directly flush in front of her face (Medium Shot / MCU — NEVER a disembodied 'close-up of her face and his penis' and NEVER 'holding/lifting his penis into her mouth'!).\n"
+            )
     elif len(cids) >= 3 and p2_is_explicit:
         fem_cnt_p2 = sum(1 for cid in cids if _is_female_char_obj(char_lookup.get(cid) or {}))
         male_cnt_p2 = len(cids) - fem_cnt_p2
@@ -6556,6 +6640,9 @@ def _build_storyboard_sys_prompt(
             "(b) Rear-entry/doggy/bent-over/spooning: man's waist/pelvis pressed FLUSH against her buttocks/rear groin, hands gripping her hips tightly; "
             "(c) Riding/cowgirl: her pelvis seated FLUSH down onto his groin, thighs straddling his waist.\n"
             "   - ACTIVE SEX / ORAL BARE-LOWER-BODY OVERRIDE (OVERRIDES UNDERWEAR-FIRST RULE!): During ANY active intercourse, penetration, oral sex, or explicit genital-display scene (`ร่วมรัก`/`สอดใส่`/`กระแทก`/`ซอย`/`ออรัล`/`อม`/`เลีย`/`missionary`/`cowgirl`/`doggy`/`spitroast`/`69`), ALWAYS render the participating man with his pants AND underwear (briefs/boxers) COMPLETELY REMOVED (bare lower body/hips/groin — keeping a shirt on is acceptable if semi-clothed, or fully `nude` if clothes are off) and the participating woman's panties removed/off so genital/pelvis contact is completely unobstructed and natural! NEVER render a man still wearing pants, shorts, or briefs/boxers during active sex or oral! Add `wearing pants during sex, wearing briefs, wearing boxers, underwear blocking groin` to `negative_prompt_en`.\n"
+            "   - ACTIVE INTIMATE HAND-CONTACT LAW (ALL LOCATIONS — ZERO IDLE OR BEHIND-BACK HANDS!): In EVERY active sex, foreplay, or oral shot (whether on a bed, sofa, balcony, or floor), ALWAYS explicitly specify natural active hand contact for BOTH characters! NEVER omit hand placement or hide the man's hands behind his back: during intercourse, the man's hands actively grip her waist, hips, buttocks, or cup her breasts while her hands grip his shoulders/back/chest or brace on the mattress/railing/surface; during oral, the man's hand(s) actively rest in her hair / hold the side of her head while her hands grip his thighs/hips or wrap around the anchored base at his groin.\n"
+            "   - EXPLICIT LEG & KNEE GEOMETRY + ZERO BED-SINKING LAW (MANDATORY FOR ALL SEX / GENITAL SHOTS!): NEVER describe genitals/intercourse without explicitly specifying where BOTH characters' legs, knees, and thighs are! (a) Missionary/reclining: her knees bent and raised upward (ตั้งเข่าชัน) with thighs spread wide apart (กางขาออก) so he kneels/lies squarely between her parted thighs (NEVER write 'body stretched horizontally' with straight closed legs during sex!); (b) Doggy/rear-entry on bed: her knees, shins, and hands resting cleanly ON TOP OF the flat bedsheet with hips elevated ABOVE the mattress (NEVER write 'stretched horizontally' or 'head flat on pillows' in doggy style — that buries her into the mattress!), and him kneeling upright directly behind her ON TOP OF the mattress; (c) Cowgirl: her knees bent and planted firmly ON TOP OF the mattress straddling his hips. For on-bed sex, use Elevated 3/4 High-Angle (30-45°) or Bed-Level Side Profile — NEVER Low-angle (low-angle cuts the mattress across bodies and causes sinking!).\n"
+            "   - ORAL PELVIS-VISIBLE FRAMING LAW (ZERO FLOATING / DETACHED PENIS!): NEVER frame an oral shot as a disembodied 'tight close-up of her face and his penis' without his body, and NEVER write 'holding/lifting his penis into her mouth'! ALWAYS use Medium Shot or Medium Close-up showing the man's bare lower torso, hips, pelvis, and upper thighs directly FLUSH in front of her face at matching height so his genitals are unmistakably attached to his waist!\n"
         )
         if total_characters >= 2 and _RULE_TRIG_BEDROOM_COUPLE_RE.search(txt):
             bedroom_guide = _format_bedroom_couple_pose_guide()
