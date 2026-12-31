@@ -3533,15 +3533,6 @@ def audit_shot_physics(
     if len(kp) < min_len:
         issues.append(("empty_or_short", "Write a complete English keyframe_prompt_en (70-130 words for ECU/detail/insert, 95-175 words for full_scene)."))
         return issues
-
-    # Non-Visual Olfactory / Smell Description Check
-    if _OLFACTORY_PROMPT_EN_RE.search(kp) or _OLFACTORY_BEAT_TH_RE.search(bt):
-        issues.append(
-            (
-                "non_visual_olfactory_description",
-                "STRICTLY VISUAL-ONLY STORYBOARD: Remove ALL smell/scent/odor/fragrance/กลิ่น descriptions from `keyframe_prompt_en` and `thai_story_beat` — this is a visual storyboard, not novel prose. Describe ONLY what a camera can physically see (e.g., visible smoke wisps, wine glass, facial expression, body language).",
-            )
-        )
     if re.search(r"\[char_[a-z0-9_]*$", kp, re.IGNORECASE) or kp[-1] not in ".!?'\"":
         issues.append(("truncated_prompt", "Complete the truncated sentence cleanly ending with a period."))
     if re.search(r"[\u0E00-\u0E7F]", kp):
@@ -5572,15 +5563,6 @@ def audit_storyboard_wardrobe_continuity(
             "beat_title": beat_title,
             "kp": kp,
         }
-
-    # 19. Non-Visual Olfactory / Smell Description Check
-    if _OLFACTORY_PROMPT_EN_RE.search(kp) or _OLFACTORY_BEAT_TH_RE.search(bt):
-        issues.append(
-            (
-                "non_visual_olfactory_description",
-                "STRICTLY VISUAL-ONLY STORYBOARD: Remove ALL smell/scent/odor/fragrance/กลิ่น descriptions from `keyframe_prompt_en` and `thai_story_beat` — this is a visual storyboard, not novel prose. Describe ONLY what a camera can physically see (e.g., visible smoke wisps, wine glass, facial expression, body language).",
-            )
-        )
 
     return issues_by_shot, enforced_fixes
 
