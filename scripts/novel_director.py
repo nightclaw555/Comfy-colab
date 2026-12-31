@@ -4481,6 +4481,23 @@ def audit_shot_physics(
                     "OUTDOOR / NON-BED SURFACE LOCK (ZERO PHANTOM BED!): This scene takes place outdoors or in a non-bed location (forest/alley/wall/balcony/bathroom) — NEVER conjure a bed, mattress, bedsheet, duvet, or bedroom pillows! Remove all bed/mattress/pillow references and stage the couple using the real surface (standing against the concrete alley wall / tree trunk / railing, kneeling on the pavement/forest floor, or lying on natural forest grass/leaves/jacket).",
                 )
             )
+    # Check 10: Owner-possessive discarded clothing inside character sentence (causes CFG=1.0 models to re-clothe nude/bottomless characters!)
+    if framing_focus == "full_scene" and (is_penetration_scene or is_oral_scene):
+        if re.search(
+            r"\b(?:his|her)\s+(?:discarded\s+|removed\s+|crumpled\s+|tossed\s+)?(?:dark\s+|navy\s+|black\s+|white\s+|blue\s+|grey\s+|beige\s+)?"
+            r"(?:trousers|pants|shorts|jeans|skirt|dress|shirt|blouse|bra|panties|briefs|boxers|underwear)\s+"
+            r"(?:tossed|lying|scattered|crumpled|piled|dropped|draped)\b",
+            kp,
+            re.IGNORECASE,
+        ):
+            issues.append(
+                (
+                    "discarded_clothing_possessive_bleed",
+                    "3-ZONE OWNERLESS DISCARDED-CLOTHING PROP RULE (PREVENT RE-CLOTHING BLEED!): NEVER write `his/her trousers/panties/shirt tossed/lying nearby` (possessive pronouns make image models put the clothes back ON the character!). Keep character sentences 100% free of removed garment names, and place ONLY completely removed garments in a SEPARATE final background-prop sentence using ownerless phrasing (e.g., `Far off on the bedroom floor beside the bed, a crumpled pile of discarded trousers and plain underwear lies completely separate from the couple`). Omit discarded props entirely in Close-up/MCU shots!",
+                )
+            )
+
+    # 13C. Sleeping / Unconscious Dead-Weight Head Gravity Check (prevents lifted head / strained neck from portrait ref bleed)
     if framing_focus == "full_scene" and len(cids) >= 1:
         is_sleep_shot_13c = bool(sleeping_char_ids) or bool(
             re.search(
@@ -6433,8 +6450,11 @@ def expand_shot_prompt_pass2(
         f"{ref_first_rule4}"
         "4B. NON-BLOOD SKIN MARKS (`รอยแดง`, `จ้ำแดง`, `รอยนิ้วมือ`, `รอยมือจับ`, `รอยบีบ`, `รอยแดงคล้ำ`, `รอยดูด`, `คิสมาร์ค`, `kiss mark`, `hickey`): "
         "Unless the excerpt explicitly describes blood or an open wound (`เลือด`/`บาดแผล`), describe them as **faint, soft pinkish-red / rose-tinted / muted plum subsurface skin flush or subtle hickey/grip impressions beneath smooth, clean, dry, intact skin** (positive phrasing only in `keyframe_prompt_en` — NEVER write `dark red`, `crimson`, `blood-red`, `scarlet`, `red stains`, or `smears`, which image models render as wet blood!). Put `blood, bleeding, bloody smears, open wound, cuts, scratches, gore, red paint, lipstick smear` in `negative_prompt_en`.\n"
-        "4C. GARMENT DISPLACEMENT PHYSICS & UNDERWEAR LAYERING (REUSE `default:partial` / `outfit_id:partial`): "
-        "When clothes are pulled up, hiked up, pulled down, unbuttoned, or removed, ALWAYS state (a) exact outer garment color/fabric matching the locked outfit, (b) intact anchor point (shoulders/collar/waistband), (c) bunched/gathered/pooled fabric folds at ONE exact height (`mid-torso`, `just below the chest`, `above collarbone`, `waist/hips`, `mid-thigh`, `above knees`, `around ankles`, or `pooled on the floor` — NEVER leave skirts/shirts vague or floating; legs stay inside leg openings unless fully stepped out), and (d) what is placed aside if removed. "
+        "4C. GARMENT DISPLACEMENT PHYSICS, UNDERWEAR LAYERING & 3-ZONE OWNERLESS DISCARDED-CLOTHING PROPS (REUSE `default:partial` / `outfit_id:partial`): "
+        "When clothes are pulled up, hiked up, pulled down, unbuttoned, or removed, ALWAYS state (a) exact outer garment color/fabric matching the locked outfit, (b) intact anchor point (shoulders/collar/waistband), (c) bunched/gathered/pooled fabric folds at ONE exact height (`mid-torso`, `just below the chest`, `above collarbone`, `waist/hips`, `mid-thigh`, `above knees`, `around ankles`, or `pooled on the floor` — NEVER leave skirts/shirts vague or floating; legs stay inside leg openings unless fully stepped out), and (d) OWNERLESS DISCARDED-CLOTHING PROPS FOR REALISM (3-ZONE SEPARATION — ZERO RE-CLOTHING BLEED & ZERO DUPLICATE GARMENTS!): "
+        "(1) Garments that are merely hiked up, lifted, or undone (e.g. a skirt hiked around the waist or shirt still worn) STAY ON THE BODY ONLY — NEVER draw a duplicate copy of them on the floor! "
+        "(2) ONLY garments that are 100% REMOVED (`removed` / `nude` / `bottomless`) may appear as realistic discarded background props — AND ONLY in `Wide`, `Medium Wide`, `Medium Shot`, or `Top-Down Overhead` (OMIT discarded clothing props completely in `Close-up`, `MCU`, or `ECU`!). "
+        "(3) STRICT ANTI-BLEED SEPARATION: NEVER mention removed clothing inside any `[char_id]` sentence and NEVER use possessive pronouns (`his`/`her`/`[char_id]'s`) for discarded clothes (image models re-dress the character!). Place removed clothes ONLY in the FINAL background/environment sentence as ownerless props far from the bodies, matching the real location: bedroom/house (`crumpled pile of discarded garments and plain underwear on the floor beside the bed or draped over a wooden chair, completely separate from the couple`), bathroom/fitting-room (`hanging on a door hook or resting on the bench/counter edge`), car backseat (`tossed on the car floorboard or front seat`), or forest/alley (`crumpled on the grass/ground beside the wall a short distance away`). "
         "Normally humans wear **plain everyday underwear underneath outer clothes** — **women: 2 pieces (bra + panties); men: 1 piece only (briefs/boxers, NO bra/assumed undershirt)** — **UNLESS** the excerpt explicitly says no underwear (`ไม่ใส่ชุดชั้นใน`/`โนบรา`/`ไม่ใส่ยกทรง`/`ไม่ใส่กางเกงใน`/`braless`/`no panties`/`commando`): "
         "hide underwear when fully clothed; lifting/unbuttoning a **woman's** top reveals her **bra** first (bare breasts ONLY if braless or bra also moved/removed), while lifting/unbuttoning a **man's** shirt reveals his **bare chest** directly (unless an undershirt is stated); hiking up a skirt or lowering pants/shorts reveals **panties** (women) or **briefs/boxers** (men) first (bare groin ONLY if no underwear, underwear is also moved/removed, OR it is an active sex/penetration/oral/genital-display scene — in active sex/oral scenes, ALWAYS remove the man's pants AND briefs/boxers and clear/remove the woman's panties so the lower body/groin is completely bare and unobstructed; keeping a shirt on is fine if semi-clothed, or fully `nude` if undressed!). Keep underwear plain (not flashy lace unless described) and consistent across consecutive shots.\n"
         "4D. HAND-UNDER-CLOTHING OCCLUSION & FABRIC TENTING (ล้วงมือใต้เสื้อ / สอดมือเข้าในเสื้อ-กระโปรง-กางเกง โดยไม่ได้ถอดออก): "
@@ -7044,7 +7064,7 @@ def _build_storyboard_sys_prompt(
             "(1) Top pulled/lifted up: collar/sleeves stay on shoulders/arms, intact hem bunched/gathered into folds at ONE explicit height (`mid-torso`, `just below the chest`, or `above collarbone`), always stating original garment color/fabric. "
             "(2) Skirt/dress hiked/lifted up high: waistband stays anchored at waist/hips, intact fabric bunched into inverted folds around hips/waist (NEVER vanish or shred the skirt). "
             "(3) Pants/shorts/skirt pulled down: state ONE exact waistband height (`mid-thigh`, `above knees`, `around ankles`, or `pooled on the floor around feet`), gravity-bunched folds, legs still inside leg openings unless stepped out. "
-            "(4) Removed/discarded clothing: update `wardrobe` (`nude` if all off, else `partial`) and place removed garments as concrete scene props (draped on chair / beside bed / on floor) preserving color & fabric."
+            "(4) Removed/discarded clothing — 3-ZONE OWNERLESS PROP RULE (REALISM WITHOUT RE-CLOTHING BLEED!): update `wardrobe` (`nude` if all off, else `partial`). Garments merely hiked up / lifted / undone (e.g., skirt hiked around waist, shirt still worn) STAY ON THE BODY ONLY — NEVER draw a duplicate copy on the floor! ONLY 100% REMOVED garments/underwear may appear as realistic discarded props — and ONLY in `Wide`, `Medium Wide`, `Medium Shot`, or `Top-Down Overhead` (OMIT completely in `Close-up`/`MCU`/`ECU`!). NEVER mention removed clothes inside a `[char_id]` sentence and NEVER use possessive `his`/`her` (causes image models to re-dress the character!). Describe them ONLY in the FINAL background sentence as ownerless props separate from the couple, matching the real location (bedroom: crumpled pile on the floor beside the bed or draped over a chair; bathroom/fitting room: hanging on a hook or on the bench; car: tossed on the floorboard/front seat; forest/alley: crumpled on the grass/beside the wall)."
         )
         clothing_mark_rules.append(
             "   - UNDERWEAR LAYERING DEFAULT (CRITICAL — REAL-WORLD HUMAN CLOTHING):"
