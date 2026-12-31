@@ -4686,7 +4686,15 @@ def audit_shot_physics(
                 re.IGNORECASE,
             )
         )
-        if is_explicit_bed_lying and not is_intentionally_beside_bed:
+        is_active_sex_or_kneeling_bed = bool(
+            is_penetration_scene
+            or re.search(
+                r"\b(?:doggy|rear[\s-]?doggy|kneeling|hands[\s-]and[\s-]knees|cowgirl|straddl(?:e|ing)|on\s+all\s+fours)\b",
+                f"{shot.get('pose_hint_en') or ''} {kp}",
+                re.IGNORECASE,
+            )
+        )
+        if is_explicit_bed_lying and not is_intentionally_beside_bed and not is_active_sex_or_kneeling_bed:
             has_centered_bed_top_anchor = bool(
                 re.search(
                     r"\b(?:center(?:ed)?\s+(?:on|in\s+the\s+middle\s+of)\s+(?:the\s+)?(?:bed|mattress)|"
@@ -7600,7 +7608,15 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
             return "\n\n".join(parts_c)
 
         running_shots_for_continuity: List[Dict[str, Any]] = list(prior_shots)
-        prev_continuity = _format_recent_continuity(running_shots_for_continuity)
+        if running_shots_for_continuity and int(running_shots_for_continuity[-1].get("chapter_index") or 0) != int(ch_idx):
+            prev_continuity = (
+                f"[NEW CHAPTER {ch_idx} — RESET WARDROBE TO 'default' (FULLY CLOTHED)! "
+                f"Previous chapter ended at Shot #{running_shots_for_continuity[-1].get('shot_id')} ({running_shots_for_continuity[-1].get('title', '')}). "
+                f"DO NOT carry over 'nude' or 'partial' clothing from the previous chapter unless Chapter {ch_idx}'s excerpt explicitly describes the character undressing or currently naked! "
+                f"Anyone arriving home, walking outdoors/in a garden, or peeking in a new scene MUST wear their normal 'default' clothes!]"
+            )
+        else:
+            prev_continuity = _format_recent_continuity(running_shots_for_continuity)
 
         print(
             f"[Phase 1C: Storyboard] Breaking down Chapter {ch_idx}: {ch_title} "
@@ -12247,7 +12263,9 @@ def build_panel_prompt_with_refs(
                     r"สอดใส่|ร่วมรัก|เย็ด|กระแทก|ซอย|ขย่ม|ออรัล|อม(?:แก่นกาย|ท่อนเอ็น|ควย|อวัยวะ)|ใช้ปาก|"
                     r"\b(?:penetrat(?:e|es|ed|ing|ion)|thrust(?:s|ing)?\s+(?:deep|into|inside|forward)|"
                     r"intercourse|missionary|doggy(?:\s+style)?|cowgirl|blowjob|cunnilingus|oral\s+sex|"
-                    r"pelvis\s+(?:is\s+)?pressed\s+flush|hips\s+pressed\s+flush)\b",
+                    r"pelvis\s+(?:is\s+)?pressed|hips?\s+(?:are\s+)?pressed\s+(?:flush|tightly|against)|"
+                    r"pressed\s+(?:flush\s+|tightly\s+)?against\s+her\s+(?:buttocks|groin|vulva|rear)|"
+                    r"between\s+her\s+(?:parted|spread)\s+thighs)\b",
                     f"{shot.get('thai_story_beat') or ''} {orig_raw_prompt}",
                     re.IGNORECASE,
                 )
@@ -12507,7 +12525,9 @@ def build_panel_prompt_with_refs(
                             r"สอดใส่|ร่วมรัก|เย็ด|กระแทก|ซอย|ขย่ม|ออรัล|อม(?:แก่นกาย|ท่อนเอ็น|ควย|อวัยวะ)|ใช้ปาก|"
                             r"\b(?:penetrat(?:e|es|ed|ing|ion)|thrust(?:s|ing)?\s+(?:deep|into|inside|forward)|"
                             r"intercourse|missionary|doggy(?:\s+style)?|cowgirl|blowjob|cunnilingus|oral\s+sex|"
-                            r"vagina|vulva|pussy|pelvis\s+(?:is\s+)?pressed\s+flush)\b",
+                            r"vagina|vulva|pussy|pelvis\s+(?:is\s+)?pressed|hips?\s+(?:are\s+)?pressed\s+(?:flush|tightly|against)|"
+                            r"pressed\s+(?:flush\s+|tightly\s+)?against\s+her\s+(?:buttocks|groin|vulva|rear)|"
+                            r"between\s+her\s+(?:parted|spread)\s+thighs)\b",
                             _active_sex_render_probe,
                             re.IGNORECASE,
                         )
