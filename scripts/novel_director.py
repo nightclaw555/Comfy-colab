@@ -12364,14 +12364,19 @@ def build_panel_prompt_with_refs(
 
             # Mention each tag strictly ONCE per ref_parts entry so Qwen21/MiniMax does not clone duplicate subjects
             if framing_focus == "body_detail":
-                bd_cloth = (
-                    f", visible garment/sleeve/skirt [{g_short_label}]"
-                    if (g_short_label and wear_state_char != "nude")
-                    else ""
-                )
-                ref_parts.append(
-                    f"{g_noun} (MACRO BODY DETAIL ONLY — match exact skin tone, hand/limb proportions{bd_cloth}, and distinctive jewelry/fabric cues of {tag} so identity is unmistakably clear; face and head intentionally cropped out of frame)"
-                )
+                if wear_state_char == "nude":
+                    ref_parts.append(
+                        f"{g_noun} (MACRO BODY DETAIL ONLY — match exact skin tone and natural proportions of {tag}; COMPLETELY NUDE bare skin, ZERO clothing, no jacket, no shirt, no bra, no fabric on body — override any clothing from {tag}; face and head intentionally cropped out of frame)"
+                    )
+                else:
+                    bd_cloth = (
+                        f", visible garment/sleeve/skirt [{g_short_label}]"
+                        if g_short_label
+                        else ""
+                    )
+                    ref_parts.append(
+                        f"{g_noun} (MACRO BODY DETAIL ONLY — match exact skin tone, hand/limb proportions{bd_cloth}, and distinctive jewelry/fabric cues of {tag} so identity is unmistakably clear; face and head intentionally cropped out of frame)"
+                    )
             elif framing_focus == "face_ecu":
                 if wear_state_char == "nude":
                     ecu_wear = "; completely nude bare skin, ZERO clothing visible"
@@ -12765,6 +12770,52 @@ def build_panel_prompt_with_refs(
         ]
         anchor_prefix = ("Characters: " + "; ".join(anchors) + ". ") if anchors else ""
         combined = f"{headcount_prefix}{framing_prefix}{style_snippet}{anchor_prefix}{raw_prompt} {candid_tail}"
+
+    # Deterministic Ownerless Discarded-Clothing Prop Auto-Injector (3-Zone Realism without Attribute Bleeding):
+    # In Wide / Medium Wide / Medium Shot / Top-Down full_scene shots where at least one character is nude or bottomless,
+    # automatically append an ownerless background prop sentence (ZERO his/her pronouns!) if not already described.
+    _is_tight_crop_shot = bool(
+        re.search(
+            r"\b(?:close[\s-]?up|ecu|macro|detail|split[\s-]?screen)\b",
+            f"{shot.get('shot_type') or ''} {orig_raw_prompt[:120]}",
+            re.IGNORECASE,
+        )
+    )
+    _has_removed_garments_here = False
+    if framing_focus == "full_scene" and not _is_tight_crop_shot:
+        _w_map_prop = shot.get("wardrobe") if isinstance(shot.get("wardrobe"), dict) else {}
+        _l_map_prop = shot.get("clothing_layers") if isinstance(shot.get("clothing_layers"), dict) else {}
+        for _cid_p in active_cids:
+            _, _ws_p = parse_wardrobe_entry(str(_w_map_prop.get(_cid_p) or ""))
+            if _ws_p == "nude":
+                _has_removed_garments_here = True
+                break
+            _cl_p = _l_map_prop.get(_cid_p)
+            if isinstance(_cl_p, dict) and (_cl_p.get("bottom") == "removed" or _cl_p.get("top") == "removed"):
+                _has_removed_garments_here = True
+                break
+        if not _has_removed_garments_here and "HALF-NUDE / BOTTOMLESS" in combined:
+            _has_removed_garments_here = True
+    _already_has_discarded_prop = bool(
+        re.search(
+            r"\b(?:discarded\s+(?:clothes|garments|clothing|trousers|pants|shirt|underwear)|"
+            r"crumpled\s+(?:pile|clothes|garments|clothing)|tossed\s+(?:clothes|garments|onto\s+the\s+floor)|"
+            r"pile\s+of\s+(?:discarded\s+)?(?:clothes|garments|clothing)|draped\s+over\s+(?:a|the)\s+(?:nearby\s+)?chair)\b",
+            orig_raw_prompt,
+            re.IGNORECASE,
+        )
+    )
+    if _has_removed_garments_here and not _already_has_discarded_prop:
+        _prop_loc_probe = f"{shot.get('location_id') or ''} {beat_th} {orig_raw_prompt}"
+        if re.search(r"ในรถ|เบาะหลัง|\b(?:car\s+backseat|back\s*seat|car\s+interior|inside\s+(?:the\s+)?(?:car|van|sedan))\b", _prop_loc_probe, re.IGNORECASE):
+            _discarded_prop_tail = " Tossed onto the car floorboard separate from the figures, a crumpled pile of discarded garments rests out of the way."
+        elif re.search(r"ห้องน้ำ|ฝักบัว|ห้องลองชุด|ห้องลองเสื้อ|\b(?:bathroom|shower|restroom|fitting\s+room|changing\s+room)\b", _prop_loc_probe, re.IGNORECASE):
+            _discarded_prop_tail = " Resting on a nearby bench or hanging on a wall hook separate from the figures, crumpled discarded clothes lie out of the way."
+        elif re.search(r"ห้องนอน|บนเตียง|เตียง|ฟูก|\b(?:bedroom|bed|mattress|bedsheet|duvet|pillow|headboard)\b", _prop_loc_probe, re.IGNORECASE):
+            _discarded_prop_tail = " In the far corner on the bedroom floor beside the bed, a crumpled pile of discarded everyday clothes and plain underwear lies scattered completely separate from the figures."
+        else:
+            _discarded_prop_tail = " Resting on the ground a short distance away from the figures, a crumpled pile of discarded garments lies completely separate."
+        combined = combined.rstrip() + _discarded_prop_tail
 
     if lighting and lighting.lower()[:28] not in combined.lower():
         combined += f" Lighting: {lighting}."
