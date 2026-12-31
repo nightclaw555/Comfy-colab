@@ -6567,6 +6567,7 @@ def expand_shot_prompt_pass2(
         "3. SPATIAL LAYERS STRUCTURE (CRITICAL FOR 2+ / 4+ CHARACTERS): Organize `keyframe_prompt_en` cleanly in plain prose in this order: "
         "camera & composition -> foreground left/right -> midground left/center/right -> background & extras -> lighting & atmosphere. "
         "(NEVER print bracketed labels like `[Camera & Composition]` or `[Foreground Left/Right]` in `keyframe_prompt_en`!).\n"
+        "   MID-ACT INTERRUPTION CONTINUITY: If a lover pauses mid-intercourse to glance back, smirk, or speak toward a doorway/curtain, NEVER drop the partner or re-clothe them — keep their exact nude/bare state and active on-bed intimate pose, turning only the head/neck!\n"
         "   Write EACH visible character in their OWN clearly separated sentence starting with their exact `[char_id]` ONCE (never repeat `[char_id]`, never use an untagged alias like 'her son' or 'the woman' before `[char_id]`).\n"
         f"{ref_first_rule4}"
         "4B. NON-BLOOD SKIN MARKS (`รอยแดง`, `จ้ำแดง`, `รอยนิ้วมือ`, `รอยมือจับ`, `รอยบีบ`, `รอยแดงคล้ำ`, `รอยดูด`, `คิสมาร์ค`, `kiss mark`, `hickey`): "
@@ -7231,6 +7232,7 @@ def _build_storyboard_sys_prompt(
         else "   - Write crisp English `keyframe_prompt_en` (ZERO Thai text): 105-165w (1-char), 155-220w (2-3 chars), 220-320w (4+ chars), or 70-130w (`face_ecu`/`body_detail`/`object_atmosphere`). Layer multi-char scenes `[Camera]->[FG]->[MG L/C/R]->[BG]->[Lighting]` (keep intimate partners flush, no gap).\n"
     )
     kp_wardrobe_line = (
+        "   - MID-ACT INTERRUPTION CONTINUITY (ห้ามตัดคู่รักทิ้งหรือใส่เสื้อผ้ากลับกลางฉากร่วมรัก!): When a shot happens MID-INTERCOURSE (e.g. a lover pauses, glances back, smirks, or speaks to a peeker/doorway while still having sex between two sex shots), NEVER drop the partner from `character_ids`, NEVER make the lover stand up alone beside an empty bed, and NEVER put removed clothes back on — keep BOTH lovers in the SAME active intimate pose & nude/bare state and simply turn the head/glance toward the doorway/curtain!\n"
         "   - Separate each character in their OWN sentence. REF-FIRST MODE: For `default` or `scene_outfit:full`, do NOT hardcode garment colors/types in `keyframe_prompt_en` (only set `wardrobe[char_id]` — live ref card supplies the outfit!). For `partial`, describe ONLY the state/displacement (`damp with sweat`, `top pulled up to mid-torso revealing plain bra`, `bottoms lowered to mid-thigh revealing panties`) without duplicating old outfit colors. Only describe full clothes for text-only extras (`skip_ref`). When wearing `default_outfit_en`, set `wardrobe[char_id]` to `\"default\"` (or `\"default:partial\"`) and do NOT add it to `scene_outfits`. Only register genuinely DIFFERENT outfits in `scene_outfits` (fit location/activity & occupation, NOT personality).\n"
         if REF_FIRST_DYNAMIC_WARDROBE
         else "   - Separate each character in their OWN sentence so outfits never bleed. When wearing `default_outfit_en`, set `wardrobe[char_id]` to `\"default\"` (or `\"default:partial\"`) and do NOT add it to `scene_outfits`. Only register genuinely DIFFERENT outfits in `scene_outfits` (NEVER duplicate `default_outfit_en` or create separate `_partial` entries). Any new outfit MUST fit the **location/activity & character's occupation/role** (NOT personality adjectives like 'seductive' — e.g., hiking clothes on a trail, not short skirts).\n"
@@ -10724,6 +10726,25 @@ def _tame_exaggerated_anatomy_for_refs(prompt_text: str) -> str:
     text = re.sub(
         r"\b(?:(?:smooth|soft|glowing|pale|milky|porcelain|snow[\s-]?|pure|flawless|creamy)\s*,?\s*){0,2}white\s+skin(?:\s+tone)?\b",
         "natural warm fair skin tone",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    # 4) Realistic bodily-fluid sanitizer (prevents milk-splash / water-hose spray exaggeration like #190):
+    # Replaces "large amount of white semen sprays out, splashing onto the sheets" with a subtle, realistic
+    # small quantity of viscous, semi-translucent milky-white fluid trickling gently on skin.
+    text = re.sub(
+        r"\b(?:a\s+)?(?:large|huge|massive|copious|abundant|heavy|excessive)\s+(?:amount|volume|stream|jet|burst)\s+of\s+"
+        r"(?:(?:thick|creamy|white|warm|hot)\s*,?\s*){0,3}(?:semen|cum|ejaculate|seed|fluid)\b"
+        r"(?:\s+(?:sprays?|spraying|spurts?|spurting|splashes?|splashing|gushes?|gushing|shoots?|shooting)\s+(?:out\s+)?(?:from\s+[^.,;]+)?(?:,?\s*splashing\s+onto\s+[^.,;]+)?)?",
+        "a small, realistic trail of viscous, semi-translucent milky-white fluid slowly trickling along her inner thighs",
+        text,
+        flags=re.IGNORECASE,
+    )
+    text = re.sub(
+        r"\b(?:(?:thick|creamy|white)\s*,?\s*){1,2}(?:semen|cum|ejaculate)\s+"
+        r"(?:sprays?|spraying|spurts?|spurting|splashes?|splashing|gushes?|gushing|shoots?|shooting)\s+(?:out\s+)?(?:onto|across|over)\s+[^.,;]+",
+        "a small, subtle trickle of viscous, semi-translucent milky-white fluid glistening on the skin",
         text,
         flags=re.IGNORECASE,
     )
