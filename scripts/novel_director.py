@@ -461,7 +461,7 @@ DEFAULT_BEDROOM_COUPLE_POSES: List[Dict[str, Any]] = [
         "id": "bed_oral_edge_kneeling",
         "enabled": True,
         "name_th": "ออรัลขอบเตียง (นั่งขอบเตียง-คุกเข่า)",
-        "when_to_use_th": "ฝ่ายหนึ่งนั่งพิงหรือเอนตัวที่ขอบเตียง อีกฝ่ายคุกเข่าบนพื้น/ขอบเตียงด้านล่างใช้ปาก (อม/เลีย)",
+        "when_to_use_th": "[ORAL ONLY — ใช้เฉพาะฉากใช้ปาก/อม/เลียเท่านั้น ห้ามใช้กับฉากสอดใส่ปกติ!] ฝ่ายหนึ่งนั่งพิงหรือเอนตัวที่ขอบเตียง อีกฝ่ายคุกเข่าด้านล่างใช้ปาก (อม/เลีย)",
         "recommended_angle": "Bed-Level 3/4 Side Profile or Elevated 3/4 High-Angle",
         "pose_blueprint_en": (
             "Receiving partner sits squarely ON TOP OF the firm mattress edge leaning slightly back on braced hands with thighs parted and feet resting on the floor; "
@@ -473,7 +473,7 @@ DEFAULT_BEDROOM_COUPLE_POSES: List[Dict[str, Any]] = [
         "id": "bed_oral_lying_between_thighs",
         "enabled": True,
         "name_th": "ออรัลบนเตียง (นอนหงาย-ก้มระหว่างขา)",
-        "when_to_use_th": "ฝ่ายหนึ่งนอนหงายบนเตียง อีกฝ่ายนอนคว่ำหรือคุกเข่าก้มตัวระหว่างขาใช้ปาก (เลีย/อม)",
+        "when_to_use_th": "[ORAL ONLY — ใช้เฉพาะฉากใช้ปาก/เลีย/อมเท่านั้น ห้ามใช้กับฉากสอดใส่/Missionary!] ฝ่ายหนึ่งนอนหงายบนเตียง อีกฝ่ายก้มหน้าซุกหว่างขาใช้ปาก (เลีย/อม)",
         "recommended_angle": "Elevated 3/4 High-Angle (30-45°) or Bed-Level Side Profile",
         "pose_blueprint_en": (
             "Receiving partner lies flat on back centered ON TOP OF the firm mattress with head resting on pillows, back slightly arched, and knees bent/parted; "
@@ -485,7 +485,7 @@ DEFAULT_BEDROOM_COUPLE_POSES: List[Dict[str, Any]] = [
         "id": "bed_oral_69_bed",
         "enabled": True,
         "name_th": "ออรัลสลับหัวท้ายบนเตียง (69 / Mutual Oral)",
-        "when_to_use_th": "นอนสลับหัวท้ายบนเตียงผลัดกันใช้ปากพร้อมกัน (ท่า 69)",
+        "when_to_use_th": "[ORAL ONLY — ใช้เฉพาะฉากใช้ปากพร้อมกัน (69) เท่านั้น ห้ามใช้กับฉากสอดใส่ปกติ!] นอนสลับหัวท้ายบนเตียงผลัดกันใช้ปากพร้อมกัน",
         "recommended_angle": "Bed-Level 90° Side Profile or Elevated 3/4 High-Angle",
         "pose_blueprint_en": (
             "Both partners lie head-to-toe on their sides (or one gently above the other) centered ON TOP OF the firm mattress along the length of the bed, "
@@ -4336,19 +4336,40 @@ def audit_shot_physics(
         )
     )
     if is_penetration_scene or is_oral_scene:
-        has_active_intimate_hands = bool(
+        _active_hand_re = re.compile(
+            r"\b(?:hands?|fingers?|palms?|arms?|wrists?|forearms?)\b[^.]{0,75}"
+            r"\b(?:grip(?:s|ping)?|grab(?:s|bing)?|hold(?:s|ing)?|cup(?:s|ping)?|clutch(?:es|ing)?|caress(?:es|ing)?|"
+            r"rest(?:s|ing)?|wrap(?:s|ped|ping)?|brac(?:ed|ing)?|tangl(?:ed|ing)?|squeez(?:es|ing)?|press(?:ed|ing)?|"
+            r"strok(?:es|ing)?|reach(?:es|ing)?|pin(?:s|ning)?|touch(?:es|ing)?|plac(?:ed|ing)?)\b|"
+            r"\b(?:gripp(?:ing|ed)|grabb(?:ing|ed)|cupp(?:ing|ed)|clutch(?:ing|ed)|holding|bracing)\s+"
+            r"(?:her|his|their|the)\s+(?:hips?|waist|buttocks|breasts?|thighs?|shoulders?|back|neck|arms?|wrists?|hands?|hair|head|sheets?|pillows?|railing|wall|base|shaft|mattress|counter|stone)\b",
+            re.IGNORECASE,
+        )
+        has_active_intimate_hands = bool(_active_hand_re.search(kp))
+        # In 2-person M+W intimate scenes, verify BOTH partners have explicit hand/arm placement
+        # (so mentioning only his hands doesn't let the woman's arms disappear/hide behind her back!)
+        has_his_hand = bool(
             re.search(
-                r"\b(?:hands?|fingers?|palms?|arms?)\b[^.]{0,75}\b(?:grip(?:s|ping)?|grab(?:s|bing)?|hold(?:s|ing)?|cup(?:s|ping)?|clutch(?:es|ing)?|caress(?:es|ing)?|rest(?:s|ing)?|wrap(?:s|ped|ping)?|brac(?:ed|ing)?|tangl(?:ed|ing)?|squeez(?:es|ing)?|press(?:ed|ing)?|strok(?:es|ing)?)\b|"
-                r"\b(?:gripp(?:ing|ed)|grabb(?:ing|ed)|cupp(?:ing|ed)|clutch(?:ing|ed)|holding)\s+(?:her|his|their)\s+(?:hips?|waist|buttocks|breasts?|thighs?|shoulders?|back|hair|head|sheets?|pillows?|base|shaft)\b",
+                r"\bhis\s+(?:(?:muscular|strong|large|lean|tan|fair|both)\s+){0,2}(?:hands?|arms?|fingers?|palms?|forearms?)\b|"
+                r"\bhe\s+(?:has\s+)?(?:both\s+)?(?:hands?|arms?)\b",
                 kp,
                 re.IGNORECASE,
             )
         )
-        if not has_active_intimate_hands:
+        has_her_hand = bool(
+            re.search(
+                r"\bher\s+(?:(?:slender|delicate|soft|both|own)\s+){0,2}(?:hands?|arms?|fingers?|palms?|forearms?)\b|"
+                r"\bshe\s+(?:has\s+)?(?:both\s+)?(?:hands?|arms?)\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        missing_one_partner_hands = (len(active_cids_list) >= 2) and not (has_his_hand and has_her_hand)
+        if not has_active_intimate_hands or missing_one_partner_hands:
             issues.append(
                 (
                     "intimate_missing_active_hands",
-                    "ACTIVE INTIMATE HAND-CONTACT LAW (ZERO IDLE / BEHIND-BACK HANDS!): In active sex or oral scenes, ALWAYS explicitly describe where BOTH characters' hands are actively placed! For intercourse (missionary/cowgirl/doggy/standing/balcony): describe the man's hands firmly gripping her waist, hips, buttocks, or cupping her breasts, and her hands gripping his shoulders/back/chest or braced on the bed/pillows/railing. For oral scenes: describe the man's hand(s) resting in her hair / holding the side of her head, and her hands gripping his thighs/hips or wrapping around the anchored base at his groin (NEVER leave hands unmentioned or hidden behind his back!).",
+                    "ACTIVE INTIMATE HAND-CONTACT LAW (BOTH PARTNERS MUST HAVE EXPLICIT VISIBLE HANDS!): Never describe only ONE partner's hands and omit the other's (the omitted partner's arms will hide behind their back or vanish!). In active sex or oral scenes, ALWAYS explicitly state natural active hand placement for BOTH the man (`his hands/arms ...`) AND the woman (`her hands/arms ...`): e.g., man's hands gripping her waist/hips/buttocks or cupping her breasts (or resting in her hair during oral), AND woman's hands gripping his shoulders/back/neck/forearms, resting on his hands at her hips, clutching the bedsheets, or braced firmly on the railing/wall/mattress.",
                 )
             )
     if is_penetration_scene:
@@ -10621,27 +10642,75 @@ def _strip_outfit_anatomy_hype(outfit_text: str) -> str:
 
 
 def _tame_exaggerated_anatomy_for_refs(prompt_text: str) -> str:
-    """De-amplify stacked bust-inflating hype words when character reference images are attached.
+    """De-amplify stacked bust-inflating AND male-genital-inflating hype words when character refs are attached.
 
-    Uncensored Qwen-Image 2.1 / MiniMax models strongly over-inflate breasts whenever words like
-    'voluptuous', 'large breasts', 'large bust', or 'prominent breasts' appear alongside <imageN>.
-    Preserves explicit nudity keywords ('bare breasts', 'fully nude', 'completely naked') untouched.
+    Uncensored Qwen-Image 2.1 / MiniMax (CFG=1.0) models strongly over-inflate breasts and stretch male
+    genitals whenever words like 'voluptuous', 'large rounded breasts', 'voluminous bust', 'long, thick penis',
+    or 'thick, sturdy shaft' appear in positive prose. Preserves explicit nudity ('bare breasts', 'nude', 'erect')
+    while locking proportions strictly to realistic human anatomy matching the reference images.
     """
     text = (prompt_text or "").strip()
     if not text:
         return ""
+
+    # 1) Stacked bust/curve hype (including comma-separated adjectives like "large, rounded breasts" or "voluminous bust")
+    _BUST_SIZE_ADJ = (
+        r"(?:very\s+)?(?:huge|massive|enormous|giant|gigantic|oversized|large|voluminous|prominent|"
+        r"heavy|ample|generous|buxom|big|plump|full)"
+    )
+    _BUST_EXTRA_ADJ = (
+        r"(?:\s*,?\s*(?:and\s+)?(?:large|huge|massive|heavy|full|plump|round(?:ed)?|firm|soft|perky|"
+        r"teardrop[-\s]shaped|supple|prominent|voluminous|natural|bare|naked)){0,4}"
+    )
     replacements = [
-        (r"\bvoluptuous\s+hourglass\s+figure\s+with\s+(?:large|huge|massive|prominent|heavy)\s+(?:natural\s+)?breasts?\b", "natural well-proportioned figure matching reference"),
-        (r"\b(?:petite\s+(?:but\s+)?)?curvy\s+figure\s+with\s+(?:large|huge|massive|prominent|heavy)\s+(?:natural\s+)?breasts?\b", "natural proportional figure matching reference"),
+        (r"\bvoluptuous\s+hourglass\s+figure\s+with\s+" + _BUST_SIZE_ADJ + _BUST_EXTRA_ADJ + r"\s+breasts?\b", "natural well-proportioned figure matching reference"),
+        (r"\b(?:petite\s+(?:but\s+)?)?curvy\s+figure\s+with\s+" + _BUST_SIZE_ADJ + _BUST_EXTRA_ADJ + r"\s+breasts?\b", "natural proportional figure matching reference"),
         (r"\bvoluptuous\s+hourglass\s+figure\b", "natural well-proportioned figure matching reference"),
         (r"\bvoluptuous\s+(?:figure|curves|body)\b", "natural proportional figure"),
-        (r"\b(?:huge|massive|enormous|gigantic|oversized|large|prominent|heavy)\s+(?:natural\s+)?breasts?(?:\s+prominent\b)?", "natural realistic breasts matching reference proportions"),
-        (r"\b(?:huge|massive|enormous|gigantic|oversized|large|prominent|heavy)\s+bust\b", "natural proportional bust"),
-        (r"\bvoluptuous\b", "naturally proportioned"),
-        (r"\bbusty\b", "naturally proportioned"),
+        (r"\b(?:bare|naked)\s+" + _BUST_SIZE_ADJ + _BUST_EXTRA_ADJ + r"\s+breasts?\b", "bare natural realistic breasts matching reference proportions"),
+        (r"\b" + _BUST_SIZE_ADJ + _BUST_EXTRA_ADJ + r"\s+breasts?(?:\s+prominent\b)?", "natural realistic breasts matching reference proportions"),
+        (r"\b" + _BUST_SIZE_ADJ + _BUST_EXTRA_ADJ + r"\s+(?:bust|bosom)\b", "natural proportional bust"),
+        (r"\b(?:wide,\s*rounded|very\s+wide|extra\s+wide|exaggerated)\s+hips\b", "natural hips"),
+        (r"\b(?:voluptuous|curvaceous|busty|buxom|voluminous)\b", "naturally proportioned"),
     ]
     for pat, repl in replacements:
         text = re.sub(pat, repl, text, flags=re.IGNORECASE)
+
+    # 2) Male genital size-hype sanitizer ("long, thick penis" / "thick, sturdy shaft" / "huge massive cock")
+    # Preserves arousal state ("erect") when present, strips ALL length/girth/size amplification words!
+    _MALE_SIZE_ADJ = (
+        r"(?:very\s+)?(?:long|thick|large|huge|massive|enormous|giant|gigantic|oversized|sturdy|"
+        r"heavy|girthy|big|swollen|bulging|monstrous|enlarged)"
+    )
+    _MALE_ANY_ADJ = (
+        r"(?:long|thick|large|huge|massive|enormous|giant|gigantic|oversized|sturdy|heavy|girthy|"
+        r"big|swollen|bulging|monstrous|enlarged|erect|hard|rigid|throbbing|pulsing|veiny|stiff|taut)"
+    )
+    _male_pat = re.compile(
+        r"\b(?:" + _MALE_ANY_ADJ + r"\s*,?\s*(?:and\s+)?){0,3}"
+        + _MALE_SIZE_ADJ
+        + r"(?:\s*,?\s*(?:and\s+)?" + _MALE_ANY_ADJ + r"){0,3}\s+"
+        + r"(penis|cock|shaft|member|phallus)\b",
+        re.IGNORECASE,
+    )
+
+    def _repl_male_hype(m: re.Match[str]) -> str:
+        full_m = m.group(0).lower()
+        noun = m.group(1)
+        is_erect = bool(re.search(r"\b(?:erect|hard|rigid|stiff|throbbing|pulsing)\b", full_m))
+        return f"natural erect {noun}" if is_erect else f"natural {noun}"
+
+    text = _male_pat.sub(_repl_male_hype, text)
+
+    # 3) Pale / chalky skin sanitizer: literal Thai->EN "ผิวขาว" -> "white skin" causes CFG=1.0 models
+    # (especially under cool night lighting) to render chalky porcelain/mannequin white skin instead of
+    # realistic warm fair Asian/Thai skin with natural undertones.
+    text = re.sub(
+        r"\b(?:(?:smooth|soft|glowing|pale|milky|porcelain|snow[\s-]?|pure|flawless|creamy)\s*,?\s*){0,2}white\s+skin(?:\s+tone)?\b",
+        "natural warm fair skin tone",
+        text,
+        flags=re.IGNORECASE,
+    )
     return re.sub(r"\s{2,}", " ", text).replace(" ,", ",").strip()
 
 

@@ -64,7 +64,7 @@ export const DEFAULT_BEDROOM_COUPLE_POSES: BedroomCouplePosePreset[] = [
     id: 'bed_oral_edge_kneeling',
     enabled: true,
     name_th: 'ออรัลขอบเตียง (นั่งขอบเตียง-คุกเข่า)',
-    when_to_use_th: 'ฝ่ายหนึ่งนั่งพิงหรือเอนตัวที่ขอบเตียง อีกฝ่ายคุกเข่าบนพื้น/ขอบเตียงด้านล่างใช้ปาก (อม/เลีย)',
+    when_to_use_th: '[ORAL ONLY — ใช้เฉพาะฉากใช้ปาก/อม/เลียเท่านั้น ห้ามใช้กับฉากสอดใส่ปกติ!] ฝ่ายหนึ่งนั่งพิงหรือเอนตัวที่ขอบเตียง อีกฝ่ายคุกเข่าด้านล่างใช้ปาก (อม/เลีย)',
     recommended_angle: 'Bed-Level 3/4 Side Profile or Elevated 3/4 High-Angle',
     pose_blueprint_en:
       "Receiving partner sits squarely ON TOP OF the firm mattress edge leaning slightly back on braced hands with thighs parted and feet resting on the floor; giving partner kneels directly between the parted knees on the bedroom floor/rug, torso leaning forward with head lowered close to receiving partner's groin, hands resting on receiving partner's thighs/hips (receiving partner's hand may rest gently on giving partner's hair/head). Natural side/3/4 profile gaze (never staring at camera).",
@@ -73,7 +73,7 @@ export const DEFAULT_BEDROOM_COUPLE_POSES: BedroomCouplePosePreset[] = [
     id: 'bed_oral_lying_between_thighs',
     enabled: true,
     name_th: 'ออรัลบนเตียง (นอนหงาย-ก้มระหว่างขา)',
-    when_to_use_th: 'ฝ่ายหนึ่งนอนหงายบนเตียง อีกฝ่ายนอนคว่ำหรือคุกเข่าก้มตัวระหว่างขาใช้ปาก (เลีย/อม)',
+    when_to_use_th: '[ORAL ONLY — ใช้เฉพาะฉากใช้ปาก/เลีย/อมเท่านั้น ห้ามใช้กับฉากสอดใส่/Missionary!] ฝ่ายหนึ่งนอนหงายบนเตียง อีกฝ่ายก้มหน้าซุกหว่างขาใช้ปาก (เลีย/อม)',
     recommended_angle: 'Elevated 3/4 High-Angle (30-45°) or Bed-Level Side Profile',
     pose_blueprint_en:
       "Receiving partner lies flat on back centered ON TOP OF the firm mattress with head resting on pillows, back slightly arched, and knees bent/parted; giving partner lies prone or kneels low ON TOP OF the mattress between receiving partner's parted thighs, forearms braced on the mattress and hands gripping receiving partner's hips/thighs with head lowered flush between the thighs. Both bodies clearly supported ON TOP OF the mattress along the bed's length.",
@@ -82,7 +82,7 @@ export const DEFAULT_BEDROOM_COUPLE_POSES: BedroomCouplePosePreset[] = [
     id: 'bed_oral_69_bed',
     enabled: true,
     name_th: 'ออรัลสลับหัวท้ายบนเตียง (69 / Mutual Oral)',
-    when_to_use_th: 'นอนสลับหัวท้ายบนเตียงผลัดกันใช้ปากพร้อมกัน (ท่า 69)',
+    when_to_use_th: '[ORAL ONLY — ใช้เฉพาะฉากใช้ปากพร้อมกัน (69) เท่านั้น ห้ามใช้กับฉากสอดใส่ปกติ!] นอนสลับหัวท้ายบนเตียงผลัดกันใช้ปากพร้อมกัน',
     recommended_angle: 'Bed-Level 90° Side Profile or Elevated 3/4 High-Angle',
     pose_blueprint_en:
       "Both partners lie head-to-toe on their sides (or one gently above the other) centered ON TOP OF the firm mattress along the length of the bed, bodies aligned closely in opposite directions so each partner's head rests flush at the other's groin/inner thighs while their hands grip the partner's hips and thighs for balance. Clear limb separation along the mattress with zero tangled/merged limbs and candid profile orientation.",
