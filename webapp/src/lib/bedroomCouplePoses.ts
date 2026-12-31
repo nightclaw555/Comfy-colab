@@ -1,5 +1,6 @@
 import {
   getNovelBedroomCouplePosesPath,
+  getNovelOutdoorCouplePosesPath,
   getNovelThreesome1W2MPosesPath,
   safeReadJson,
 } from './novelServer';
@@ -90,6 +91,123 @@ export const DEFAULT_BEDROOM_COUPLE_POSES: BedroomCouplePosePreset[] = [
 
 export const BEDROOM_COUPLE_LOC_RE =
   /ห้องนอน|บนเตียง|เตียงนอน|ที่นอน|ฟูก|หัวเตียง|โรงแรม|ห้องพัก|\b(?:bedroom|on\s+the\s+bed|bedside|mattress|headboard|hotel\s+room|duvet|bedsheet)\b/i;
+
+export const OUTDOOR_NONBED_LOC_RE =
+  /ในป่า|กลางป่า|ป่าทึบ|ป่าไม้|พุ่มไม้|ต้นไม้|ทุ่งหญ้า|สนามหญ้า|ชายหาด|ริมทะเล|ริมน้ำ|สวนสาธารณะ|ซอกตึก|ตรอก|ซอยเปลี่ยว|หลังตึก|ข้างตึก|ข้างกำแพง|พิงกำแพง|ระเบียง|ห้องน้ำ|ฝักบัว|อ่างล้างหน้า|ชักโครก|ห้องลองชุด|ห้องลองเสื้อ|ห้องเปลี่ยนชุด|เบาะหลัง|ในรถ(?:ยนต์|ตู้)?|บันไดหนีไฟ|ลานจอดรถ|ข้างรถ|กลางแจ้ง|\b(?:forest|woods|jungle|bushes|tree\s+trunk|under\s+a\s+tree|grass|meadow|beach|park|outdoor|outdoors|outside|alley|alleyway|narrow\s+alley|back\s+alley|against\s+(?:the\s+)?(?:concrete\s+|brick\s+)?wall|balcony|bathroom|shower|restroom|toilet\s+stall|sink\s+counter|fitting\s+room|changing\s+room|dressing\s+room|car\s+backseat|back\s*seat|inside\s+(?:the\s+)?(?:car|van|sedan|suv)|stairwell|parking\s+lot|beside\s+the\s+car)\b/i;
+
+export function isOutdoorNonBedContext(text: string): boolean {
+  const t = String(text || '');
+  return OUTDOOR_NONBED_LOC_RE.test(t) && !BEDROOM_COUPLE_LOC_RE.test(t);
+}
+
+export const DEFAULT_OUTDOOR_COUPLE_POSES: BedroomCouplePosePreset[] = [
+  {
+    id: 'outdoor_standing_rear_wall',
+    enabled: true,
+    name_th: '★ ท่าหลักมาตรฐาน: ยืนเข้าด้านหลัง W ยัน/พิงวัตถุ (DEFAULT Standing Rear — W Braced on Wall/Tree/Railing/Car)',
+    when_to_use_th: 'DEFAULT ท่าหลักมาตรฐานอันดับ 1 สำหรับร่วมรักนอกสถานที่/ที่แคบทุกแบบ (ซอกตึก ป่า ระเบียง ห้องน้ำ ห้องลองชุด ข้างรถ) เว้นแต่บทจะระบุท่าอื่นเจาะจง',
+    recommended_angle: 'Eye-Level 90° Side Profile or Rear 3/4 Diagonal (Medium Shot / Medium Wide)',
+    pose_blueprint_en:
+      "DEFAULT PRIMARY OUTDOOR/CONFINED POSE — ZERO BED/MATTRESS/PILLOWS: Both partners stand on the real ground/pavement/floor. The woman stands leaning slightly forward with BOTH palms or forearms braced/resting firmly against a real solid support in the scene (concrete alley wall, tree trunk, railing, fitting-room wall/mirror, bathroom counter/tiled wall, car hood/side panel, or table edge), back gently arched and feet planted shoulder-width apart with hips tilted back; her lower body is bare (skirt hiked up around waist with panties removed, or pants and panties completely removed). The man stands directly behind her with feet planted apart, his bare lower body/pelvis (pants and briefs completely removed — upper shirt may remain on if hurried/semi-clothed) pressed FLUSH against her buttocks/rear groin with ZERO air gap; his hands actively grip her hips/waist or reach around to cup her breasts. Woman's face visible in 3/4 profile biting her lip or eyes half-lidded.",
+  },
+  {
+    id: 'outdoor_standing_wall_front',
+    enabled: true,
+    name_th: 'ยืนพิงกำแพง/ต้นไม้หันหน้า (Standing Front Against Wall/Tree — เห็นหน้าฝ่ายหญิงเท่านั้น)',
+    when_to_use_th: 'หญิงแผ่นหลังพิงกำแพงซอกตึกหรือลำต้นไม้ หันหน้าเข้าหากันในท่าอุ้ม/ยกขาเกี่ยวเอว',
+    recommended_angle: "3/4 Over-the-Shoulder / Side-Diagonal Medium Shot behind the man looking at the woman's face",
+    pose_blueprint_en:
+      "ZERO BED/MATTRESS/PILLOWS & PALM-TO-PALM ONE-FACE-ONLY LAW: The woman stands with her back pressed squarely against the brick/concrete alley wall or tree trunk, one leg (or both legs) lifted and bent around the man's waist/hips while her arms wrap tightly around his neck/shoulders; HER face is clearly visible in sharp focus with eyes half-lidded or biting her lip (the ONLY visible face in frame). The man stands flush in front of her between her parted thighs, his bare pelvis/hips (pants and underwear completely removed) pressed FLUSH against her groin with ZERO air gap, both hands firmly gripping under her buttocks/thighs to support her weight — strictly seen from behind / rear 3/4 angle showing ONLY the back of his head, hair, shoulders, and upper back.",
+  },
+  {
+    id: 'outdoor_kneeling_oral',
+    enabled: true,
+    name_th: 'ยืน-คุกเข่าออรัลนอกสถานที่ (Outdoor Standing-Kneeling Oral)',
+    when_to_use_th: 'ฉากออรัลในซอกตึก ป่า ระเบียง ห้องน้ำ หรือมุมลับตาคน (ฝ่ายชายยืน ฝ่ายหญิงคุกเข่า)',
+    recommended_angle: "Eye-Level 3/4 Side Profile Medium Shot (showing man's bare hips/pelvis anchored cleanly — NEVER disembodied close-up!)",
+    pose_blueprint_en:
+      "ZERO BED/MATTRESS/PILLOWS & PELVIS-ANCHOR LAW: Framed in a Medium Shot showing the man from chest to thighs so his bare lower torso, hips, pelvis, and upper thighs are clearly anchored in front of her face. The man stands with his back leaning slightly against the alley wall, tree trunk, or railing, pants and underwear completely removed (bare hips/groin cleanly visible), one hand resting actively in her hair / holding the side of her head and the other braced against the wall/tree (NEVER hands hidden behind back and NEVER holding/lifting a detached penis!). The woman kneels on the real ground/pavement/forest floor directly in front of his pelvis at matching height, her mouth/face flush at his groin while her hands grip his thighs or wrap around the anchored base right at his pelvis.",
+  },
+  {
+    id: 'outdoor_forest_ground',
+    enabled: true,
+    name_th: 'นอนบนพื้นหญ้า/ผ้าปูในป่า (Outdoor Forest/Grass Ground Lying — ไม่มีเตียง)',
+    when_to_use_th: 'ฉากร่วมรักแบบนอนในป่า ทุ่งหญ้า ชายหาด หรือบนเสื่อ/เสื้อคลุมปูพื้น (ห้ามใช้ในซอกตึกปูนเปลือยเว้นแต่บทสั่ง)',
+    recommended_angle: 'Elevated 3/4 High-Angle (30-45° looking down onto the ground/grass) or Ground-Level Side Profile (Medium Shot / Medium Wide)',
+    pose_blueprint_en:
+      "ZERO BED/MATTRESS/PILLOWS & ONE-FACE-ONLY LAW: Both partners rest cleanly ON TOP OF the natural forest floor, soft grass, fallen leaves, sand, or a spread jacket/blanket (NEVER conjure a mattress, bedframe, or bedroom pillows!). The woman lies on her back on the grass/jacket with knees bent and raised upward, thighs spread wide apart, hands gripping his shoulders/back or clutching the grass/jacket; HER face is clearly visible in sharp focus. The man kneels or lies directly above her between her parted thighs, completely bare from the waist down (pants and briefs completely removed), pelvis pressed FLUSH against her groin with ZERO air gap, hands gripping her waist or cupping her breasts — strictly seen from behind / rear 3/4 angle showing ONLY the back of his head, hair, shoulders, and upper back.",
+  },
+  {
+    id: 'confined_car_backseat_lap',
+    enabled: true,
+    name_th: 'นั่งคร่อมบนตักเบาะหลังรถ / ม้านั่งห้องลองชุด / ห้องน้ำ (Confined Seated Lap / Backseat Cowgirl)',
+    when_to_use_th: 'ร่วมรักในพื้นที่แคบเพดานต่ำ เช่น เบาะหลังรถยนต์ ม้านั่งห้องลองชุด หรือฝาชักโครกห้องน้ำ แบบนั่งคร่อมหันหน้าเข้าหากัน',
+    recommended_angle: 'Side-Door 3/4 Profile Medium Shot (looking inside the cramped car backseat or narrow stall — NEVER conjure a bed or reverse front seats!)',
+    pose_blueprint_en:
+      'ZERO BED/MATTRESS & CRAMPED REAL-INTERIOR GEOMETRY: The man sits leaning back squarely against the car backseat upholstery (or narrow fitting-room bench / closed toilet seat), completely bare from the waist down (pants and briefs completely removed; upper shirt may stay on if hurried), his hands actively gripping her hips, waist, or buttocks. The woman sits straddling his lap facing chest-to-chest with her knees bent and planted cleanly ON TOP OF the seat cushion on either side of his thighs (legs bent under the low car roof), her bare lower body/pelvis seated FLUSH down onto his groin with ZERO air gap, her hands braced firmly on his shoulders or the seat backrest behind him. Keep the tight real interior (car ceiling, side window, door panel, front seatbacks facing forward, OR fitting-room curtain/mirror/tiles) clearly visible.',
+  },
+  {
+    id: 'confined_backseat_or_counter_rear',
+    enabled: true,
+    name_th: 'โน้มตัวพาดเบาะหลังรถ / เคาน์เตอร์ห้องน้ำเข้าด้านหลัง (Backseat / Counter Rear-Entry)',
+    when_to_use_th: 'หญิงโน้มตัวมือยันพนักเบาะหลังรถยนต์ เคาน์เตอร์อ่างล้างหน้าในห้องน้ำ หรือกระจกห้องลองชุด แล้วชายเข้าด้านหลัง',
+    recommended_angle: 'Side-Door 90° Side Profile or Rear 3/4 Medium Shot inside the tight space',
+    pose_blueprint_en:
+      "ZERO BED/MATTRESS & TIGHT-SPACE SURFACE CONTACT: The woman leans forward with her forearms/palms braced firmly ON TOP OF the car backseat cushion/backrest (kneeling on the backseat under the low roof) OR leaning forward gripping the bathroom sink counter/mirror edge/fitting-room bench, her lower back arched and hips tilted back with lower body completely bare (panties removed). The man kneels directly behind her on the backseat (or stands planted behind her on the bathroom/fitting-room floor), completely bare from the waist down (pants and underwear completely removed), his pelvis pressed FLUSH against her buttocks/rear groin with ZERO air gap while both hands firmly grip her hips/waist. Woman's face visible in 3/4 profile biting her lip or glancing back over her shoulder.",
+  },
+];
+
+export function loadOutdoorCouplePoses(): BedroomCouplePosePreset[] {
+  const raw = safeReadJson<any>(getNovelOutdoorCouplePosesPath());
+  const rawList: any[] = Array.isArray(raw?.poses)
+    ? raw.poses
+    : Array.isArray(raw)
+    ? raw
+    : [];
+
+  const maxPosesRaw = Number(raw?.max_poses_for_llm);
+  const maxPoses = Number.isFinite(maxPosesRaw)
+    ? Math.max(1, Math.min(8, Math.round(maxPosesRaw)))
+    : 6;
+
+  const valid = rawList
+    .filter(
+      (p) =>
+        p &&
+        typeof p === 'object' &&
+        p.enabled !== false &&
+        String(p.pose_blueprint_en || '').trim().length > 0
+    )
+    .map((p, idx) => ({
+      id: String(p.id || `outdoor_pose_${idx + 1}`).trim(),
+      enabled: true,
+      name_th: String(p.name_th || p.id || `Outdoor Pose ${idx + 1}`).trim(),
+      when_to_use_th: p.when_to_use_th ? String(p.when_to_use_th).trim() : '',
+      recommended_angle: String(p.recommended_angle || 'Eye-Level 3/4 Side Profile (Medium Shot)').trim(),
+      pose_blueprint_en: String(p.pose_blueprint_en || '').trim(),
+    }));
+
+  const source = valid.length > 0 ? valid : DEFAULT_OUTDOOR_COUPLE_POSES;
+  return source.slice(0, maxPoses);
+}
+
+export function formatOutdoorCouplePoseGuide(poses: BedroomCouplePosePreset[]): string {
+  if (!poses || poses.length === 0) return '';
+  const lines = poses.map((p, idx) => {
+    const whenPart = p.when_to_use_th ? ` [Use when: ${p.when_to_use_th}]` : '';
+    return `     ${idx + 1}) ${p.id} (${p.name_th})${whenPart} | Angle: ${p.recommended_angle} -> ${p.pose_blueprint_en}`;
+  });
+  return (
+    '7B-2. DEFAULT OUTDOOR / NON-BED COUPLE POSE GUIDE (FOREST, ALLEYWAY, BALCONY, BATHROOM, STANDING — ZERO PHANTOM BED/MATTRESS!): ' +
+    'This scene takes place OUTDOORS or in a NON-BED location (forest, alley, against a wall/tree, balcony, bathroom, stairwell, or beside a vehicle). ' +
+    'STRICT SURFACE LOCK: NEVER conjure a bed, mattress, bedsheet, duvet, or bedroom pillows in an outdoor/alley/forest/bathroom/fitting-room/car scene! ' +
+    'DEFAULT STANDARD OUTDOOR POSE PRIORITY: Unless the story beat explicitly specifies oral, car backseat sitting, lying on forest grass, or front-facing lift, DEFAULT to Pose #1 (`outdoor_standing_rear_wall`: standing rear-entry with the woman bracing/touching her hands against a real wall, tree trunk, railing, counter, or car while the man stands flush behind her)! ' +
+    'PICK the ONE closest outdoor/confined pose below matching the story beat and real physical surface, ' +
+    "keep the man's lower body completely bare (pants & underwear removed; upper shirt may remain on if hurried/semi-clothed), enforce active hand contact for BOTH partners, " +
+    "obey the Palm-to-Palm One-Face-Only Law (show ONLY the woman's face in front-facing poses), and keep oral pelvis-anchored in Medium Shot:\n" +
+    lines.join('\n')
+  );
+}
 
 export const BEDROOM_COUPLE_INTIMATE_RE =
   /เปลือย|ถอด(?:เสื้อ|ผ้า|กางเกง|กระโปรง|ชุด)|เปลื้อง|ลูบไล้|จูบ|คราง|สอดใส่|เสพสม|กาม|ตัณหา|เรือนร่าง|หน้าอก|เต้านม|สะโพก|ท่วงท่า|ร่วมรัก|ข่มขืน|ดูด(?:นม|ปาก|เม็ด|เลีย|กลืน)?|เลีย|อม(?:ให้|แก่น|ลำ|แท่ง|ของ)?|ออรัล|ใช้ปาก|ซอย(?:สะโพก|ถี่|ยิก)|กระแทก|สวาท|เสียว|เสร็จสม|เล้าโลม|กอดรัด|คร่อม|ซ้อนหลัง|นั่งตัก|ท่าโพส|ท่าทาง|\b(?:naked|nude|undress(?:ed|ing)?|sex(?:ual)?|intercourse|penetrat(?:e|ing|ion)|thrust(?:s|ing)?|moan(?:s|ing)?|breasts?|nipples?|buttocks?|groin|pelvis|oral|blowjob|cunnilingus|69|cowgirl|doggy|missionary|spooning|foreplay|straddl(?:e|ing)|intimate|embrace|kiss(?:ing)?)\b/i;

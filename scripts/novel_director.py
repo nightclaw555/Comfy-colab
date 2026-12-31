@@ -49,6 +49,7 @@ NOVEL_PROJECTS_ROOT = REPO_ROOT / "outputs" / "novel_projects"
 NOVEL_PERSONAS_PATH = NOVEL_PROJECTS_ROOT / "_qwen_personas.json"
 NOVEL_CINEMA_STYLES_PATH = NOVEL_PROJECTS_ROOT / "_cinema_styles.json"
 NOVEL_BEDROOM_COUPLE_POSES_PATH = NOVEL_PROJECTS_ROOT / "_bedroom_couple_poses.json"
+NOVEL_OUTDOOR_COUPLE_POSES_PATH = NOVEL_PROJECTS_ROOT / "_outdoor_couple_poses.json"
 NOVEL_THREESOME_1W2M_POSES_PATH = NOVEL_PROJECTS_ROOT / "_threesome_1w2m_poses.json"
 DEFAULT_LOCAL_FLUX_URL = "http://127.0.0.1:8210"
 DEFAULT_LOCAL_COMFY_URL = "http://127.0.0.1:8188"
@@ -549,6 +550,153 @@ def _format_bedroom_couple_pose_guide(poses: Optional[List[Dict[str, Any]]] = No
         "ONE-FACE-ONLY PALM-TO-PALM LAW FOR MISSIONARY / CHEST-TO-CHEST ON BED: When one partner lies directly on top of the other facing down (like two palms pressed together), NEVER try to show BOTH faces at once! Show ONLY the woman's face clearly in focus while the man on top is strictly seen from behind (back of head, hair, neck, shoulders, upper back only — ZERO face/eye/expression words for the occluded top partner!). "
         "ORAL ANATOMY & PELVIS-ANCHOR LAW (ZERO FLOATING / DETACHED GENITALS): Male genitals are permanently attached to the center of the man's own pelvis/crotch and can NEVER float, detach, or be held away from his waist! In ANY oral scene, ALWAYS position the giving partner's face and mouth DIRECTLY FLUSH against the receiving partner's pelvis/groin at matching height (zero air gap), keep the man's hands on the partner's hair/head/shoulders (NEVER write 'holding his penis and putting it into her mouth' or 'lifting/carrying his penis toward her', which causes floating detached objects!). Add `detached penis, floating penis, disembodied genitals, holding detached object, gap between pelvis and face` to `negative_prompt_en`. "
         "ACTIVE INTIMATE HAND-CONTACT LAW (ZERO IDLE / HANDS-BEHIND-BACK!): NEVER leave either character's hands idle, hanging awkwardly, or hidden behind their own back during sex or oral scenes! Explicitly assign natural active hand contact for BOTH partners: in intercourse (missionary/cowgirl/doggy/lap), the man's hands actively grip her waist, hips, buttocks, or cup her breasts while her hands grip his shoulders, back, chest, or bedsheets; in oral scenes, the man's hand(s) actively rest in her hair / hold the side or back of her head (NEVER both hands hidden behind his back!), while the woman's hands grip his thighs/hips or wrap around the anchored base right at his groin:\n"
+        + "\n".join(lines)
+        + "\n"
+    )
+
+
+DEFAULT_OUTDOOR_COUPLE_POSES: List[Dict[str, Any]] = [
+    {
+        "id": "outdoor_standing_rear_wall",
+        "enabled": True,
+        "name_th": "★ ท่าหลักมาตรฐาน: ยืนเข้าด้านหลัง W ยัน/พิงวัตถุ (DEFAULT Standing Rear — W Braced on Wall/Tree/Railing/Car)",
+        "when_to_use_th": "DEFAULT ท่าหลักมาตรฐานอันดับ 1 สำหรับร่วมรักนอกสถานที่/ที่แคบทุกแบบ (ซอกตึก ป่า ระเบียง ห้องน้ำ ห้องลองชุด ข้างรถ) เว้นแต่บทจะระบุท่าอื่นเจาะจง",
+        "recommended_angle": "Eye-Level 90° Side Profile or Rear 3/4 Diagonal (Medium Shot / Medium Wide)",
+        "pose_blueprint_en": (
+            "DEFAULT PRIMARY OUTDOOR/CONFINED POSE — ZERO BED/MATTRESS/PILLOWS: Both partners stand on the real ground/pavement/floor. The woman stands leaning slightly forward with BOTH palms or forearms "
+            "braced/resting firmly against a real solid support in the scene (concrete alley wall, tree trunk, railing, fitting-room wall/mirror, bathroom counter/tiled wall, car hood/side panel, or table edge), "
+            "back gently arched and feet planted shoulder-width apart with hips tilted back; her lower body is bare (skirt hiked up around waist with panties removed, or pants and panties completely removed). "
+            "The man stands directly behind her with feet planted apart, his bare lower body/pelvis (pants and briefs completely removed — upper shirt may remain on if hurried/semi-clothed) pressed FLUSH "
+            "against her buttocks/rear groin with ZERO air gap; his hands actively grip her hips/waist or reach around to cup her breasts. Woman's face visible in 3/4 profile biting her lip or eyes half-lidded."
+        ),
+    },
+    {
+        "id": "outdoor_standing_wall_front",
+        "enabled": True,
+        "name_th": "ยืนพิงกำแพง/ต้นไม้หันหน้า (Standing Front Against Wall/Tree — เห็นหน้าฝ่ายหญิงเท่านั้น)",
+        "when_to_use_th": "หญิงแผ่นหลังพิงกำแพงซอกตึกหรือลำต้นไม้ หันหน้าเข้าหากันในท่าอุ้ม/ยกขาเกี่ยวเอว",
+        "recommended_angle": "3/4 Over-the-Shoulder / Side-Diagonal Medium Shot behind the man looking at the woman's face",
+        "pose_blueprint_en": (
+            "ZERO BED/MATTRESS/PILLOWS & PALM-TO-PALM ONE-FACE-ONLY LAW: The woman stands with her back pressed squarely against the brick/concrete alley wall or tree trunk, "
+            "one leg (or both legs) lifted and bent around the man's waist/hips while her arms wrap tightly around his neck/shoulders; HER face is clearly visible in sharp focus "
+            "with eyes half-lidded or biting her lip (the ONLY visible face in frame). The man stands flush in front of her between her parted thighs, his bare pelvis/hips "
+            "(pants and underwear completely removed) pressed FLUSH against her groin with ZERO air gap, both hands firmly gripping under her buttocks/thighs to support her weight — "
+            "strictly seen from behind / rear 3/4 angle showing ONLY the back of his head, hair, shoulders, and upper back."
+        ),
+    },
+    {
+        "id": "outdoor_kneeling_oral",
+        "enabled": True,
+        "name_th": "ยืน-คุกเข่าออรัลนอกสถานที่ (Outdoor Standing-Kneeling Oral)",
+        "when_to_use_th": "ฉากออรัลในซอกตึก ป่า ระเบียง ห้องน้ำ หรือมุมลับตาคน (ฝ่ายชายยืน ฝ่ายหญิงคุกเข่า)",
+        "recommended_angle": "Eye-Level 3/4 Side Profile Medium Shot (showing man's bare hips/pelvis anchored cleanly — NEVER disembodied close-up!)",
+        "pose_blueprint_en": (
+            "ZERO BED/MATTRESS/PILLOWS & PELVIS-ANCHOR LAW: Framed in a Medium Shot showing the man from chest to thighs so his bare lower torso, hips, pelvis, and upper thighs "
+            "are clearly anchored in front of her face. The man stands with his back leaning slightly against the alley wall, tree trunk, or railing, pants and underwear completely "
+            "removed (bare hips/groin cleanly visible), one hand resting actively in her hair / holding the side of her head and the other braced against the wall/tree (NEVER hands "
+            "hidden behind back and NEVER holding/lifting a detached penis!). The woman kneels on the real ground/pavement/forest floor directly in front of his pelvis at matching "
+            "height, her mouth/face flush at his groin while her hands grip his thighs or wrap around the anchored base right at his pelvis."
+        ),
+    },
+    {
+        "id": "outdoor_forest_ground",
+        "enabled": True,
+        "name_th": "นอนบนพื้นหญ้า/ผ้าปูในป่า (Outdoor Forest/Grass Ground Lying — ไม่มีเตียง)",
+        "when_to_use_th": "ฉากร่วมรักแบบนอนในป่า ทุ่งหญ้า ชายหาด หรือบนเสื่อ/เสื้อคลุมปูพื้น (ห้ามใช้ในซอกตึกปูนเปลือยเว้นแต่บทสั่ง)",
+        "recommended_angle": "Elevated 3/4 High-Angle (30-45° looking down onto the ground/grass) or Ground-Level Side Profile (Medium Shot / Medium Wide)",
+        "pose_blueprint_en": (
+            "ZERO BED/MATTRESS/PILLOWS & ONE-FACE-ONLY LAW: Both partners rest cleanly ON TOP OF the natural forest floor, soft grass, fallen leaves, sand, or a spread jacket/blanket "
+            "(NEVER conjure a mattress, bedframe, or bedroom pillows!). The woman lies on her back on the grass/jacket with knees bent and raised upward, thighs spread wide apart, "
+            "hands gripping his shoulders/back or clutching the grass/jacket; HER face is clearly visible in sharp focus. The man kneels or lies directly above her between her parted "
+            "thighs, completely bare from the waist down (pants and briefs completely removed), pelvis pressed FLUSH against her groin with ZERO air gap, hands gripping her waist or "
+            "cupping her breasts — strictly seen from behind / rear 3/4 angle showing ONLY the back of his head, hair, shoulders, and upper back."
+        ),
+    },
+    {
+        "id": "confined_car_backseat_lap",
+        "enabled": True,
+        "name_th": "นั่งคร่อมบนตักเบาะหลังรถ / ม้านั่งห้องลองชุด / ห้องน้ำ (Confined Seated Lap / Backseat Cowgirl)",
+        "when_to_use_th": "ร่วมรักในพื้นที่แคบเพดานต่ำ เช่น เบาะหลังรถยนต์ ม้านั่งห้องลองชุด หรือฝาชักโครกห้องน้ำ แบบนั่งคร่อมหันหน้าเข้าหากัน",
+        "recommended_angle": "Side-Door 3/4 Profile Medium Shot (looking inside the cramped car backseat or narrow stall — NEVER conjure a bed or reverse front seats!)",
+        "pose_blueprint_en": (
+            "ZERO BED/MATTRESS & CRAMPED REAL-INTERIOR GEOMETRY: The man sits leaning back squarely against the car backseat upholstery (or narrow fitting-room bench / closed toilet seat), "
+            "completely bare from the waist down (pants and briefs completely removed; upper shirt may stay on if hurried), his hands actively gripping her hips, waist, or buttocks. "
+            "The woman sits straddling his lap facing chest-to-chest with her knees bent and planted cleanly ON TOP OF the seat cushion on either side of his thighs (legs bent under the low car roof), "
+            "her bare lower body/pelvis seated FLUSH down onto his groin with ZERO air gap, her hands braced firmly on his shoulders or the seat backrest behind him. "
+            "Keep the tight real interior (car ceiling, side window, door panel, front seatbacks facing forward, OR fitting-room curtain/mirror/tiles) clearly visible."
+        ),
+    },
+    {
+        "id": "confined_backseat_or_counter_rear",
+        "enabled": True,
+        "name_th": "โน้มตัวพาดเบาะหลังรถ / เคาน์เตอร์ห้องน้ำเข้าด้านหลัง (Backseat / Counter Rear-Entry)",
+        "when_to_use_th": "หญิงโน้มตัวมือยันพนักเบาะหลังรถยนต์ เคาน์เตอร์อ่างล้างหน้าในห้องน้ำ หรือกระจกห้องลองชุด แล้วชายเข้าด้านหลัง",
+        "recommended_angle": "Side-Door 90° Side Profile or Rear 3/4 Medium Shot inside the tight space",
+        "pose_blueprint_en": (
+            "ZERO BED/MATTRESS & TIGHT-SPACE SURFACE CONTACT: The woman leans forward with her forearms/palms braced firmly ON TOP OF the car backseat cushion/backrest "
+            "(kneeling on the backseat under the low roof) OR leaning forward gripping the bathroom sink counter/mirror edge/fitting-room bench, her lower back arched and hips tilted back "
+            "with lower body completely bare (panties removed). The man kneels directly behind her on the backseat (or stands planted behind her on the bathroom/fitting-room floor), "
+            "completely bare from the waist down (pants and underwear completely removed), his pelvis pressed FLUSH against her buttocks/rear groin with ZERO air gap while both hands firmly grip "
+            "her hips/waist. Woman's face visible in 3/4 profile biting her lip or glancing back over her shoulder."
+        ),
+    },
+]
+
+
+def load_outdoor_couple_poses() -> List[Dict[str, Any]]:
+    """Load editable outdoor/confined non-bed couple pose guides from _outdoor_couple_poses.json."""
+    raw = read_json(NOVEL_OUTDOOR_COUPLE_POSES_PATH)
+    raw_list: List[Dict[str, Any]] = []
+    max_poses = 6
+    if isinstance(raw, dict):
+        if isinstance(raw.get("poses"), list):
+            raw_list = [p for p in raw["poses"] if isinstance(p, dict)]
+        try:
+            if raw.get("max_poses_for_llm") is not None:
+                max_poses = max(1, min(8, int(raw.get("max_poses_for_llm"))))
+        except Exception:
+            max_poses = 6
+    elif isinstance(raw, list):
+        raw_list = [p for p in raw if isinstance(p, dict)]
+
+    valid: List[Dict[str, Any]] = []
+    for idx, p in enumerate(raw_list):
+        if p.get("enabled") is False:
+            continue
+        bp = str(p.get("pose_blueprint_en") or "").strip()
+        if not bp:
+            continue
+        valid.append(
+            {
+                "id": str(p.get("id") or f"outdoor_pose_{idx + 1}").strip(),
+                "name_th": str(p.get("name_th") or p.get("id") or f"Outdoor Pose {idx + 1}").strip(),
+                "when_to_use_th": str(p.get("when_to_use_th") or "").strip(),
+                "recommended_angle": str(p.get("recommended_angle") or "Eye-Level 3/4 Side Profile (Medium Shot)").strip(),
+                "pose_blueprint_en": bp,
+            }
+        )
+    source = valid if valid else [dict(p) for p in DEFAULT_OUTDOOR_COUPLE_POSES]
+    return source[:max_poses]
+
+
+def _format_outdoor_couple_pose_guide(poses: Optional[List[Dict[str, Any]]] = None) -> str:
+    items = poses if poses is not None else load_outdoor_couple_poses()
+    if not items:
+        return ""
+    lines: List[str] = []
+    for idx, p in enumerate(items, 1):
+        when_part = f" [Use when: {p['when_to_use_th']}]" if p.get("when_to_use_th") else ""
+        lines.append(
+            f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']} -> {p['pose_blueprint_en']}"
+        )
+    return (
+        "   - DEFAULT OUTDOOR / NON-BED COUPLE POSE GUIDE (FOREST, ALLEYWAY, BALCONY, BATHROOM, STANDING — ZERO PHANTOM BED/MATTRESS!): "
+        "This scene takes place OUTDOORS or in a NON-BED location (forest, alley, against a wall/tree, balcony, bathroom, stairwell, or beside a vehicle). "
+        "STRICT SURFACE LOCK: NEVER conjure a bed, mattress, bedsheet, duvet, or bedroom pillows in an outdoor/alley/forest/bathroom/fitting-room/car scene! "
+        "DEFAULT STANDARD OUTDOOR POSE PRIORITY: Unless the story beat explicitly specifies oral, car backseat sitting, lying on forest grass, or front-facing lift, DEFAULT to Pose #1 (`outdoor_standing_rear_wall`: standing rear-entry with the woman bracing/touching her hands against a real wall, tree trunk, railing, counter, or car while the man stands flush behind her)! "
+        "PICK the ONE closest outdoor/confined pose below matching the story beat and real physical surface, "
+        "keep the man's lower body completely bare (pants & underwear removed; upper shirt may remain on if hurried/semi-clothed), enforce active hand contact for BOTH partners, "
+        "obey the Palm-to-Palm One-Face-Only Law (show ONLY the woman's face in front-facing poses), and keep oral pelvis-anchored in Medium Shot:\n"
         + "\n".join(lines)
         + "\n"
     )
@@ -1819,8 +1967,8 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
         "IMPORTANT RULES:\n"
         f"{writer_sheet_rule}"
         f"1. Merge duplicate character entries/aliases/nicknames into ONE canonical character entry. Include at most the TOP {max_bible_chars} most important characters and TOP 10 recurring locations so the JSON stays concise and never truncates.\n"
-        "2. All visual prompts (`visual_anchor_en`, `portrait_prompt_en`, `default_outfit_en`, `visual_prompt_en`, `lighting_lock_en`) MUST be concise, concrete English ready for image generation (max 1-2 sentences per field).\n"
-        "   - `default_outfit_en`: Describe the character's primary practical outfit concisely (top, bottom, colors, fabric, footwear — use 'flip-flop sandals' instead of 'thong sandals', NEVER include floor/ground surfaces or exaggerated anatomy words).\n"
+        "2. All visual prompts (`visual_anchor_en`, `portrait_prompt_en`, `default_outfit_en`, `visual_prompt_en`, `lighting_lock_en`) MUST be concise, concrete English ready for image generation (max 1-2 sentences per field) and **100% VISUAL-ONLY — NEVER describe smells, scents, odors, aromas, or fragrances** (image models cannot render smells and turn them into stains/smoke/artifacts).\n"
+        "   - `default_outfit_en`: Describe the character's primary practical outfit concisely (top, bottom, concrete color on EVERY garment, fabric, footwear — e.g., 'dark charcoal-grey cotton t-shirt, beige khaki chinos, dark grey sneakers'; NEVER write color-less 'casual shirt'/'t-shirt', NEVER include non-visual sensory/olfactory words like 'scent', 'smell', 'odor', 'smoke', 'alcohol', or 'perfume', use 'flip-flop sandals' instead of 'thong sandals', and NEVER include floor/ground surfaces or exaggerated anatomy words).\n"
         "   - OUTFIT PRIORITY RULE (CRITICAL — SETTING & OCCUPATION OVER PERSONALITY): Determine `default_outfit_en` in this STRICT order: "
         "(1) USER-SPECIFIED OUTFIT GUIDANCE (if provided), "
         "(2) explicit garments stated in the novel text, "
@@ -1926,8 +2074,9 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
 
         existing_ref = f"bible/refs/{cid}.png"
         ref_rel = existing_ref if (project_dir / existing_ref).is_file() else (prev.get("ref_image_rel") if prev else existing_ref)
-        default_outfit_en = str(c.get("default_outfit_en") or "").strip() or "casual modern everyday attire"
-        default_outfit_en = re.sub(r"\b(?:rubber\s+)?thong\s+sandals\b", "flip-flop sandals", default_outfit_en, flags=re.IGNORECASE)
+        default_outfit_en = _sanitize_default_outfit_en(
+            str(c.get("default_outfit_en") or "").strip() or "casual modern everyday attire"
+        )
 
         char_entry: Dict[str, Any] = {
             "id": cid,
@@ -1935,8 +2084,8 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
             "role": str(c.get("role") or "supporting"),
             "aliases": caliases,
             "description_th": str(c.get("description_th") or ""),
-            "visual_anchor_en": str(c.get("visual_anchor_en") or ""),
-            "portrait_prompt_en": str(c.get("portrait_prompt_en") or c.get("visual_anchor_en") or ""),
+            "visual_anchor_en": _strip_olfactory_clauses(str(c.get("visual_anchor_en") or "")),
+            "portrait_prompt_en": _strip_olfactory_clauses(str(c.get("portrait_prompt_en") or c.get("visual_anchor_en") or "")),
             "default_outfit_en": default_outfit_en,
             "voice_profile_hint": str(c.get("voice_profile_hint") or ""),
             "ref_image_rel": ref_rel,
@@ -1985,7 +2134,7 @@ def stage_analyze(project_dir: Path, args: argparse.Namespace) -> Dict[str, Any]
             "id": lid,
             "name": lname,
             "description_th": str(l.get("description_th") or ""),
-            "visual_prompt_en": str(l.get("visual_prompt_en") or ""),
+            "visual_prompt_en": _strip_olfactory_clauses(str(l.get("visual_prompt_en") or "")),
             "lighting_lock_en": str(l.get("lighting_lock_en") or "natural balanced cinematic lighting"),
             "ref_image_rel": loc_ref_rel,
         }
@@ -2229,6 +2378,7 @@ def _sanitize_disheveled_and_skin_marks_prompt(prompt: str, thai_text: str = "")
         if mark_replaced and "intact skin" not in out.lower():
             out = out.rstrip() + " The skin surface is smooth, clean, and dry."
 
+    out = _strip_olfactory_clauses(out)
     return re.sub(r"\s{2,}", " ", out).strip()
 PROSPECTIVE_OUTFIT_CHANGE_RE = re.compile(
     r"สั่งให้(?:ใส่|สวม|เปลี่ยน)|บอกให้(?:ใส่|สวม|เปลี่ยน)|บังคับให้(?:ใส่|สวม|เปลี่ยน)|"
@@ -2640,17 +2790,30 @@ def _extract_clothing_layers_from_text(
     ) or re.search(r"ดึง(?:กางเกงใน|กกน\.?|กางเกงชั้นใน)(?:ลง|ออก)|แหวก(?:กางเกงใน|กกน\.?)|ร่น(?:กางเกงใน|กกน\.?)", th):
         layers["panties"] = "aside"
 
-    # Explicit genital/penetration acts guarantee lower layers are displaced/removed
+    # Explicit active sex / penetration / oral acts: ALWAYS remove panties/briefs AND remove pants/bottoms
+    # (overrides Underwear-First default; only keep woman's skirt if explicitly hiked up, or man's pants if explicitly unzipped only)
+    _is_explicit_unzip_only = bool(
+        re.search(r"\bunzipped\b|รูดซิป", f"{en} {th}", re.IGNORECASE)
+        and not re.search(r"ถอดกางเกง|\b(?:pants|trousers|shorts)\s+(?:removed|off)\b", f"{en} {th}", re.IGNORECASE)
+    )
     if re.search(
-        r"\b(?:fingers?\s+(?:press|deep|inside|into)[^.]{0,30}(?:vulva|vagina|pussy|groin)|penetrat(?:e|es|ed|ing)|thrust(?:s|ing)?\s+(?:deep|into|inside)|"
-        r"vagina|vulva|pussy)\b",
+        r"\b(?:fingers?\s+(?:press|deep|inside|into)[^.]{0,30}(?:vulva|vagina|pussy|groin)|"
+        r"penetrat(?:e|es|ed|ing|ion)|thrust(?:s|ing)?\s+(?:deep|into|inside|forward)|"
+        r"intercourse|missionary|doggy(?:\s+style)?|cowgirl|blowjob|cunnilingus|oral\s+sex|"
+        r"vagina|vulva|pussy|erect\s+(?:penis|shaft|cock))\b",
         en,
         re.IGNORECASE,
-    ) or re.search(r"สอดใส่|แหย่(?:เข้าไป)?ในช่องคลอด|ยัดแก่นกาย|กระแทกเข้าใส่|ช่องคลอด|เย็ด|ร่วมรัก", th):
-        if _PANTIES_LAYER_RANK.get(layers["panties"], 0) < 1:
-            layers["panties"] = "aside"
-        if _BOTTOM_LAYER_RANK.get(layers["bottom"], 0) < 2:
-            layers["bottom"] = "lowered_thigh"
+    ) or re.search(
+        r"สอดใส่|แหย่(?:เข้าไป)?ในช่องคลอด|ยัดแก่นกาย|กระแทกเข้าใส่|กระแทก|ซอย|ขย่ม|ช่องคลอด|รูหี|เย็ด|ร่วมรัก|มีเพศสัมพันธ์|อม(?:แก่นกาย|ท่อนเอ็น|ควย|อวัยวะ)|ออรัล|ใช้ปาก",
+        th,
+    ):
+        layers["panties"] = "removed"
+        if not is_female:
+            if not _is_explicit_unzip_only:
+                layers["bottom"] = "removed"
+        else:
+            if layers["bottom"] != "hiked":
+                layers["bottom"] = "removed"
 
     # Explicit torn chest/breasts implies bra/top exposed
     if is_female and layers["top"] in ("torn", "removed") and re.search(r"เผย(?:ให้เห็น)?(?:ทรวงอก|หน้าอก|ปทุมถัน|เต้านม)", th):
@@ -3370,6 +3533,15 @@ def audit_shot_physics(
     if len(kp) < min_len:
         issues.append(("empty_or_short", "Write a complete English keyframe_prompt_en (70-130 words for ECU/detail/insert, 95-175 words for full_scene)."))
         return issues
+
+    # Non-Visual Olfactory / Smell Description Check
+    if _OLFACTORY_PROMPT_EN_RE.search(kp) or _OLFACTORY_BEAT_TH_RE.search(bt):
+        issues.append(
+            (
+                "non_visual_olfactory_description",
+                "STRICTLY VISUAL-ONLY STORYBOARD: Remove ALL smell/scent/odor/fragrance/กลิ่น descriptions from `keyframe_prompt_en` and `thai_story_beat` — this is a visual storyboard, not novel prose. Describe ONLY what a camera can physically see (e.g., visible smoke wisps, wine glass, facial expression, body language).",
+            )
+        )
     if re.search(r"\[char_[a-z0-9_]*$", kp, re.IGNORECASE) or kp[-1] not in ".!?'\"":
         issues.append(("truncated_prompt", "Complete the truncated sentence cleanly ending with a period."))
     if re.search(r"[\u0E00-\u0E7F]", kp):
@@ -4074,8 +4246,8 @@ def audit_shot_physics(
         and len(active_cids_list) >= 2
         and bool(
             re.search(
-                r"สอดใส่|กระแทก|เสียบ|ซอย|มิดลำ|ร่วมรัก|เย็ด|รุมโทรม|"
-                r"\b(?:penetration|penetrating|thrusting\s+(?:deep|into|inside)|intercourse|doggy[\s-]?style|from\s+behind\s+inside)\b",
+                r"สอดใส่|กระแทก|เสียบ|ซอย|มิดลำ|ร่วมรัก|เย็ด|รุมโทรม|ขย่ม|"
+                r"\b(?:penetration|penetrating|thrust(?:s|ing)?\s+(?:deep|into|inside|forward)|intercourse|missionary|cowgirl|doggy[\s-]?style|from\s+behind\s+inside)\b",
                 f"{bt} {kp}",
                 re.IGNORECASE,
             )
@@ -4228,10 +4400,10 @@ def audit_shot_physics(
                 "ZERO CHEST-LEVEL FLOATING PENIS LAW: NEVER use 'Close-up' or 'Extreme Close-up' when showing a man stroking/holding his own penis (chest-up framing forces the image model to detach the penis and float it up in front of his chest!). Switch to 'Medium Wide' / 'Medium Shot' (head-to-thighs showing his full torso down to his pelvis/groin with hands lowered naturally at crotch level).",
             )
         )
-    # Check 7: Unartistic clinical genital / penetration macro zoom (user artistic direction!)
+    # Check 7: Unartistic clinical genital / penetration zoom (user artistic direction!)
     is_clinical_genital_zoom = bool(
         re.search(
-            r"\b(?:macro\s+body\s+detail|extreme\s+close[\s-]?up|ecu|tight\s+close[\s-]?up)\b",
+            r"\b(?:macro\s+body\s+detail|extreme\s+close[\s-]?up|ecu|tight\s+close[\s-]?up|close[\s-]?up)\b",
             f"{shot.get('shot_type') or ''} {kp}",
             re.IGNORECASE,
         )
@@ -4248,9 +4420,24 @@ def audit_shot_physics(
         issues.append(
             (
                 "unartistic_genital_macro_zoom",
-                "ARTISTIC CINEMA FRAMING LAW (NO CLINICAL GENITAL ZOOMS!): NEVER use Extreme Close-up, Close-up, or Macro Body Detail to zoom clinically onto genitals or penetration (looks unartistic and kills sensual mood!). Reserve Close-up/ECU/Macro strictly for facial emotion (shock, tears, biting lip), clenched fists, fingers gripping bedsheets, or lips about to touch. Reframe this intimate beat artistically as a 'Medium Shot' or 'Medium Wide' (`framing_focus: 'full_scene'`) capturing full sensual posture, body language, lighting, and atmosphere!",
+                "ARTISTIC CINEMA FRAMING LAW (NO CLINICAL GENITAL ZOOMS!): NEVER use Extreme Close-up, Close-up, or Macro Body Detail to zoom clinically onto genitals or penetration (looks unartistic, breaks pose alignment, and kills sensual mood!). Reserve Close-up/ECU/Macro strictly for facial emotion (shock, tears, biting lip), clenched fists, fingers gripping bedsheets, or lips about to touch. Reframe this intimate beat artistically as a 'Medium Shot' or 'Medium Wide' (`framing_focus: 'full_scene'`) capturing full sensual posture, body language, lighting, and atmosphere!",
             )
         )
+    # Check 8: Active sex / oral man still wearing pants/trousers/underwear (user feedback: unnatural!)
+    if is_penetration_scene or is_oral_scene:
+        if re.search(
+            r"\b(?:(?:dark|navy|black|beige|khaki|grey|gray|blue|casual)\s+)?(?:trousers|pants|shorts|jeans|slacks)\s+"
+            r"(?:are\s+|is\s+)?(?:lowered|pulled\s+down|pushed\s+down|around\s+(?:his\s+)?(?:mid[\s-]?thigh|thighs?|knees?))|"
+            r"\b(?:briefs|boxers|underwear)\s+(?:pulled\s+aside|pushed\s+aside|lowered|visible)\b",
+            kp,
+            re.IGNORECASE,
+        ):
+            issues.append(
+                (
+                    "active_sex_man_still_wearing_pants",
+                    "ACTIVE SEX / ORAL BARE-LOWER-BODY OVERRIDE: NEVER describe the man's pants/trousers as 'lowered to mid-thigh' or keep his briefs/boxers on during active intercourse or oral! Completely remove his pants AND underwear (`completely bare from the waist down, pants and underwear completely removed`) so his hips, pelvis, and thighs are naturally bare and unobstructed!",
+                )
+            )
     if is_oral_scene:
         has_detached_oral_risk = bool(
             re.search(
@@ -4270,7 +4457,30 @@ def audit_shot_physics(
                 )
             )
 
-    # 13C. Sleeping / Unconscious Dead-Weight Head Gravity Check (prevents lifted head / strained neck from portrait ref bleed)
+    # Check 9: Phantom bed/mattress/pillow conjured inside an outdoor/alley/forest/bathroom scene!
+    if is_penetration_scene or is_oral_scene:
+        _loc_probe_9 = f"{shot.get('location_id') or ''} {bt} {kp}"
+        _is_outdoor_only_9 = (
+            bool(_RULE_TRIG_OUTDOOR_NONBED_RE.search(_loc_probe_9))
+            and not bool(
+                re.search(
+                    r"ห้องนอน|บนเตียง|เตียงนอน|ที่นอน|ฟูก|โรงแรม|ห้องพัก|\b(?:bedroom|hotel\s+room|on\s+the\s+bed)\b",
+                    f"{shot.get('location_id') or ''} {bt}",
+                    re.IGNORECASE,
+                )
+            )
+        )
+        if _is_outdoor_only_9 and re.search(
+            r"\b(?:mattress|bedsheet|bedsheets|headboard|duvet|bedroom\s+pillows?|on\s+the\s+bed)\b",
+            kp,
+            re.IGNORECASE,
+        ):
+            issues.append(
+                (
+                    "outdoor_phantom_bed_or_mattress",
+                    "OUTDOOR / NON-BED SURFACE LOCK (ZERO PHANTOM BED!): This scene takes place outdoors or in a non-bed location (forest/alley/wall/balcony/bathroom) — NEVER conjure a bed, mattress, bedsheet, duvet, or bedroom pillows! Remove all bed/mattress/pillow references and stage the couple using the real surface (standing against the concrete alley wall / tree trunk / railing, kneeling on the pavement/forest floor, or lying on natural forest grass/leaves/jacket).",
+                )
+            )
     if framing_focus == "full_scene" and len(cids) >= 1:
         is_sleep_shot_13c = bool(sleeping_char_ids) or bool(
             re.search(
@@ -4368,7 +4578,9 @@ def audit_shot_physics(
             re.search(
                 r"\b(?:peek(?:s|ing)?|sp(?:y|ying)|eavesdrop(?:s|ping)?|peer(?:s|ing)\s+(?:cautiously|secretly|around|past|from\s+behind|through)|"
                 r"(?:partially|half)\s+hidden\s+behind|hid(?:e|es|ing)\s+behind|concealed\s+behind|duck(?:s|ing)?\s+behind)\b|"
-                r"แอบดู|แอบมอง|แอบซ่อน|แอบฟัง|แอบส่อง|ส่องดู|ลอบมอง|ชะโงก(?:หน้า)?(?:มอง|ดู)?|แง้ม(?:ดู|มอง)|ซ่อนตัว(?:อยู่)?หลัง|หลบ(?:อยู่)?หลัง",
+                r"แอบดู|แอบมอง|แอบซ่อน|แอบฟัง|แอบส่อง|ส่องดู|ลอบมอง|ชะโงก(?:หน้า)?(?:มอง|ดู)?|แง้ม(?:ดู|มอง|ประตู)|ซ่อนตัว(?:อยู่)?หลัง|หลบ(?:อยู่)?หลัง|"
+                r"เงี่ยหู(?:ฟัง)?|ประตู[^\n]{0,18}ปิดไม่สนิท|จ้อง(?:มอง)?(?:ไป)?(?:ยัง|ที่)?ประตู[^\n]{0,18}ปิดไม่สนิท|หลังประตู|"
+                r"\b(?:slightly\s+ajar|crack\s+of\s+the\s+door)\b",
                 combined_peek_text,
                 re.IGNORECASE,
             )
@@ -4714,6 +4926,15 @@ def audit_shot_physics(
                         "(C) Silhouette/Shadow cutaway of anonymous huddled figures under warm lantern/doorway backlight with zero clear faces.",
                     )
                 )
+
+    # 19. Non-Visual Olfactory / Smell Description Check
+    if _OLFACTORY_PROMPT_EN_RE.search(kp) or _OLFACTORY_BEAT_TH_RE.search(bt):
+        issues.append(
+            (
+                "non_visual_olfactory_description",
+                "STRICTLY VISUAL-ONLY STORYBOARD: Remove ALL smell/scent/odor/fragrance/กลิ่น descriptions from `keyframe_prompt_en` and `thai_story_beat` — this is a visual storyboard, not novel prose. Describe ONLY what a camera can physically see (e.g., visible smoke wisps, wine glass, facial expression, body language).",
+            )
+        )
 
     return issues
 
@@ -5335,6 +5556,15 @@ def audit_storyboard_wardrobe_continuity(
             "kp": kp,
         }
 
+    # 19. Non-Visual Olfactory / Smell Description Check
+    if _OLFACTORY_PROMPT_EN_RE.search(kp) or _OLFACTORY_BEAT_TH_RE.search(bt):
+        issues.append(
+            (
+                "non_visual_olfactory_description",
+                "STRICTLY VISUAL-ONLY STORYBOARD: Remove ALL smell/scent/odor/fragrance/กลิ่น descriptions from `keyframe_prompt_en` and `thai_story_beat` — this is a visual storyboard, not novel prose. Describe ONLY what a camera can physically see (e.g., visible smoke wisps, wine glass, facial expression, body language).",
+            )
+        )
+
     return issues_by_shot, enforced_fixes
 
 
@@ -5820,7 +6050,7 @@ def deduplicate_scene_outfits(
 
         # 1) Matches character's default_outfit_en (main full-body slot `เต็มตัว+ชุด`) -> remap to 'default'
         c_obj = char_lookup.get(cid) or {}
-        default_desc = str(c_obj.get("default_outfit_en") or "").strip()
+        default_desc = _sanitize_default_outfit_en(str(c_obj.get("default_outfit_en") or "").strip())
         if default_desc and _outfits_are_same_garment(desc, default_desc):
             force_part = is_part and not bool(_OUTFIT_PARTIAL_DESC_RE.search(default_desc))
             remap_table[oid_k] = ("default", force_part)
@@ -5933,7 +6163,7 @@ def _concise_garment_label(outfit_text: str, max_words: int = 9) -> str:
     txt = str(outfit_text or "").strip()
     if not txt:
         return ""
-    txt = _strip_outfit_anatomy_hype(txt)
+    txt = _strip_outfit_anatomy_hype(_sanitize_default_outfit_en(txt))
     txt = re.sub(
         r"^(?:wearing|wears|dressed\s+in|clothed\s+in|outfit\s*:\s*)\s*",
         "",
@@ -5989,7 +6219,7 @@ def _resolve_outfit_desc_for_shot_char(
 ) -> Tuple[str, str, str]:
     """Return (base_outfit_id, wear_state, outfit_prompt_en) for a character in a shot."""
     c_obj = char_lookup.get(cid) or {}
-    default_desc = str(c_obj.get("default_outfit_en") or "").strip()
+    default_desc = _sanitize_default_outfit_en(str(c_obj.get("default_outfit_en") or "").strip())
     raw_w = shot.get("wardrobe") if isinstance(shot.get("wardrobe"), dict) else {}
     raw_entry = str(raw_w.get(cid) or "").strip()
     kp_shot = str(shot.get("keyframe_prompt_en") or "")
@@ -6123,21 +6353,31 @@ def expand_shot_prompt_pass2(
     )
     p2_bedroom_pose_guide = ""
     p2_blob = f"{loc_summary_p2} {shot.get('thai_story_beat', '')} {shot.get('keyframe_prompt_en', '')} {excerpt_text[:1800]}"
+    p2_loc_beat_blob = f"{loc_summary_p2} {shot.get('thai_story_beat', '')}"
     p2_is_explicit = "uncensored" in str(intensity_dir or "").lower() or "explicit" in str(intensity_dir or "").lower()
-    if len(cids) == 2 and p2_is_explicit:
-        if _RULE_TRIG_BEDROOM_COUPLE_RE.search(p2_blob) and _RULE_TRIG_INTIMATE_RE.search(p2_blob):
+    p2_is_peeking = _is_concealed_peeking_shot(shot, str(shot.get("keyframe_prompt_en") or ""))
+    p2_is_outdoor_nonbed = _is_outdoor_nonbed_context(p2_loc_beat_blob)
+    if len(cids) == 2 and p2_is_explicit and _RULE_TRIG_INTIMATE_RE.search(p2_blob):
+        # Auto-route: outdoor/non-bed (forest, alley, wall, balcony, bathroom) -> outdoor pose guide; indoor bed/home -> bedroom pose guide
+        if p2_is_outdoor_nonbed:
+            p2_bedroom_pose_guide = "6B. " + _format_outdoor_couple_pose_guide().lstrip(" -")
+        else:
             p2_bedroom_pose_guide = "6B. " + _format_bedroom_couple_pose_guide().lstrip(" -")
-        elif _RULE_TRIG_INTIMATE_RE.search(p2_blob):
-            p2_bedroom_pose_guide = (
-                "6B. ACTIVE INTIMATE HAND-CONTACT, LEG GEOMETRY & ZERO-FLOATING-ORAL LAW (ALL LOCATIONS!): "
-                "(1) HANDS: NEVER leave either character's hands unmentioned, idle, or hidden behind their back — man's hands actively grip her waist/hips/buttocks or cup her breasts (or rest in her hair / hold her head during oral); woman's hands grip his shoulders/back/thighs/anchored base or brace on the bed/railing. "
-                "(2) LEGS & KNEES (MANDATORY WHEN SHOWING SEX/GENITALS): ALWAYS state exact leg/knee/thigh placement for BOTH characters (missionary: her knees bent & raised with thighs spread wide apart, him between her parted thighs; doggy: her knees & shins cleanly ON TOP OF the mattress with hips elevated — NEVER write 'stretched horizontally' in doggy style!; cowgirl: her knees planted on mattress straddling his hips). Use Elevated 3/4 High-Angle or Bed-Level Side Profile for on-bed sex (NEVER Low-angle, which causes bed-sinking!). "
-                "(3) ORAL: ALWAYS show the man's bare lower torso, hips, pelvis, and upper thighs directly flush in front of her face (Medium Shot / MCU — NEVER a disembodied 'close-up of her face and his penis' and NEVER 'holding/lifting his penis into her mouth'!).\n"
-            )
     elif len(cids) >= 3 and p2_is_explicit:
         fem_cnt_p2 = sum(1 for cid in cids if _is_female_char_obj(char_lookup.get(cid) or {}))
         male_cnt_p2 = len(cids) - fem_cnt_p2
-        if (
+        if p2_is_peeking and len(cids) == 3 and _RULE_TRIG_INTIMATE_RE.search(p2_blob):
+            # 1 peeker/voyeur outside + 2 lovers inside = 2-person couple sex pose, NOT a threesome!
+            _base_couple_guide = (
+                _format_outdoor_couple_pose_guide().lstrip(" -")
+                if p2_is_outdoor_nonbed
+                else _format_bedroom_couple_pose_guide().lstrip(" -")
+            )
+            p2_bedroom_pose_guide = (
+                "6B. " + _base_couple_guide
+                + "   - PEEKING / VOYEUR SEPARATION: The 3rd character is ONLY a concealed rear-view observer peeking from behind the foreground doorframe/edge (NEVER place the observer inside the room or clone them twice!); the 2 lovers in midground perform ONE clean couple pose from the guide above.\n"
+            )
+        elif (
             fem_cnt_p2 == 1
             and male_cnt_p2 >= 2
             and (_RULE_TRIG_INTIMATE_RE.search(p2_blob) or _RULE_TRIG_THREESOME_1W2M_RE.search(p2_blob))
@@ -6231,6 +6471,7 @@ def expand_shot_prompt_pass2(
         f"{p2_extras_ethnicity_rule}"
         "7. NATURAL PROPORTIONS, NO LITERAL METAPHORS & POSE FLAG: Never use bust/curve hype words (`voluptuous`, `voluminous`, `large breasts`, `busty`, `huge`). "
         "NEVER translate Thai poetic metaphors/similes literally into `keyframe_prompt_en` (FORBID `like melting wax`, `fluid like wax`, `turned to stone`, `burning with fire`, `electric sparks`, `like a puppet/kitten` — image models literally turn skin/clothes into wax, stone, or flames!). "
+        "STRICTLY FORBID SMELLS/SCENTS/ODORS (ห้ามบรรยายกลิ่นเด็ดขาด): Never mention smell, scent, odor, aroma, fragrance, stench, or 'smelling/reeking of ...' in keyframe_prompt_en or motion_prompt_en — describe ONLY visible physical cues that a camera can capture. "
         "ALWAYS translate metaphorical feelings (e.g., `ละลายเหมือนขี้ผึ้งลนไฟ`, `อ่อนระทวย`, `ร้อนเป็นไฟ`, `ตัวแข็งเป็นหิน`) into realistic human body language & micro-expressions: flushed cheeks, biting lower lip or softly parted lips, half-lidded glazed eyes, head tilted back, light sheen of sweat on collarbone, or a hand gently caressing her own chest/collarbone/neck. "
         "Set `needs_pose_ref: true` + short English `pose_hint_en` ONLY if this shot involves tricky physical contact/posture (embrace, struggle, carrying, lifting, complex prop handoff, intimate pose).\n"
         f"8. Visual Style: {style_dir}\n"
@@ -6324,9 +6565,14 @@ def _estimate_text_tokens(text: str) -> int:
 # keeping base prompts lean on local 10-12GB GPUs without losing any rule accuracy.
 _RULE_TRIG_PEEKING_RE = re.compile(
     r"แอบ(?:ดู|มอง|ฟัง|ซ่อน|ส่อง|ชำเลือง|แง้ม)|ซุ่ม(?:ดู|มอง)|ชำเลืองมอง|ลอดช่อง|แง้ม(?:ประตู|ม่าน)|"
+    r"ประตู[^\n]{0,18}(?:ปิดไม่สนิท|แง้ม|เปิดแง้ม)|ช่องว่าง[^\n]{0,18}(?:ประตู|บานพับ|ผนัง|ม่าน)|"
+    r"ร่องประตู|รูกุญแจ|เงี่ยหู(?:ฟัง)?|จ้อง(?:มอง)?(?:ไป)?(?:ยัง|ที่)?ประตู|หลังประตู|"
+    r"เสียง(?:คราง|ครวญคราง|เนื้อกระทบ)[^\n]{0,24}(?:หลังประตู|จากห้อง|ในห้อง|ลอดออกมา)|"
     r"มู่ลี่|หลัง(?:เสา|ประตู|กำแพง|ตู้|พุ่มไม้)|ซ่อนตัว|หลบมุม|"
     r"\b(?:peek(?:s|ing|ed)?|spy(?:ing|ed)?|eavesdrop(?:s|ping|ped)?|hid(?:e|es|ing)\s+behind|"
     r"conceal(?:ed|s|ing)?\s+(?:behind|observer)|behind\s+(?:a|the)\s+(?:pillar|column|wall|door|curtain|corner)|"
+    r"door\s+(?:stands?\s+|is\s+)?(?:slightly\s+)?ajar|crack\s+of\s+the\s+door|"
+    r"sliver\s+of\s+(?:the\s+)?(?:room|bedroom|light)|"
     r"door\s+(?:gap|crack|slit)|venetian\s+blinds?|peep(?:s|ing)?)\b",
     re.IGNORECASE,
 )
@@ -6591,6 +6837,22 @@ _RULE_TRIG_BEDROOM_COUPLE_RE = re.compile(
     r"\b(?:bedroom|on\s+the\s+bed|bedside|mattress|headboard|hotel\s+room|duvet|bedsheet)\b",
     re.IGNORECASE,
 )
+_RULE_TRIG_OUTDOOR_NONBED_RE = re.compile(
+    r"ในป่า|กลางป่า|ป่าทึบ|ป่าไม้|พุ่มไม้|ต้นไม้|ทุ่งหญ้า|สนามหญ้า|ชายหาด|ริมทะเล|ริมน้ำ|สวนสาธารณะ|"
+    r"ซอกตึก|ตรอก|ซอยเปลี่ยว|หลังตึก|ข้างตึก|ข้างกำแพง|พิงกำแพง|ระเบียง|ห้องน้ำ|ฝักบัว|อ่างล้างหน้า|ชักโครก|"
+    r"ห้องลองชุด|ห้องลองเสื้อ|ห้องเปลี่ยนชุด|เบาะหลัง|ในรถ(?:ยนต์|ตู้)?|บันไดหนีไฟ|ลานจอดรถ|ข้างรถ|กลางแจ้ง|"
+    r"\b(?:forest|woods|jungle|bushes|tree\s+trunk|under\s+a\s+tree|grass|meadow|beach|park|outdoor|outdoors|outside|"
+    r"alley|alleyway|narrow\s+alley|back\s+alley|against\s+(?:the\s+)?(?:concrete\s+|brick\s+)?wall|balcony|"
+    r"bathroom|shower|restroom|toilet\s+stall|sink\s+counter|fitting\s+room|changing\s+room|dressing\s+room|"
+    r"car\s+backseat|back\s*seat|inside\s+(?:the\s+)?(?:car|van|sedan|suv)|stairwell|parking\s+lot|beside\s+the\s+car)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_outdoor_nonbed_context(text: str) -> bool:
+    """Return True when the scene location/beat is outdoors or non-bed (forest, alley, balcony, bathroom) without an explicit bed."""
+    t = str(text or "")
+    return bool(_RULE_TRIG_OUTDOOR_NONBED_RE.search(t)) and not bool(_RULE_TRIG_BEDROOM_COUPLE_RE.search(t))
 _RULE_TRIG_KISSING_RE = re.compile(
     r"จูบ|จุมพิต|บดจูบ|ประกบปาก|แลกลิ้น|หอมแก้ม|ซุกไซ้|ไซ้คอ|"
     r"\b(?:kiss(?:es|ed|ing)?|smooch(?:ing)?|make\s+out|making\s+out|lips?\s+press(?:ed|ing)?)\b",
@@ -6738,11 +7000,23 @@ def _build_storyboard_sys_prompt(
             "   - EXPLICIT LEG & KNEE GEOMETRY + ZERO BED-SINKING LAW (MANDATORY FOR ALL SEX / GENITAL SHOTS!): NEVER describe genitals/intercourse without explicitly specifying where BOTH characters' legs, knees, and thighs are! (a) Missionary/reclining: her knees bent and raised upward (ตั้งเข่าชัน) with thighs spread wide apart (กางขาออก) so he kneels/lies squarely between her parted thighs (NEVER write 'body stretched horizontally' with straight closed legs during sex!) — AND OBEY PALM-TO-PALM ONE-FACE-ONLY LAW: show ONLY the woman's face clearly in focus while the man on top is STRICTLY SEEN FROM BEHIND / rear 3/4 angle (back of head, hair, neck, shoulders, upper back only — ZERO face/eye/expression words for the man, so the image model NEVER twists him sideways to cram both faces in!); (b) Doggy/rear-entry on bed: her knees, shins, and hands resting cleanly ON TOP OF the flat bedsheet with hips elevated ABOVE the mattress (NEVER write 'stretched horizontally' or 'head flat on pillows' in doggy style!), and him kneeling upright directly behind her ON TOP OF the mattress; (c) Cowgirl: her knees bent and planted firmly ON TOP OF the mattress straddling his hips. For on-bed sex, use `Medium Shot` at **Elevated 3/4 High-Angle (30-45°)** or **Bed-Level Side Profile** — NEVER `Low-angle`, NEVER `Extreme Close-up` in `full_scene`, and NEVER put the bed 'in the background'!\n"
             "   - ORAL & SOLO-PENIS PELVIS-VISIBLE FRAMING LAW (ZERO FLOATING / DETACHED PENIS & NO CLINICAL GENITAL ZOOMS!): NEVER use `Close-up`, `Extreme Close-up (ECU)`, or `Macro Body Detail` to zoom clinically onto genitals or penetration (unartistic and causes floating/distorted anatomy!). NEVER frame an oral shot as a disembodied 'close-up of her face and his penis', NEVER frame a standing man stroking his own penis in a chest-up 'Close-up', and NEVER write 'holding/lifting his penis into her mouth'! Frame ALL lovemaking, oral, and solo-arousal beats artistically in **`Medium Shot` or `Medium Wide`** (`framing_focus: 'full_scene'`) showing full sensual body posture, bare hips/pelvis/thighs properly anchored, dramatic lighting, and emotional expression (or cut to a tasteful Close-up of her emotional face/biting lip or hands clutching the bedsheets).\n"
         )
-        if total_characters >= 2 and _RULE_TRIG_BEDROOM_COUPLE_RE.search(txt):
-            bedroom_guide = _format_bedroom_couple_pose_guide()
-            if bedroom_guide:
-                active_packs.append("bedroom_couple_poses")
-                intimate_rule += bedroom_guide
+        if total_characters >= 2:
+            if _is_outdoor_nonbed_context(txt):
+                outdoor_guide = _format_outdoor_couple_pose_guide()
+                if outdoor_guide:
+                    active_packs.append("outdoor_couple_poses")
+                    intimate_rule += outdoor_guide
+            else:
+                bedroom_guide = _format_bedroom_couple_pose_guide()
+                if bedroom_guide:
+                    active_packs.append("bedroom_couple_poses")
+                    intimate_rule += bedroom_guide
+                if _RULE_TRIG_OUTDOOR_NONBED_RE.search(txt):
+                    # Mixed chapter (both bedroom + outdoor/alley/forest beats): include outdoor guide too
+                    outdoor_guide = _format_outdoor_couple_pose_guide()
+                    if outdoor_guide:
+                        active_packs.append("outdoor_couple_poses")
+                        intimate_rule += outdoor_guide
         if total_characters >= 3 and _RULE_TRIG_THREESOME_1W2M_RE.search(txt):
             trio_guide = _format_threesome_1w2m_pose_guide(
                 extra_men_count=(1 if total_characters >= 4 else 0)
@@ -6825,6 +7099,7 @@ def _build_storyboard_sys_prompt(
         f"Break the provided novel excerpt into EXACTLY {seg_shot_count} cohesive storyboard shots.\n"
         "RULES:\n"
         "0. STRICT GROUNDING: Reflect only events, characters, props, and dialogue explicitly in the excerpt in chronological order (no invented twists or extras). Match `location_id` to WHERE the event actually occurs — NEVER match by overlapping prop words (e.g. a car waiting at `หน้าบ้าน` is outside the house, NEVER `car_showroom`!).\n"
+        "   - VISUAL-ONLY STORYBOARD (ZERO SMELL/SCENT/ODOR): This is a visual storyboard, NOT novel prose — NEVER describe smells, scents, odors, aromas, fragrances, or 'กลิ่น' in `keyframe_prompt_en`, `thai_story_beat`, `pose_hint_en`, or `scene_outfits`. Describe ONLY what a camera can physically see.\n"
         "1. VISIBLE CHARACTERS & SHOT SCALE:\n"
         "   - Put ONLY physically visible characters in `character_ids` (0-8; focal FIRST, background/rear LAST; `[]` only for zero-person `object_atmosphere`). Never add off-screen people.\n"
         "     (a) `Close-up`/`MCU`/`ECU`/`Macro Body Detail`: 1-2 focal chars max (never cram 4+!).\n"
@@ -7207,7 +7482,7 @@ def stage_storyboard(project_dir: Path, args: argparse.Namespace) -> Dict[str, A
                     "- ALWAYS update `wardrobe[char_id]` to `'nude'` (all clothes off), `'outfit_id:partial'` (ONLY when the excerpt genuinely describes disheveled/slipped/unbuttoned/opened/lifted/lowered/torn clothes or active undressing — NEVER invent `:partial` or slipped-off-shoulder/exposed-bra clothes on normal everyday scenes like sitting alone, answering a phone, walking, or talking!), or a new `scene_outfits` entry (new/revealing outfit) — never leave an actually undressed character stuck at `'outfit_01:full'`!"
                 ).strip()
             sys_prompt, active_rule_packs = _build_storyboard_sys_prompt(
-                seg_text=seg_text,
+                seg_text=f"{ch_title}\n{seg_text}" if ch_title else seg_text,
                 seg_shot_count=seg_shot_count,
                 persona_directive=persona_directive,
                 cinema_style=cinema_style,
@@ -10163,6 +10438,54 @@ ANATOMY_HYPE_CLAUSE_RE = re.compile(
 )
 
 
+_OLFACTORY_PROMPT_EN_RE = re.compile(
+    r"\b(?:scent(?:ed|s)?|smell(?:s|ing|ed)?|odor(?:s|ous)?|odour(?:s)?|aroma(?:s|tic)?|"
+    r"fragrance(?:s)?|fragrant|stench|stink(?:s|ing)?|whiff(?:s)?|reek(?:s|ing)?|olfactory)\b",
+    re.IGNORECASE,
+)
+_OLFACTORY_BEAT_TH_RE = re.compile(
+    r"กลิ่น(?:หอม|เหม็น|สาบ|คาว|บุหรี่|เหล้า|แอลกอฮอล์|เหงื่อ|น้ำหอม|กาย|ตัว|อาหาร|ควัน|ฝน|ดิน|อับ|ฉุน|จาง|อ่อน|แรง|[\u0E00-\u0E7F]{0,12})|"
+    r"อบอวล(?:ไปด้วย|ด้วย)?กลิ่น|ได้กลิ่น|สูดกลิ่น|หอมกรุ่น|เหม็น(?:ฉุน|คลุ้ง|อับ|หึ่ง|สาบ|คาว|บุหรี่|เหล้า)"
+)
+
+
+def _strip_olfactory_clauses(text: str) -> str:
+    """Deterministically strip non-visual smell/scent/odor/aroma clauses from visual prompts."""
+    out = str(text or "").strip()
+    if not out:
+        return ""
+    olfactory_noun = r"(?:scent|smell|odor|odour|aroma|fragrance|stench|whiff)"
+    olfactory_adj = r"(?:slight|faint|strong|subtle|lingering|heavy|sweet|pungent|distinct|sharp|stale|heady|intoxicating)"
+    patterns = (
+        rf",?\s*(?:filled|heavy|thick|infused|saturated|perfumed)\s+with\s+(?:a\s+|the\s+)?(?:{olfactory_adj}\s+)*{olfactory_noun}\s+of\s+[^,.;]+",
+        rf",?\s*(?:carrying|emitting|exuding|wafting|leaving)\s+(?:a\s+|the\s+)?(?:{olfactory_adj}\s+)*{olfactory_noun}\s+of\s+[^,.;]+",
+        rf",?\s*with\s+(?:a\s+|the\s+)?(?:{olfactory_adj}\s+)*{olfactory_noun}\s+of\s+[^,.;]+",
+        r",?\s*(?:smelling|reeking|stinking)\s+of\s+[^,.;]+",
+        rf",?\s*(?:a\s+|the\s+)?(?:{olfactory_adj}\s+)*{olfactory_noun}\s+of\s+[^,.;]+",
+    )
+    for pat in patterns:
+        out = re.sub(pat, "", out, flags=re.IGNORECASE)
+    # Remove any leftover bare olfactory modifier words only when standalone adjectives
+    out = re.sub(r"\s*,\s*,+", ", ", out)
+    out = re.sub(r"\s+([,.;])", r"\1", out)
+    out = re.sub(r"\s{2,}", " ", out)
+    return out.strip(" ,;")
+
+
+def _sanitize_default_outfit_en(outfit_text: str) -> str:
+    """Strip non-visual olfactory/scent clauses and normalize sandals in outfit descriptions."""
+    text = str(outfit_text or "").strip()
+    if not text:
+        return ""
+    text = re.sub(
+        r"\b(?:rubber\s+)?thong\s+sandals\b",
+        "flip-flop sandals",
+        text,
+        flags=re.IGNORECASE,
+    )
+    return _strip_olfactory_clauses(text)
+
+
 def _strip_outfit_anatomy_hype(outfit_text: str) -> str:
     """Remove exaggerated breast/curve inflation terms from outfit descriptions so clothing never distorts reference proportions."""
     text = (outfit_text or "").strip()
@@ -10329,6 +10652,15 @@ def _is_character_face_occluded(raw_prompt: str, cid: str) -> bool:
     before = raw_prompt[max(0, m.start() - 120) : m.start()]
     if _OCCLUDED_BEFORE_RE.search(before):
         return True
+    # Direct rear-view / peeking prefix right before `[char_id]` without possessive `'s`
+    # e.g. "the heavily blurred back of [char_win] is visible..."
+    if re.search(
+        r"\b(?:(?:heavily|softly|lightly)\s+)?(?:blurred|out-of-focus|foreground)\s+back\s+of\s+$|"
+        r"\bback\s+of\s+(?:the\s+)?$",
+        before,
+        re.IGNORECASE,
+    ):
+        return True
     after_slice = raw_prompt[m.end() : m.end() + 280]
     next_tag = re.search(r"[\[\{]\s*char_[a-z0-9_]+\s*[\]\}]", after_slice, re.IGNORECASE)
     if next_tag:
@@ -10369,8 +10701,8 @@ def _is_character_face_occluded(raw_prompt: str, cid: str) -> bool:
 
 _PEEKING_SHOT_META_RE = re.compile(
     r"\b(?:frame[\s-]?within[\s-]?frame|peeking\s+shot|concealed\s+peeking|peeking\s+(?:from\s+)?behind|"
-    r"hidden\s+observer|eavesdrop(?:ping|s)?|peep(?:ing|s)?)\b|"
-    r"แอบมอง|แอบดู|แอบซ่อน|แอบฟัง|แอบส่อง|ลอบมอง|หลังเสา",
+    r"hidden\s+observer|eavesdrop(?:ping|s)?|peep(?:ing|s)?|door\s+(?:crack|gap|slit|ajar))\b|"
+    r"แอบมอง|แอบดู|แอบซ่อน|แอบฟัง|แอบส่อง|ลอบมอง|หลังเสา|หลังประตู|ประตู[^\n]{0,16}ปิดไม่สนิท|แง้มประตู|เงี่ยหู",
     re.IGNORECASE,
 )
 
@@ -11760,7 +12092,7 @@ def build_panel_prompt_with_refs(
                         )
                     elif resolved_wstate == "partial" and len(clause_toks_pre) >= 2:
                         g_label = ""
-            if lock_pre and len(attached_char_refs) >= 2 and g_label:
+            if lock_pre and g_label:
                 garment_bindings[cid_pre] = g_label
             per_char_meta[cid_pre] = (is_head_pre, is_scene_o_pre, lock_pre, g_label, resolved_wstate)
 
@@ -11929,42 +12261,65 @@ def build_panel_prompt_with_refs(
                     pose_tail = "; head turned naturally in three-quarter or side profile with eyes directed toward their scene action"
                 if wear_state_char == "nude":
                     wear_directive = "COMPLETELY NUDE — bare skin, ZERO clothing, no shirt, no dress, no skirt, no underwear (override any clothing from reference)"
-                elif wear_state_char == "partial" and g_short_label:
-                    _shot_lmap = shot.get("clothing_layers") if isinstance(shot.get("clothing_layers"), dict) else {}
-                    _c_ld = _shot_lmap.get(cid)
-                    _is_fem_r = _is_female_char_obj(c_obj)
-                    _c_ltxt = _format_clothing_layers_en(_c_ld, _is_fem_r)
-                    _si_r, _sn_r, _ss_r = _compute_unwrap_stage(_c_ld, wear_state_char, _is_fem_r)
-                    _st_prefix = f"{_format_unwrap_stage_lock_en(_si_r, _ss_r)}; " if _si_r >= 2 else ""
-                    _l_suffix = f"; {_st_prefix}exact layer state: [{_c_ltxt}] (NEVER draw REMOVED/LOWERED garments back on)" if _c_ltxt else ""
-                    if _si_r == 2:
-                        wear_directive = f"UNDERWEAR ONLY (outer [{g_short_label}] already removed — render plain everyday underwear only; do NOT put outer garment back on){_l_suffix}"
-                    elif _si_r == 3 and _ss_r == "topless":
-                        wear_directive = f"HALF-NUDE / TOPLESS (bare chest/breasts, top & bra removed; do NOT put top back on){_l_suffix}"
-                    elif _si_r == 3 and _ss_r == "bottomless":
-                        wear_directive = f"HALF-NUDE / BOTTOMLESS (bare lower body/groin, bottoms & panties removed; do NOT put bottoms/panties back on){_l_suffix}"
-                    elif is_shot_torn:
-                        wear_directive = f"PARTIALLY UNDRESSED / TORN [{g_short_label}] — torn, unbuttoned, pulled down, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore an intact outfit or swap colors{_l_suffix}"
-                    else:
-                        wear_directive = f"PARTIALLY UNDRESSED / DISHEVELED [{g_short_label}] — intact unripped fabric worn askew, unbuttoned, slipped off the shoulder, rumpled, lowered, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore a neatly dressed outfit or swap colors{_l_suffix}"
                 elif wear_state_char == "partial":
                     _shot_lmap = shot.get("clothing_layers") if isinstance(shot.get("clothing_layers"), dict) else {}
-                    _c_ld = _shot_lmap.get(cid)
+                    _c_ld = dict(_shot_lmap.get(cid) or {}) if isinstance(_shot_lmap.get(cid), dict) else {}
                     _is_fem_r = _is_female_char_obj(c_obj)
+                    # Active sex/oral safety-net override at render time: even if an older storyboard had
+                    # bottom=intact/lowered_thigh + briefs=aside, force bare lower body (pants & underwear 100% removed)
+                    # for participating lovers (never for fully clothed concealed peekers).
+                    _active_sex_render_probe = f"{shot.get('thai_story_beat') or ''} {orig_raw_prompt}"
+                    _is_active_sex_render = bool(
+                        re.search(
+                            r"สอดใส่|ร่วมรัก|เย็ด|กระแทก|ซอย|ขย่ม|ออรัล|อม(?:แก่นกาย|ท่อนเอ็น|ควย|อวัยวะ)|ใช้ปาก|"
+                            r"\b(?:penetrat(?:e|es|ed|ing|ion)|thrust(?:s|ing)?\s+(?:deep|into|inside|forward)|"
+                            r"intercourse|missionary|doggy(?:\s+style)?|cowgirl|blowjob|cunnilingus|oral\s+sex|"
+                            r"vagina|vulva|pussy|pelvis\s+(?:is\s+)?pressed\s+flush)\b",
+                            _active_sex_render_probe,
+                            re.IGNORECASE,
+                        )
+                    )
+                    if _is_active_sex_render and not is_face_occluded:
+                        _c_ld["panties"] = "removed"
+                        if not _is_fem_r:
+                            _c_ld["bottom"] = "removed"
+                        elif _c_ld.get("bottom") != "hiked":
+                            _c_ld["bottom"] = "removed"
                     _c_ltxt = _format_clothing_layers_en(_c_ld, _is_fem_r)
                     _si_r, _sn_r, _ss_r = _compute_unwrap_stage(_c_ld, wear_state_char, _is_fem_r)
                     _st_prefix = f"{_format_unwrap_stage_lock_en(_si_r, _ss_r)}; " if _si_r >= 2 else ""
                     _l_suffix = f"; {_st_prefix}exact layer state: [{_c_ltxt}] (NEVER draw REMOVED/LOWERED garments back on)" if _c_ltxt else ""
-                    if _si_r == 2:
-                        wear_directive = f"UNDERWEAR ONLY (outer garments removed; plain underwear only; do NOT put outer clothes back on){_l_suffix}"
+                    if _si_r == 4:
+                        wear_directive = "COMPLETELY NUDE — bare skin, ZERO clothing, no shirt, no pants, no underwear (override any clothing from reference)"
+                    elif _si_r == 2:
+                        if g_short_label:
+                            wear_directive = f"UNDERWEAR ONLY (outer [{g_short_label}] already removed — render plain everyday underwear only; do NOT put outer garment back on){_l_suffix}"
+                        else:
+                            wear_directive = f"UNDERWEAR ONLY (outer garments removed; plain underwear only; do NOT put outer clothes back on){_l_suffix}"
                     elif _si_r == 3 and _ss_r == "topless":
-                        wear_directive = f"HALF-NUDE / TOPLESS (bare chest/breasts, top & bra removed; do NOT put top back on){_l_suffix}"
+                        wear_directive = f"HALF-NUDE / TOPLESS (bare chest/breasts, top & bra completely removed; do NOT put top back on; override upper clothing from reference){_l_suffix}"
                     elif _si_r == 3 and _ss_r == "bottomless":
-                        wear_directive = f"HALF-NUDE / BOTTOMLESS (bare lower body/groin, bottoms & panties removed; do NOT put bottoms/panties back on){_l_suffix}"
+                        if not _is_fem_r:
+                            wear_directive = (
+                                f"HALF-NUDE / BOTTOMLESS — wearing ONLY his upper shirt/top (or bare-chested); "
+                                f"COMPLETELY NAKED from the waist down — pants, trousers, shorts, and briefs/boxers are 100% REMOVED and GONE "
+                                f"(ZERO pants, ZERO trousers, ZERO underwear on hips/thighs/legs; override any lower clothing from reference){_l_suffix}"
+                            )
+                        else:
+                            wear_directive = (
+                                f"HALF-NUDE / BOTTOMLESS — COMPLETELY NAKED from the waist down — skirt, pants, shorts, and panties are 100% REMOVED and GONE "
+                                f"(ZERO panties, ZERO lower clothing on hips/thighs/legs; override any lower clothing from reference){_l_suffix}"
+                            )
                     elif is_shot_torn:
-                        wear_directive = f"PARTIALLY UNDRESSED / TORN clothing — torn, unbuttoned, pulled down, or hiked up as described; do NOT restore an intact outfit{_l_suffix}"
+                        if g_short_label:
+                            wear_directive = f"PARTIALLY UNDRESSED / TORN [{g_short_label}] — torn, unbuttoned, pulled down, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore an intact outfit or swap colors{_l_suffix}"
+                        else:
+                            wear_directive = f"PARTIALLY UNDRESSED / TORN clothing — torn, unbuttoned, pulled down, or hiked up as described; do NOT restore an intact outfit{_l_suffix}"
                     else:
-                        wear_directive = f"PARTIALLY UNDRESSED / DISHEVELED clothing — intact unripped fabric worn askew, unbuttoned, slipped off the shoulder, rumpled, lowered, or hiked up as described; do NOT restore a neatly dressed outfit{_l_suffix}"
+                        if g_short_label:
+                            wear_directive = f"PARTIALLY UNDRESSED / DISHEVELED [{g_short_label}] — intact unripped fabric worn askew, unbuttoned, rumpled, lowered, or hiked up as described; keep this exact garment color strictly on this character and do NOT restore a neatly dressed outfit or swap colors{_l_suffix}"
+                        else:
+                            wear_directive = f"PARTIALLY UNDRESSED / DISHEVELED clothing — intact unripped fabric worn askew, unbuttoned, rumpled, lowered, or hiked up as described; do NOT restore a neatly dressed outfit{_l_suffix}"
                 elif is_head_only_ref and g_short_label:
                     wear_directive = f"CLOTHED in [{g_short_label}] (lock ONLY face, hair, and skin tone from {tag} — do NOT render bare shoulders/chest from reference)"
                 else:
@@ -14628,7 +14983,7 @@ def run_self_test() -> None:
             intensity="sfw",
         )
         assert "behind one person's" not in p_ots.lower(), f"Old phantom OTS phrasing still present: {p_ots}"
-        assert "two-person diagonal over-the-shoulder composition" in p_ots.lower(), f"Missing positive 2-person OTS guard: {p_ots}"
+        assert "two-person diagonal cinema framing" in p_ots.lower(), f"Missing positive 2-person OTS guard: {p_ots}"
         assert "no extra unnamed foreground person" not in p_ots.lower(), f"Pink-elephant negative phrasing must not appear in positive OTS prompt: {p_ots}"
         print("[PASS] Wardrobe continuity (wardrobe+scene_outfits), framing scale guards, Dual-Ref & same-gender anti-swap")
 
@@ -16852,6 +17207,146 @@ def run_self_test() -> None:
         )
         assert "BACKGROUND PEOPLE & UNNAMED EXTRAS ETHNICITY LOCK" not in sys_p_none
         print("[PASS] Default ethnicity lock for unnamed extras, crowds & Pass 1C system prompt")
+
+        # Regression: Chapter 3 ajar-door eavesdropping/peeking trigger + linter + outfit scent sanitizer
+        ch3_peek_text = (
+            "ตอนที่ 3: เสียงครางเบาๆ หลังประตูไม้\n"
+            "สายตาของผมจ้องไปยังประตูไม้บานใหญ่ที่ปิดไม่สนิทนัก เพียงแค่ช่องว่างเล็กๆ ของบานพับ"
+        )
+        _p_ch3_peek, _packs_ch3_peek = _build_storyboard_sys_prompt(
+            seg_text=ch3_peek_text,
+            seg_shot_count=6,
+            persona_directive="Strict faithful.",
+            cinema_style=DEFAULT_CINEMA_STYLES[0],
+            style_dir="Photorealistic Cinematic Film Style",
+            intensity_dir="Explicit",
+            intensity="explicit",
+            total_characters=2,
+            default_ethnicity="Thai",
+        )
+        assert "peeking" in _packs_ch3_peek, (
+            f"Expected 'peeking' rule pack to trigger on Ch3 ajar-door text, got {_packs_ch3_peek}"
+        )
+        _ch3_bad_shot = {
+            "shot_id": 87,
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_win"],
+            "location_id": "loc_hallway",
+            "thai_story_beat": "วินจ้องมองไปยังประตูไม้บานใหญ่ที่ปิดไม่สนิท",
+            "keyframe_prompt_en": (
+                "A medium shot captures [char_win] standing in the foreground of a quiet hallway. "
+                "Behind him, a large heavy wooden door stands slightly ajar."
+            ),
+        }
+        _ch3_lint = audit_shot_physics(
+            _ch3_bad_shot,
+            valid_char_ids={"char_win"},
+            char_map={"char_win": {"id": "char_win", "name": "วิน"}},
+        )
+        _ch3_codes = [c for c, _ in _ch3_lint]
+        assert "peeking_missing_foreground_occlusion" in _ch3_codes, (
+            f"Expected peeking_missing_foreground_occlusion on unobstructed ajar-door shot, got {_ch3_lint}"
+        )
+        _cleaned_outfit = _sanitize_default_outfit_en(
+            "Casual shirt with a slight scent of smoke and alcohol, dark trousers."
+        )
+        assert _cleaned_outfit == "Casual shirt, dark trousers.", (
+            f"Expected scent clause stripped from outfit, got {_cleaned_outfit!r}"
+        )
+        print("[PASS] Ch3 ajar-door peeking trigger, unobstructed ajar-door linter & outfit scent sanitizer")
+
+        # Regression: STRICT visual-only storyboard (zero smell/scent/odor/กลิ่น)
+        assert _strip_olfactory_clauses(
+            "He leans close with a slight scent of smoke and alcohol."
+        ) == "He leans close.", "Expected olfactory clause stripped"
+        assert _strip_olfactory_clauses(
+            "A cramped room, filled with the heavy smell of sweat and perfume, warm amber light."
+        ) == "A cramped room, warm amber light.", "Expected filled-with smell clause stripped"
+        assert _strip_olfactory_clauses(
+            "A man in a dark shirt, smelling of cigarette smoke, walks into the hall."
+        ) == "A man in a dark shirt, walks into the hall.", "Expected smelling-of clause stripped"
+        # Ensure zero false positives on normal visual words
+        assert _strip_olfactory_clauses(
+            "A scenic cafe scene with a faint smudge on the wooden table."
+        ) == "A scenic cafe scene with a faint smudge on the wooden table."
+
+        _smell_shot_en = {
+            "shot_id": 901,
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_win"],
+            "thai_story_beat": "วินเดินเข้ามาในห้อง",
+            "keyframe_prompt_en": (
+                "A medium shot of [char_win] standing in a dim room with a faint scent of alcohol, "
+                "three-quarter profile gazing off-frame right toward the doorway."
+            ),
+        }
+        _smell_issues_en = [
+            c for c, _ in audit_shot_physics(_smell_shot_en, valid_char_ids={"char_win"})
+        ]
+        assert "non_visual_olfactory_description" in _smell_issues_en, (
+            f"Expected olfactory linter flag for EN scent, got {_smell_issues_en}"
+        )
+        _smell_shot_th = {
+            "shot_id": 902,
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_win"],
+            "thai_story_beat": "ห้องแคบที่อบอวลด้วยกลิ่นบุหรี่และเหล้า",
+            "keyframe_prompt_en": (
+                "A medium shot of [char_win] standing in a dim room in three-quarter profile, "
+                "gazing off-frame right toward the doorway."
+            ),
+        }
+        _smell_issues_th = [
+            c for c, _ in audit_shot_physics(_smell_shot_th, valid_char_ids={"char_win"})
+        ]
+        assert "non_visual_olfactory_description" in _smell_issues_th, (
+            f"Expected olfactory linter flag for TH กลิ่น, got {_smell_issues_th}"
+        )
+        _clean_vis_shot = {
+            "shot_id": 903,
+            "shot_type": "Medium Shot",
+            "camera_angle": "Eye-level",
+            "framing_focus": "full_scene",
+            "character_ids": ["char_win"],
+            "thai_story_beat": "วินยืนนิ่งมองไปทางประตูห้อง",
+            "keyframe_prompt_en": (
+                "A medium shot of [char_win] standing in a scenic dim room in three-quarter profile, "
+                "gazing off-frame right toward the doorway."
+            ),
+        }
+        _clean_issues = [
+            c for c, _ in audit_shot_physics(_clean_vis_shot, valid_char_ids={"char_win"})
+        ]
+        assert "non_visual_olfactory_description" not in _clean_issues, (
+            f"Unexpected olfactory flag on clean shot: {_clean_issues}"
+        )
+        assert "VISUAL-ONLY STORYBOARD (ZERO SMELL/SCENT/ODOR)" in _p_ch3_peek
+        _p_stripped = build_panel_prompt_with_refs(
+            engine="qwen21",
+            shot={
+                "shot_id": 904,
+                "shot_type": "Medium Shot",
+                "camera_angle": "Eye-level",
+                "framing_focus": "full_scene",
+                "character_ids": ["char_win"],
+                "keyframe_prompt_en": "A medium shot of [char_win] in a dim hallway with a faint scent of smoke, looking off-frame right.",
+            },
+            char_map={"char_win": {"id": "char_win", "name": "วิน", "default_outfit_en": "Dark charcoal-grey t-shirt."}},
+            style_dir="Photorealistic 35mm cinema still",
+            attached_char_refs=[("char_win", "char_win.png")],
+            has_loc_ref=False,
+            intensity="sfw",
+        )
+        assert "scent of smoke" not in _p_stripped.lower(), (
+            f"Expected render-time prompt to strip scent of smoke, got {_p_stripped}"
+        )
+        print("[PASS] Strict visual-only storyboard olfactory ban (prompts, linter & render stripper)")
 
     print("=== ALL NOVEL DIRECTOR SELF-TESTS PASSED ===")
 

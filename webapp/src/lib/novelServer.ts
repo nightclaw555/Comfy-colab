@@ -33,6 +33,10 @@ export function getNovelBedroomCouplePosesPath(): string {
   return path.join(getNovelProjectsRoot(), '_bedroom_couple_poses.json');
 }
 
+export function getNovelOutdoorCouplePosesPath(): string {
+  return path.join(getNovelProjectsRoot(), '_outdoor_couple_poses.json');
+}
+
 export function getNovelThreesome1W2MPosesPath(): string {
   return path.join(getNovelProjectsRoot(), '_threesome_1w2m_poses.json');
 }

@@ -20,13 +20,15 @@ import {
 } from '../../../../lib/repromptContinuity';
 import {
   BEDROOM_COUPLE_INTIMATE_RE,
-  BEDROOM_COUPLE_LOC_RE,
   KISSING_CONTEXT_RE,
   KISSING_PHYSICS_RULE_EN,
   THREESOME_1W2M_RE,
   formatBedroomCouplePoseGuide,
+  formatOutdoorCouplePoseGuide,
   formatThreesome1W2MPoseGuide,
+  isOutdoorNonBedContext,
   loadBedroomCouplePoses,
+  loadOutdoorCouplePoses,
   loadThreesome1W2MPoses,
 } from '../../../../lib/bedroomCouplePoses';
 
@@ -423,13 +425,30 @@ export async function POST(req: NextRequest) {
       effectiveShot.keyframe_prompt_en || '',
       instruction || '',
     ].join(' ');
+    const isPeekingShot =
+      /\b(?:frame[\s-]?within[\s-]?frame|peeking|eavesdrop|door\s+(?:crack|gap|slit|ajar))\b|แอบมอง|แอบดู|แอบซ่อน|แอบฟัง|ช่องประตู|แง้มประตู|ประตู[^\n]{0,16}ปิดไม่สนิท/i.test(
+        `${effectiveShot.shot_type || ''} ${bedroomContextBlob}`
+      );
+    const locAndBeatBlob = [
+      activeLoc?.name || '',
+      activeLoc?.visual_prompt_en || '',
+      effectiveShot.location_id || '',
+      effectiveShot.title || '',
+      effectiveShot.thai_story_beat || '',
+      instruction || '',
+    ].join(' ');
+    const isOutdoorNonBed = isOutdoorNonBedContext(locAndBeatBlob);
     const bedroomCouplePoseGuide =
-      activeCharIds.length === 2 &&
+      (activeCharIds.length === 2 || (activeCharIds.length === 3 && isPeekingShot)) &&
       intensity === 'explicit' &&
       !hasPoseOverride &&
-      BEDROOM_COUPLE_LOC_RE.test(bedroomContextBlob) &&
       BEDROOM_COUPLE_INTIMATE_RE.test(bedroomContextBlob)
-        ? formatBedroomCouplePoseGuide(loadBedroomCouplePoses())
+        ? (isOutdoorNonBed
+            ? formatOutdoorCouplePoseGuide(loadOutdoorCouplePoses())
+            : formatBedroomCouplePoseGuide(loadBedroomCouplePoses())) +
+          (activeCharIds.length === 3 && isPeekingShot
+            ? '\n   - PEEKING / VOYEUR SEPARATION: The 3rd character is ONLY a concealed rear-view observer peeking from behind the foreground doorframe/edge (NEVER place the observer inside the room or duplicate them!); the 2 lovers in midground perform ONE clean couple pose from the guide above.'
+            : '')
         : '';
     const femaleCount = activeCharactersPayload.filter(
       (c: any) => c.gender === 'female' || c.gender === 'girl'
@@ -439,6 +458,7 @@ export async function POST(req: NextRequest) {
     ).length;
     const threesome1W2MPoseGuide =
       activeCharIds.length >= 3 &&
+      !(activeCharIds.length === 3 && isPeekingShot) &&
       femaleCount === 1 &&
       maleCount >= 2 &&
       intensity === 'explicit' &&
