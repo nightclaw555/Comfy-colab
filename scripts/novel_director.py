@@ -532,15 +532,29 @@ def load_bedroom_couple_poses() -> List[Dict[str, Any]]:
     return source[:max_poses]
 
 
-def _format_bedroom_couple_pose_guide(poses: Optional[List[Dict[str, Any]]] = None) -> str:
+def _format_bedroom_couple_pose_guide(
+    poses: Optional[List[Dict[str, Any]]] = None,
+    *,
+    compact: bool = False,
+) -> str:
     items = poses if poses is not None else load_bedroom_couple_poses()
     if not items:
         return ""
     lines: List[str] = []
     for idx, p in enumerate(items, 1):
         when_part = f" [Use when: {p['when_to_use_th']}]" if p.get("when_to_use_th") else ""
-        lines.append(
-            f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']} -> {p['pose_blueprint_en']}"
+        if compact:
+            lines.append(f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']}")
+        else:
+            lines.append(
+                f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']} -> {p['pose_blueprint_en']}"
+            )
+    if compact:
+        return (
+            "   - DEFAULT BEDROOM COUPLE POSE GUIDE (PICK ONE ID IN `pose_hint_en`; Pass-2 expands full blocking): "
+            "Obey Missionary Palm-to-Palm One-Face-Only (show ONLY woman's face, man seen from behind), active hand contact for BOTH partners, bare lower body (pants & underwear removed), and pelvis-anchored Medium Shot for oral:\n"
+            + "\n".join(lines)
+            + "\n"
         )
     return (
         "   - DEFAULT BEDROOM COUPLE POSE GUIDE (PRESET TEMPLATES FOR 2-PERSON INTIMATE & ORAL BEDROOM SCENES): "
@@ -679,15 +693,28 @@ def load_outdoor_couple_poses() -> List[Dict[str, Any]]:
     return source[:max_poses]
 
 
-def _format_outdoor_couple_pose_guide(poses: Optional[List[Dict[str, Any]]] = None) -> str:
+def _format_outdoor_couple_pose_guide(
+    poses: Optional[List[Dict[str, Any]]] = None,
+    *,
+    compact: bool = False,
+) -> str:
     items = poses if poses is not None else load_outdoor_couple_poses()
     if not items:
         return ""
     lines: List[str] = []
     for idx, p in enumerate(items, 1):
         when_part = f" [Use when: {p['when_to_use_th']}]" if p.get("when_to_use_th") else ""
-        lines.append(
-            f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']} -> {p['pose_blueprint_en']}"
+        if compact:
+            lines.append(f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']}")
+        else:
+            lines.append(
+                f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']} -> {p['pose_blueprint_en']}"
+            )
+    if compact:
+        return (
+            "   - DEFAULT OUTDOOR / CONFINED COUPLE POSE GUIDE (ZERO PHANTOM BED/MATTRESS! DEFAULT Pose #1 `outdoor_standing_rear_wall` unless beat specifies oral/car-seat/grass; put chosen ID in `pose_hint_en`):\n"
+            + "\n".join(lines)
+            + "\n"
         )
     return (
         "   - DEFAULT OUTDOOR / NON-BED COUPLE POSE GUIDE (FOREST, ALLEYWAY, BALCONY, BATHROOM, STANDING — ZERO PHANTOM BED/MATTRESS!): "
@@ -810,6 +837,8 @@ def load_threesome_1w2m_poses() -> List[Dict[str, Any]]:
 def _format_threesome_1w2m_pose_guide(
     poses: Optional[List[Dict[str, Any]]] = None,
     extra_men_count: int = 0,
+    *,
+    compact: bool = False,
 ) -> str:
     items = poses if poses is not None else load_threesome_1w2m_poses()
     if not items:
@@ -817,8 +846,22 @@ def _format_threesome_1w2m_pose_guide(
     lines: List[str] = []
     for idx, p in enumerate(items, 1):
         when_part = f" [Use when: {p['when_to_use_th']}]" if p.get("when_to_use_th") else ""
-        lines.append(
-            f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']} -> {p['pose_blueprint_en']}"
+        if compact:
+            lines.append(f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']}")
+        else:
+            lines.append(
+                f"     {idx}) {p['id']} ({p['name_th']}){when_part} | Angle: {p['recommended_angle']} -> {p['pose_blueprint_en']}"
+            )
+    if compact:
+        multi_short = (
+            " For 3+M 1W (4-5M 1W), keep 1W+2M active center & stage extra men watching around perimeter (Wide or Top-Down Overhead ceiling view)."
+            if extra_men_count > 0
+            else ""
+        )
+        return (
+            f"   - DEFAULT THREESOME 1W2M POSE GUIDE (STRICTLY 1W+2+M ONLY, NEVER 2W1M; put chosen ID in `pose_hint_en`; Pass-2 expands full blocking):{multi_short}\n"
+            + "\n".join(lines)
+            + "\n"
         )
     multi_men_note = (
         "MULTI-MEN GROUP RULE (1 WOMAN + 3+ MEN, e.g. 4-5M 1W): NEVER pile 3+ men into direct physical contact with `[Woman]` at once (causes fused limbs and cloned faces!). "
@@ -1331,7 +1374,11 @@ def call_llm_chat(
             else:
                 ollama_messages.append({"role": role, "content": str(content_val)})
 
-        ollama_ctx = max(16384, min(32768, max_tokens + 6144))
+        est_in_tok = sum(_estimate_text_tokens(str(m.get("content") or "")) for m in ollama_messages)
+        needed_ctx = est_in_tok + max_tokens + 2048
+        # Round up to 2048-token boundary and allow up to 32768 so multi-rule chapters never hit 16384 ceiling
+        rounded_ctx = ((needed_ctx + 2047) // 2048) * 2048
+        ollama_ctx = max(16384, min(32768, rounded_ctx))
         payload: Dict[str, Any] = {
             "model": model or DEFAULT_LLM_MODEL,
             "messages": ollama_messages,
@@ -4222,7 +4269,20 @@ def audit_shot_physics(
             or all(_is_character_face_occluded(kp, c) for c in cids)
             or (len(cids) == 1 and bool(EYES_CLOSED_PROMPT_RE.search(kp)))
         )
-        if not is_distant_wide and not all_sleep_or_occ and not _EXPLICIT_GAZE_OR_PROFILE_RE.search(kp):
+        # CANCEL eye-contact / gaze-direction rule completely in active sex, oral, foreplay, and kissing scenes!
+        # In intimate poses (woman eyes closed, doggy facing away, missionary face-occluded, oral kneeling),
+        # forcing eye-to-eye contact breaks body alignment and pulls lovers apart.
+        is_intimate_or_kiss_exempt = bool(
+            re.search(
+                r"ร่วมรัก|สอดใส่|กระแทก|เสียบ|ซอย|มิดลำ|เย็ด|ขย่ม|รุมโทรม|ออรัล|อม(?:ให้|แก่น|ลำ|แท่ง|ของ)?|ใช้ปาก|เล้าโลม|จูบ|บดจูบ|ประกบปาก|แลกลิ้น|"
+                r"\b(?:intercourse|penetration|penetrating|thrust(?:s|ing)?|missionary|doggy(?:\s+style)?|cowgirl|"
+                r"oral\s+sex|blowjob|cunnilingus|fellatio|69|spitroast|straddl(?:e|ing)|kiss(?:es|ed|ing)?|foreplay|"
+                r"pelvis\s+(?:is\s+)?pressed\s+flush|hips\s+pressed\s+flush)\b",
+                f"{bt} {kp}",
+                re.IGNORECASE,
+            )
+        )
+        if not is_distant_wide and not all_sleep_or_occ and not is_intimate_or_kiss_exempt and not _EXPLICIT_GAZE_OR_PROFILE_RE.search(kp):
             issues.append(
                 (
                     "missing_gaze_direction",
@@ -4311,16 +4371,23 @@ def audit_shot_physics(
                     "EXPLICIT LEG & KNEE GEOMETRY LAW: Whenever describing intercourse/genitals, ALWAYS state exact leg/knee/thigh placement for BOTH characters! (Missionary: her knees bent & raised upward with thighs spread wide apart, him kneeling/positioned between her parted thighs; Doggy: her knees & shins resting cleanly ON TOP OF the mattress with hips elevated, him kneeling upright behind her ON TOP OF the mattress; Cowgirl: her knees planted on the mattress straddling his hips; Standing: feet planted apart / leg raised). NEVER omit legs or leave them vague!",
                 )
             )
-        # Check 2: Doggy + stretched horizontally contradiction (causes bed-sinking)
-        if re.search(r"\b(?:doggy|rear[\s-]?doggy|from\s+behind)\b", kp, re.IGNORECASE) and re.search(
-            r"\bstretched\s+horizontally\b|\blying\s+flat\s+on\s+(?:her\s+)?back\b",
+        # Check 2: Doggy/rear-entry contradicted by Missionary/supine phrasing (causes sitting-upright or bed-sinking!)
+        # Note: negative lookbehind excludes camera-angle phrasing like "seen from behind" / "viewed from behind" in Missionary!
+        if re.search(
+            r"\b(?:doggy|rear[\s-]?doggy|kneeling\s+behind|rear\s+groin|against\s+her\s+buttocks)\b|"
+            r"(?<!seen\s)(?<!viewed\s)\bfrom\s+behind\b",
+            f"{shot.get('pose_hint_en') or ''} {kp}",
+            re.IGNORECASE,
+        ) and re.search(
+            r"\bstretched\s+horizontally\b|\blying\s+(?:flat\s+)?on\s+(?:her\s+)?back\b|"
+            r"\bknees?\s+(?:bent\s+and\s+)?raised\s+upward\b|\bthighs?\s+spread\s+wide(?:\s+apart)?\b",
             kp,
             re.IGNORECASE,
         ):
             issues.append(
                 (
                     "doggy_stretched_horizontal_contradiction",
-                    "BED-SINKING CONTRADICTION: NEVER write 'body stretched horizontally' or 'lying flat' inside a doggy-style / rear-entry pose (that buries her knees/hips into the mattress!). In doggy-style on a bed, describe her kneeling on hands-and-knees with BOTH knees, shins, and hands resting cleanly ON TOP OF the flat bedsheet and her hips elevated ABOVE the mattress, framed from an Elevated 3/4 High-Angle or Bed-Level Side Profile (NEVER Low-angle!).",
+                    "POSE CONTRADICTION (DOGGY vs MISSIONARY LEGS!): NEVER write 'knees bent and raised upward', 'thighs spread wide apart', 'stretched horizontally', or 'lying flat on her back' inside a doggy / rear-entry pose (those describe a supine Missionary pose and make the woman sit upright facing away or sink into the bed!). In doggy-style (`bed_rear_doggy`), the woman MUST face DOWNWARD kneeling on hands-and-knees (or chest/shoulders lowered forward onto the mattress/pillows) with BOTH knees and shins resting flat ON TOP OF the mattress and her buttocks/hips elevated backward toward the man, framed from an Elevated 3/4 High-Angle or Bed-Level Side Profile (NEVER Close-up or Low-angle!).",
                 )
             )
         # Check 3: On-bed sex using Low-angle or putting bed in background (causes bed-sinking)
@@ -4487,6 +4554,49 @@ def audit_shot_physics(
                     "3-ZONE OWNERLESS DISCARDED-CLOTHING PROP RULE (PREVENT RE-CLOTHING BLEED!): NEVER write `his/her trousers/panties/shirt tossed/lying nearby` (possessive pronouns make image models put the clothes back ON the character!). Keep character sentences 100% free of removed garment names, and place ONLY completely removed garments in a SEPARATE final background-prop sentence using ownerless phrasing (e.g., `Far off on the bedroom floor beside the bed, a crumpled pile of discarded trousers and plain underwear lies completely separate from the couple`). Omit discarded props entirely in Close-up/MCU shots!",
                 )
             )
+
+    # Check 11: Lying on bed/sofa or sitting on chair/sofa WITHOUT specifying arm/hand placement
+    # (Without explicit arm/hand placement on top of the solid surface, image models hide/sink arms into the mattress or cushion!)
+    if framing_focus == "full_scene" and len(cids) >= 1:
+        _is_lying_or_sitting_surface = bool(
+            re.search(
+                r"\b(?:lying|lies|reclining|stretched\s+horizontally|sitting|sits|seated)\b[^.]{0,55}"
+                r"\b(?:bed|mattress|bedsheet|pillow|sofa|couch|chair|bench|cushion|floor)\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        _has_any_arm_or_hand = bool(
+            re.search(
+                r"\b(?:arms?|hands?|forearms?|elbows?|wrists?|palms?|fingers?)\b",
+                kp,
+                re.IGNORECASE,
+            )
+        )
+        if _is_lying_or_sitting_surface and not _has_any_arm_or_hand:
+            issues.append(
+                (
+                    "lying_or_sitting_missing_arms_hands",
+                    "MANDATORY VISIBLE ARMS & HANDS ON BED/CHAIR (ZERO ARMS SINKING INTO MATTRESS!): Whenever a character is lying on a bed/sofa or sitting on a chair/sofa, ALWAYS explicitly state where BOTH arms and hands rest cleanly ON TOP OF the solid surface (e.g. lying on bed: `both arms resting clearly ON TOP OF the crumpled bedsheet beside her torso with fingers loosely clutching the sheet, or one hand resting on her chest/stomach and the other ON TOP OF the pillow/mattress`; sitting: `hands resting clearly ON TOP OF the armrests, lap, or thighs`). Omitting arms/hands causes the image model to sink and hide arms inside the mattress/cushion!",
+                )
+            )
+
+    # Check 12: Forbidden surface-sinking verbs into solid furniture/materials
+    # (Strictly forbids sinking/submerged/melting/buried into mattress/bed/pillow/sofa/chair/floor,
+    # while explicitly allowing intimate anatomical penetration like "buried deep inside her vagina/mouth".)
+    if re.search(
+        r"\b(?:sink(?:s|ing)?|sunk|submerg(?:ed|ing)|melt(?:s|ing)?|phasing|merg(?:ed|ing)|engulfed|buried\s+deep)\s+"
+        r"(?:deep(?:ly)?\s+)?(?:in|into|beneath|inside)\s+(?:the\s+|a\s+|soft\s+|plush\s+|thick\s+|firm\s+|rumpled\s+|messy\s+){0,3}"
+        r"(?:mattress|bed|bedsheet|bedsheets|duvet|pillows?|cushion|cushions|sofa|couch|chair|upholstery|carpet|floor|wall)\b",
+        kp,
+        re.IGNORECASE,
+    ):
+        issues.append(
+            (
+                "body_sinking_into_surface_phrasing",
+                "FORBIDDEN SURFACE-SINKING PHRASING: NEVER write `sinking/sunk/submerged/melting/buried into the mattress/bed/pillow/sofa/chair/floor` (image models literally clip limbs into solid furniture!). Replace with solid-surface phrasing: `resting cleanly ON TOP OF the firm mattress / pillows / seat cushion with crisp contact shadows underneath`. (Note: deep anatomical contact inside a partner's mouth/vagina during sex is completely fine — only ban sinking into furniture/surfaces!)",
+            )
+        )
 
     # 13C. Sleeping / Unconscious Dead-Weight Head Gravity Check (prevents lifted head / strained neck from portrait ref bleed)
     if framing_focus == "full_scene" and len(cids) >= 1:
@@ -6448,8 +6558,8 @@ def expand_shot_prompt_pass2(
         "Add `hand clipping through clothes, fingers floating on top of shirt, extra hand, open unbuttoned shirt, torn fabric` to `negative_prompt_en`.\n"
         "5. NATURAL LYING, SITTING & SLEEPING GRAVITY PHYSICS (กฎการนอน/นั่งบนเตียง โซฟา เก้าอี้ และคนหลับ/หมดสติ — ZERO SINKING, CLIPPING, FLOATING HEAD, OR HOVERING HIPS): "
         "(a) SLEEPING / UNCONSCIOUS (หลับ/สลบ/หมดสติ): upright portrait refs bleed tense lifted necks into lying shots! Always write `eyes completely closed and eyelids shut` AND explicitly anchor full dead-weight gravity: back or side of head resting heavily and flat ON TOP OF the firm pillow/mattress (or slumped heavily against the solid chair backrest/armrest/shoulder if seated), hair splayed flat across the pillow/sheet, completely limp relaxed neck muscles (zero lifted head, zero straining neck), shoulders resting flat ON TOP OF the solid mattress surface, slack relaxed face, and limp dead-weight arms/hands. "
-        "(b) LYING ON BED / SOFA / FLOOR (นอนบนเตียง/โซฟา — SOLID SURFACE, ZERO SINKING INTO BED): NEVER write 'sinking into the bed/mattress' (image models literally clip/submerge the body inside the mattress!). ALWAYS place a character lying on a bed **centered horizontally ON TOP OF the firm solid surface of the mattress**, with their **head resting flat ON TOP OF the pillows near the headboard** and their full torso, hips, and legs clearly visible ABOVE the bedsheet along the length of the bed with crisp contact shadows underneath (NEVER slumped against the vertical side edge of the bed, sliding off the mattress, or merged/submerged into the mattress!). Use a slightly elevated **3/4 High-Angle (30-45° looking down onto the mattress)**, **Bed-Level Side Profile**, or **Top-Down Overhead** camera angle so the solid top plane of the mattress clearly supports the full body. State sheet/blanket layering unambiguously (either lying ON TOP OF the smooth duvet, OR tucked neatly beneath a folded blanket pulled up to waist/chest with upper torso & arms clearly above the mattress). "
-        "(c) SITTING ON CHAIR / SOFA / BED EDGE (นั่งบนเก้าอี้/โซฟา/ขอบเตียง — SOLID 3-POINT CONTACT): anchor all 3 solid contact points so limbs never clip through furniture: (1) spine/back clearly supported against the solid backrest (or leaning forward with elbows braced on thighs/table), (2) hips and thighs resting squarely ON TOP OF the firm seat cushion/mattress edge with a crisp boundary between clothing and upholstery (zero hovering, zero sinking/phasing into the cushion), and (3) knees bent cleanly over the front edge of the seat with feet planted flat on the floor (or legs curled clearly ON TOP OF the cushion; omit hidden lower legs/shoes when behind a solid table), and arms resting clearly ON TOP OF armrests, lap, or table.\n"
+        "(b) LYING ON BED / SOFA / FLOOR (นอนบนเตียง/โซฟา — SOLID SURFACE, ZERO SINKING INTO BED & MANDATORY VISIBLE ARMS/HANDS!): NEVER write 'sinking into the bed/mattress' (image models literally clip/submerge the body inside the mattress!). ALWAYS place a character lying on a bed **centered horizontally ON TOP OF the firm solid surface of the mattress**, with their **head resting flat ON TOP OF the pillows near the headboard**, their full torso, hips, and legs clearly visible ABOVE the bedsheet along the length of the bed with crisp contact shadows underneath, AND **ALWAYS explicitly state where BOTH arms and hands rest cleanly ON TOP OF the bedsheet/mattress/chest/stomach** (e.g., `both arms visible resting ON TOP OF the rumpled bedsheet beside her torso with fingers loosely clutching the sheet`, or `one hand resting on her stomach/collarbone and the other stretched ON TOP OF the mattress` — NEVER omit arms/hands on a bed or sofa, or the image model hides and sinks the arms inside the mattress!). Use a slightly elevated **3/4 High-Angle (30-45° looking down onto the mattress)**, **Bed-Level Side Profile**, or **Top-Down Overhead** camera angle so the solid top plane of the mattress clearly supports the full body. State sheet/blanket layering unambiguously (either lying ON TOP OF the smooth duvet, OR tucked neatly beneath a folded blanket pulled up to waist/chest with upper torso & arms clearly above the mattress). "
+        "(c) SITTING ON CHAIR / SOFA / BED EDGE (นั่งบนเก้าอี้/โซฟา/ขอบเตียง — SOLID 3-POINT CONTACT & MANDATORY VISIBLE ARMS/HANDS!): anchor all 3 solid contact points so limbs never clip through furniture: (1) spine/back clearly supported against the solid backrest (or leaning forward with elbows braced on thighs/table), (2) hips and thighs resting squarely ON TOP OF the firm seat cushion/mattress edge with a crisp boundary between clothing and upholstery (zero hovering, zero sinking/phasing into the cushion), and (3) knees bent cleanly over the front edge of the seat with feet planted flat on the floor (or legs curled clearly ON TOP OF the cushion; omit hidden lower legs/shoes when behind a solid table), AND ALWAYS state where BOTH arms and hands rest clearly ON TOP OF armrests, lap, thighs, or table.\n"
         "6. 3D CAMERA, OCCLUSION, OTS 2-PERSON GEOMETRY, PEEKING & CANDID GAZE: Obey rear-view/OTS face occlusion strictly! "
         "OVER-THE-SHOULDER (OTS) IS A CAMERA VIEWPOINT PAST ONE EXISTING `[char_id]`'S SHOULDER — NEVER A 3RD PHANTOM SHOULDER: "
         "In a 2-person OTS shot (`[char_A]` & `[char_B]`), there are EXACTLY 2 PEOPLE TOTAL: (1) foreground OTS anchor (`[char_A]`) seen strictly from behind at one foreground edge (ONLY blurred back of head, hair, ear edge, and ONE shoulder/upper-back clothing — ZERO face, eyes, tears, mouth, expression, or front clothing, and NEVER tag `[char_A]` a second time!), and (2) sharp focal subject (`[char_B]`) in the midground facing `[char_A]` (the ONLY visible face). "
@@ -6457,7 +6567,7 @@ def expand_shot_prompt_pass2(
         "If BOTH characters' facial expressions must be visible at once (e.g. menacing whisper + terrified teary reaction), DO NOT use OTS — frame as a Two-Shot (`Medium Close-up`/`Medium Shot`) with zero 'over-the-shoulder'/'blurred shoulder' phrasing. Also obey "
         "one-sided screens/photos, MOBILE PHONE CALL SPLIT-SCREEN (ฉากคุยโทรศัพท์มือถือ 2 ฝั่ง — when 2 characters in separate locations talk on mobile phones, NEVER put the remote caller physically in the background/doorway of the same room! Use `shot_type: 'Split-Screen'` — a clean vertical split-screen diptych divided down the center by a crisp thin vertical line: LEFT PANEL shows `[char_A]` in their own room/location holding a smartphone to their ear in 3/4 profile facing slightly right toward the divider, RIGHT PANEL shows `[char_B]` in their own separate room/location holding a smartphone to their ear in 3/4 profile facing slightly left toward the divider, with distinct lighting/background on each side; NEVER put 'split screen' or 'multi-panel' in `negative_prompt_en` for Split-Screen shots!), TV/GAMING/WATCHING-SCREEN ONE-SIDE-ONLY LAW (identical to phones — a single camera CANNOT show both viewers' faces AND the TV screen! Choose STRICTLY ONE: (a) Front Reaction showing faces ONLY, ZERO TV in frame — NEVER write the nouns 'television', 'TV', 'TV screen', or 'monitor' anywhere in keyframe_prompt_en, not even 'light of a television screen', because image models will draw a TV on the wall behind them! Write ONLY 'flickering cool blue-and-cyan off-frame light from in front illuminating their faces', with all viewers seated facing the SAME forward/diagonal off-frame direction holding controllers aimed forward, and put 'tv, television, tv screen, monitor' in negative_prompt_en; OR (b) Rear/OTS behind the sofa showing ONLY the backs of their heads/shoulders — ZERO face/eye/expression words — looking straight ahead toward the glowing TV screen on the far wall), "
         "no shoes/lower legs when seated behind solid tables, zero off-frame unseen hands in `full_scene`, "
-        "and zero camera-staring (give every awake visible character an explicit head angle + off-camera gaze target inside the scene). "
+        "and zero camera-staring (give every awake visible character an explicit head angle + off-camera gaze target inside the scene — EXCEPTION: CANCEL the eye-contact/gaze rule in active sex, oral, foreplay, and kissing scenes! In intimate poses, NEVER force eye-to-eye contact between lovers, because forcing mutual eye contact pulls bodies apart; let the woman close her eyes, show half-lidded glazed eyes, bite her lip, tilt her head back, or face forward/sideways naturally in doggy/standing-rear poses, and keep the man's head natural or occluded from behind!). "
         "For GOSSIP / WHISPERING / RUMOR / SOCIAL SCRUTINY scenes (ชาวบ้านซุบซิบ / นินทา / สายตาเหยียดหยาม), NEVER line villagers up in a straight row, give unnamed extras sharp faces, invent `[villager_1]` tags, or write abstract 'public scrutiny'. Use ONE cinematic staging pattern: "
         "(A) Foreground-blur gossip (heavily out-of-focus/silhouetted organic huddle of 2-3 anonymous locals closest to the lens with heads tilted together and cupped hand, no clear faces) framing the sharply focused protagonist reacting in midground; "
         "(B) Over-the-Shoulder past the blurred back-of-head/shoulder of the protagonist (zero face/gaze words) looking toward a soft-focus, backlit huddle of villagers whispering together; OR "
@@ -6998,30 +7108,32 @@ def _build_storyboard_sys_prompt(
             "(b) Rear-entry/doggy/bent-over/spooning: man's waist/pelvis pressed FLUSH against her buttocks/rear groin, hands gripping her hips tightly; "
             "(c) Riding/cowgirl: her pelvis seated FLUSH down onto his groin, thighs straddling his waist.\n"
             "   - ACTIVE SEX / ORAL BARE-LOWER-BODY OVERRIDE (OVERRIDES UNDERWEAR-FIRST RULE!): During ANY active intercourse, penetration, oral sex, or explicit genital-display scene (`ร่วมรัก`/`สอดใส่`/`กระแทก`/`ซอย`/`ออรัล`/`อม`/`เลีย`/`missionary`/`cowgirl`/`doggy`/`spitroast`/`69`), ALWAYS render the participating man with his pants AND underwear (briefs/boxers) COMPLETELY REMOVED (bare lower body/hips/groin — keeping a shirt on is acceptable if semi-clothed, or fully `nude` if clothes are off) and the participating woman's panties removed/off so genital/pelvis contact is completely unobstructed and natural! NEVER render a man still wearing pants, shorts, or briefs/boxers during active sex or oral! Add `wearing pants during sex, wearing briefs, wearing boxers, underwear blocking groin` to `negative_prompt_en`.\n"
+            "   - NO FORCED EYE-CONTACT IN INTIMATE / SEX / ORAL SCENES (ยกเลิกกฎสบตาในฉากร่วมรัก!): In ANY active sex, oral, foreplay, or kissing shot, DO NOT force lovers to make eye contact or gaze into each other's eyes! Forcing mutual eye contact breaks physical pose geometry and causes image models to pull bodies apart. Instead, let the woman close her eyes in pleasure (`eyes gently/tightly closed`), show half-lidded glazed eyes, bite her lower lip, tilt her head slightly back, or face forward/sideways naturally in doggy/standing-rear/kneeling poses; keep the man's face hidden from behind in missionary/front poses or naturally looking down/closed-eyed in rear poses.\n"
             "   - ACTIVE INTIMATE HAND-CONTACT LAW (ALL LOCATIONS — ZERO IDLE OR BEHIND-BACK HANDS!): In EVERY active sex, foreplay, or oral shot (whether on a bed, sofa, balcony, or floor), ALWAYS explicitly specify natural active hand contact for BOTH characters! NEVER omit hand placement or hide the man's hands behind his back: during intercourse, the man's hands actively grip her waist, hips, buttocks, or cup her breasts while her hands grip his shoulders/back/chest or brace on the mattress/railing/surface; during oral, the man's hand(s) actively rest in her hair / hold the side of her head while her hands grip his thighs/hips or wrap around the anchored base at his groin.\n"
             "   - EXPLICIT LEG & KNEE GEOMETRY + ZERO BED-SINKING LAW (MANDATORY FOR ALL SEX / GENITAL SHOTS!): NEVER describe genitals/intercourse without explicitly specifying where BOTH characters' legs, knees, and thighs are! (a) Missionary/reclining: her knees bent and raised upward (ตั้งเข่าชัน) with thighs spread wide apart (กางขาออก) so he kneels/lies squarely between her parted thighs (NEVER write 'body stretched horizontally' with straight closed legs during sex!) — AND OBEY PALM-TO-PALM ONE-FACE-ONLY LAW: show ONLY the woman's face clearly in focus while the man on top is STRICTLY SEEN FROM BEHIND / rear 3/4 angle (back of head, hair, neck, shoulders, upper back only — ZERO face/eye/expression words for the man, so the image model NEVER twists him sideways to cram both faces in!); (b) Doggy/rear-entry on bed: her knees, shins, and hands resting cleanly ON TOP OF the flat bedsheet with hips elevated ABOVE the mattress (NEVER write 'stretched horizontally' or 'head flat on pillows' in doggy style!), and him kneeling upright directly behind her ON TOP OF the mattress; (c) Cowgirl: her knees bent and planted firmly ON TOP OF the mattress straddling his hips. For on-bed sex, use `Medium Shot` at **Elevated 3/4 High-Angle (30-45°)** or **Bed-Level Side Profile** — NEVER `Low-angle`, NEVER `Extreme Close-up` in `full_scene`, and NEVER put the bed 'in the background'!\n"
             "   - ORAL & SOLO-PENIS PELVIS-VISIBLE FRAMING LAW (ZERO FLOATING / DETACHED PENIS & NO CLINICAL GENITAL ZOOMS!): NEVER use `Close-up`, `Extreme Close-up (ECU)`, or `Macro Body Detail` to zoom clinically onto genitals or penetration (unartistic and causes floating/distorted anatomy!). NEVER frame an oral shot as a disembodied 'close-up of her face and his penis', NEVER frame a standing man stroking his own penis in a chest-up 'Close-up', and NEVER write 'holding/lifting his penis into her mouth'! Frame ALL lovemaking, oral, and solo-arousal beats artistically in **`Medium Shot` or `Medium Wide`** (`framing_focus: 'full_scene'`) showing full sensual body posture, bare hips/pelvis/thighs properly anchored, dramatic lighting, and emotional expression (or cut to a tasteful Close-up of her emotional face/biting lip or hands clutching the bedsheets).\n"
         )
         if total_characters >= 2:
             if _is_outdoor_nonbed_context(txt):
-                outdoor_guide = _format_outdoor_couple_pose_guide()
+                outdoor_guide = _format_outdoor_couple_pose_guide(compact=True)
                 if outdoor_guide:
                     active_packs.append("outdoor_couple_poses")
                     intimate_rule += outdoor_guide
             else:
-                bedroom_guide = _format_bedroom_couple_pose_guide()
+                bedroom_guide = _format_bedroom_couple_pose_guide(compact=True)
                 if bedroom_guide:
                     active_packs.append("bedroom_couple_poses")
                     intimate_rule += bedroom_guide
                 if _RULE_TRIG_OUTDOOR_NONBED_RE.search(txt):
                     # Mixed chapter (both bedroom + outdoor/alley/forest beats): include outdoor guide too
-                    outdoor_guide = _format_outdoor_couple_pose_guide()
+                    outdoor_guide = _format_outdoor_couple_pose_guide(compact=True)
                     if outdoor_guide:
                         active_packs.append("outdoor_couple_poses")
                         intimate_rule += outdoor_guide
         if total_characters >= 3 and _RULE_TRIG_THREESOME_1W2M_RE.search(txt):
             trio_guide = _format_threesome_1w2m_pose_guide(
-                extra_men_count=(1 if total_characters >= 4 else 0)
+                extra_men_count=(1 if total_characters >= 4 else 0),
+                compact=True,
             )
             if trio_guide:
                 active_packs.append("threesome_1w2m_poses")
@@ -12058,6 +12170,34 @@ def build_panel_prompt_with_refs(
             _b_oid, resolved_wstate, full_o_desc = _resolve_outfit_desc_for_shot_char(
                 cid_pre, shot, char_map, outfits_lookup_eff
             )
+            # Active sex/oral safety-net: if a participating lover (NOT a concealed peeker or passive watcher)
+            # was accidentally left at `full` / `default` wardrobe during active sex/oral, auto-promote to `partial`
+            # and unlock full-outfit lock so the renderer strips pants & underwear cleanly.
+            _is_active_sex_pre = bool(
+                re.search(
+                    r"สอดใส่|ร่วมรัก|เย็ด|กระแทก|ซอย|ขย่ม|ออรัล|อม(?:แก่นกาย|ท่อนเอ็น|ควย|อวัยวะ)|ใช้ปาก|"
+                    r"\b(?:penetrat(?:e|es|ed|ing|ion)|thrust(?:s|ing)?\s+(?:deep|into|inside|forward)|"
+                    r"intercourse|missionary|doggy(?:\s+style)?|cowgirl|blowjob|cunnilingus|oral\s+sex|"
+                    r"pelvis\s+(?:is\s+)?pressed\s+flush|hips\s+pressed\s+flush)\b",
+                    f"{shot.get('thai_story_beat') or ''} {orig_raw_prompt}",
+                    re.IGNORECASE,
+                )
+            )
+            if _is_active_sex_pre and resolved_wstate == "full":
+                _c_occ_pre = _is_character_face_occluded(orig_raw_prompt, cid_pre)
+                _c_clause_pre = _extract_char_prompt_clause(orig_raw_prompt, cid_pre) or ""
+                _is_passive_watcher_pre = bool(
+                    _is_concealed_peeking_shot(shot, orig_raw_prompt) and _c_occ_pre
+                ) or bool(
+                    re.search(
+                        r"\b(?:watching|peeking|eavesdropping|standing\s+(?:at\s+the\s+door|nearby\s+watching|in\s+the\s+background))\b",
+                        _c_clause_pre,
+                        re.IGNORECASE,
+                    )
+                )
+                if not _is_passive_watcher_pre:
+                    resolved_wstate = "partial"
+                    lock_pre = False
             if resolved_wstate == "nude":
                 g_label = ""
             elif resolved_wstate == "partial":
@@ -12221,7 +12361,18 @@ def build_panel_prompt_with_refs(
                     else:
                         pose_tail = "; body and head angled naturally per the scene action as described"
                 elif is_multi_char:
-                    pose_tail = "; body and head angled naturally per their described scene action and gaze target"
+                    _is_intimate_tail_r = bool(
+                        re.search(
+                            r"ร่วมรัก|สอดใส่|กระแทก|ซอย|ขย่ม|เย็ด|ออรัล|อม|จูบ|"
+                            r"\b(?:intercourse|penetration|penetrating|thrust(?:s|ing)?|missionary|doggy|cowgirl|oral|blowjob|cunnilingus|kiss(?:ing)?|pelvis\s+pressed\s+flush)\b",
+                            f"{shot.get('thai_story_beat') or ''} {orig_raw_prompt}",
+                            re.IGNORECASE,
+                        )
+                    )
+                    if _is_intimate_tail_r:
+                        pose_tail = "; eyes closed or half-lidded naturally per the intimate pose (NO forced eye-to-eye contact and NO looking at camera)"
+                    else:
+                        pose_tail = "; body and head angled naturally per their described scene action and gaze target"
                 else:
                     pose_tail = "; head held level and turned naturally in three-quarter or side profile with eyes directed toward their scene action"
                 outfit_tag_note = f" [{g_short_label}]" if g_short_label else ""
@@ -12258,7 +12409,18 @@ def build_panel_prompt_with_refs(
                     else:
                         pose_tail = "; body and head angled naturally per the scene action as described"
                 elif is_multi_char:
-                    pose_tail = "; body and head angled naturally per their described scene action and gaze target"
+                    _is_intimate_tail_r = bool(
+                        re.search(
+                            r"ร่วมรัก|สอดใส่|กระแทก|ซอย|ขย่ม|เย็ด|ออรัล|อม|จูบ|"
+                            r"\b(?:intercourse|penetration|penetrating|thrust(?:s|ing)?|missionary|doggy|cowgirl|oral|blowjob|cunnilingus|kiss(?:ing)?|pelvis\s+pressed\s+flush)\b",
+                            f"{shot.get('thai_story_beat') or ''} {orig_raw_prompt}",
+                            re.IGNORECASE,
+                        )
+                    )
+                    if _is_intimate_tail_r:
+                        pose_tail = "; eyes closed or half-lidded naturally per the intimate pose (NO forced eye-to-eye contact and NO looking at camera)"
+                    else:
+                        pose_tail = "; body and head angled naturally per their described scene action and gaze target"
                 else:
                     pose_tail = "; head turned naturally in three-quarter or side profile with eyes directed toward their scene action"
                 if wear_state_char == "nude":
@@ -12281,7 +12443,7 @@ def build_panel_prompt_with_refs(
                             re.IGNORECASE,
                         )
                     )
-                    if _is_active_sex_render and not is_face_occluded:
+                    if _is_active_sex_render and not is_occluded:
                         _c_ld["panties"] = "removed"
                         if not _is_fem_r:
                             _c_ld["bottom"] = "removed"
